@@ -1042,26 +1042,29 @@ function clearOrderPlanLines() {
   lastOrderPlanLineSig = '';
 }
 
+function formatPlanPct(pct) {
+  return Math.abs(pct - Math.round(pct)) < 0.05 ? `${Math.round(pct)}%` : `${pct.toFixed(1)}%`;
+}
+
 function syncOrderPlanLines(plan) {
   if (!plan || !planLinesToggle?.checked || !bars.length) {
     clearOrderPlanLines();
     return;
   }
-  const sig = `${selection.pair}:${plan.dir}:${plan.slPrice.toFixed(6)}:${plan.tpPrice.toFixed(6)}`;
+  const sig = `${selection.pair}:${plan.dir}:${plan.slPrice.toFixed(6)}:${plan.tpPrice.toFixed(6)}:${plan.riskPctText}:${plan.rewardPctText}`;
   if (sig === lastOrderPlanLineSig && orderPlanLines.length) return;
   clearOrderPlanLines();
-  const dirLabel = plan.dir === 'buy' ? '多' : '空';
   orderPlanLines.push(
     candles.createPriceLine({
       price: plan.slPrice,
-      title: `SL (${dirLabel} −${plan.slPips}p)`,
+      title: `SL −${plan.riskPctText}`,
       color: '#b53247',
       lineWidth: 2,
       lineStyle: library.LineStyle.Solid,
     }),
     candles.createPriceLine({
       price: plan.tpPrice,
-      title: `TP (${dirLabel} +${plan.tpPips}p)`,
+      title: `TP +${plan.rewardPctText}`,
       color: '#087a67',
       lineWidth: 2,
       lineStyle: library.LineStyle.Solid,
@@ -1098,14 +1101,14 @@ function updateOrderPlan() {
   const tpPrice = dir === 'buy' ? price + tpDelta : price - tpDelta;
   const riskUsd = lots * slPips * pipVal;
   const rewardUsd = lots * tpPips * pipVal;
+  const riskPctText = formatPlanPct((riskUsd / equityUsd) * 100);
+  const rewardPctText = formatPlanPct((rewardUsd / equityUsd) * 100);
   const marginUsd = lots * marginPerLotUsd(pair, price, leverage);
-  const slSign = dir === 'buy' ? '−' : '+';
-  const tpSign = dir === 'buy' ? '+' : '−';
 
   $('plan-entry').textContent = valueText(price);
   $('plan-lots').textContent = `${lots.toFixed(2)} 手`;
-  $('plan-sl').textContent = `${valueText(slPrice)}（${slSign}${slPips} pips · −$${riskUsd.toFixed(2)}）`;
-  $('plan-tp').textContent = `${valueText(tpPrice)}（${tpSign}${tpPips} pips · +$${rewardUsd.toFixed(2)}）`;
+  $('plan-sl').textContent = `${valueText(slPrice)}（−${riskPctText} · −$${riskUsd.toFixed(2)}）`;
+  $('plan-tp').textContent = `${valueText(tpPrice)}（+${rewardPctText} · +$${rewardUsd.toFixed(2)}）`;
   const marginEl = $('plan-margin');
   if (marginUsd > equityUsd) {
     marginEl.textContent = `~$${marginUsd.toFixed(2)}（超過 100u 押金）`;
@@ -1115,7 +1118,7 @@ function updateOrderPlan() {
     marginEl.removeAttribute('data-tone');
   }
 
-  syncOrderPlanLines({ dir, slPips, tpPips, slPrice, tpPrice });
+  syncOrderPlanLines({ dir, slPrice, tpPrice, riskPctText, rewardPctText });
 }
 
 function updateSummaryHeader() {
