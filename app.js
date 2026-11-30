@@ -1921,7 +1921,9 @@ async function runRangeScan() {
       const timeout = setTimeout(() => request.abort(), 8_000);
       try {
         const { candles: data } = await fetchBiquote(pair, interval, request.signal, { closedOnly: true });
-        const { match, ready } = scanFreshConsolidation(data, intervalMeta[interval].stepSec, asOf);
+        const { match, ready } = scanFreshConsolidation(
+          data, intervalMeta[interval].stepSec, asOf, (time) => isFxBarClosed(time, interval),
+        );
         if (ready) checked++;
         else unavailable++;
         if (match) matches.push({ ...match, pair, interval });

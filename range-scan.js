@@ -1,13 +1,22 @@
 'use strict';
 
 // Results describe the most recent structure visible on closed candles.
-function scanFreshConsolidation(data, stepSeconds, nowSeconds) {
+function scanFreshConsolidation(data, stepSeconds, nowSeconds, isClosedSlot) {
   const closed = data.filter(({ time }) => Number.isFinite(time) && time + stepSeconds <= nowSeconds).slice(-36);
   const latest = closed.at(-1);
   if (!latest || nowSeconds - latest.time > 4 * stepSeconds) return { match: null, ready: false };
 
   let first = closed.length - 1;
-  while (first > 0 && closed[first].time - closed[first - 1].time <= 3 * stepSeconds) first--;
+  while (first > 0) {
+    const newer = closed[first].time;
+    const older = closed[first - 1].time;
+    let missing = 0;
+    for (let slot = older + stepSeconds; slot < newer; slot += stepSeconds) {
+      if (!isClosedSlot(slot) && ++missing > 2) break;
+    }
+    if (missing > 2) break;
+    first--;
+  }
   if (closed.length - first < 12) return { match: null, ready: false };
 
   // Prefer the longest valid box so sliding over an older box doesn't renew it.
@@ -41,8 +50,9 @@ function scanFreshConsolidation(data, stepSeconds, nowSeconds) {
     if (windowBars.slice(touches[1].index).some(({ close }) => close > upper || close < lower)) continue;
 
     const formation = touches[3].index;
-    const match = formation >= windowBars.length - 3
-      ? { upper, lower, formedAt: windowBars[formation].time + stepSeconds }
+    const formationBar = windowBars[formation];
+    const match = formation >= windowBars.length - 3 && latest.time - formationBar.time <= 3 * stepSeconds
+      ? { upper, lower, formedAt: formationBar.time + stepSeconds }
       : null;
     return { match, ready: true };
   }
