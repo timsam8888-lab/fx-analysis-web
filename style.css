@@ -47,6 +47,8 @@ h1 { margin: 0; font-size: clamp(1.65rem, 3vw, 2.15rem); letter-spacing: -.04em;
 .select-wrap { position: relative; }
 .select-wrap::after { content: ""; position: absolute; top: 15px; right: 16px; width: 7px; height: 7px; border: solid #596a80; border-width: 0 1.5px 1.5px 0; rotate: 45deg; pointer-events: none; }
 select { appearance: none; width: 100%; border: 1px solid var(--border); border-radius: 8px; height: 42px; padding: 0 32px 0 12px; color: #182435; background: #fff; font-size: .9375rem; font-weight: 600; }
+.compact-select select { height: 34px; font-size: .875rem; }
+.compact-select::after { top: 12px; right: 12px; }
 .segments { display: flex; height: 42px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: #eff3f8; }
 .segments label { position: relative; flex: 1; min-width: 0; }
 .segments input { position: absolute; opacity: 0; }
@@ -95,7 +97,6 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 .ohlc-sep { color: #cbd5e1; }
 .strategy-bar { margin: 0 22px 10px; padding: 10px 14px; border: 1px solid #e2e9f2; border-radius: 10px; background: #f8fafd; display: grid; gap: 8px; font-size: .8125rem; }
 .strategy-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.strategy-name { color: #364a63; font-size: .875rem; font-weight: 650; }
 .badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: .75rem; font-weight: 650; }
 .badge[data-tone="good"] { background: #e6f6f2; color: #087a67; }
 .badge[data-tone="warn"] { background: #fef3e2; color: #9a5b13; }
