@@ -118,6 +118,10 @@
         <div id="chart" class="has-oscillator" role="img" aria-label="外匯 K 線、布林通道與 RSI/ADX 副圖"></div>
         <div id="chart-message" class="chart-message" aria-live="polite"><span id="message-text">正在載入行情…</span><button type="button" id="retry" class="button" hidden>重試載入</button></div>
       </div>
+      <div id="osc-legend" class="osc-legend" aria-label="副圖指標說明">
+        <span class="osc-legend-item"><span class="indicator-line violet"></span><b class="violet-text">紫線：RSI(14)</b> 相對強弱指標（&gt;70 超買、&lt;30 超賣）</span>
+        <span class="osc-legend-item"><span class="indicator-line orange"></span><b class="orange-text">橘線：ADX(14)</b> 趨勢強度指標（&lt;25 盤整、≥25 趨勢）</span>
+      </div>
       <footer class="chart-footer">
         <span id="date-range"></span>
         <span id="freshness" role="status"></span>

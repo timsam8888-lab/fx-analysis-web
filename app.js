@@ -215,8 +215,10 @@ function usesKrakenPrimary(sel = selection) {
 function syncOscillatorPane() {
   const show = oscToggle.checked;
   chartEl.classList.toggle('has-oscillator', show);
+  $('osc-legend').hidden = !show;
   if (show && !rsiSeries) {
     rsiSeries = chart.addSeries(library.LineSeries, {
+      title: 'RSI',
       color: '#7c3aed',
       lineWidth: 1.8,
       priceLineVisible: false,
@@ -229,6 +231,7 @@ function syncOscillatorPane() {
     rsiSeries.createPriceLine({ price: 30, color: '#0a8c7677', lineWidth: 1, lineStyle: library.LineStyle.Dashed, axisLabelVisible: false, title: '30' });
     rsiSeries.createPriceLine({ price: 25, color: '#d9770688', lineWidth: 1, lineStyle: library.LineStyle.Dotted, axisLabelVisible: false, title: 'ADX 25' });
     adxSeries = chart.addSeries(library.LineSeries, {
+      title: 'ADX',
       color: '#d97706',
       lineWidth: 1.5,
       priceLineVisible: false,
