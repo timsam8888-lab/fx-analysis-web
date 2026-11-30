@@ -25,9 +25,15 @@ button:disabled { cursor: default; opacity: .5; }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #9baac1; }
 .status-dot[data-state="ready"] { background: #56d2b4; }
 .status-dot[data-state="stale"] { background: #ffd395; }
-.page-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 30px 0 20px; }
+.page-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 26px 0 14px; }
 h1 { margin: 0; font-size: clamp(1.65rem, 3vw, 2.15rem); letter-spacing: -.04em; font-weight: 760; }
 .page-heading p { margin: 0; color: var(--muted); font-size: .875rem; }
+.market-tabs { display: inline-flex; flex-wrap: wrap; gap: 6px; padding: 4px; margin-bottom: 14px; background: #e8eef6; border: 1px solid #d4deec; border-radius: 11px; }
+.market-tab { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: #43556d; font-size: .9375rem; font-weight: 700; transition: background .15s, color .15s, box-shadow .15s; }
+.market-tab span { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; background: #dce5f2; color: #475a74; font-size: .75rem; font-weight: 650; }
+.market-tab:hover { background: #ffffff8c; color: #182435; }
+.market-tab[aria-selected="true"] { background: #fff; color: var(--accent); border-color: #d2def0; box-shadow: 0 2px 6px #142e4e14; }
+.market-tab[aria-selected="true"] span { background: #e8f0fe; color: var(--accent); }
 .range-scan { background: #fff; border: 1px solid var(--border); border-radius: 13px; padding: 14px 18px; margin-bottom: 14px; }
 .range-scan-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 20px; }
 .range-scan-head h2 { font-size: 1rem; margin: 0 auto 0 0; }

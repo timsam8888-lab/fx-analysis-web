@@ -61,6 +61,54 @@ const simBuyBtn = $('sim-buy');
 const simSellBtn = $('sim-sell');
 const simCloseBtn = $('sim-close');
 const simResetBtn = $('sim-reset');
+const marketTabButtons = [...document.querySelectorAll('.market-tab')];
+
+const marketCatalog = {
+  fx: {
+    title: '外匯技術分析',
+    scanTitle: '型態掃描 · 外匯（12 檔）',
+    groups: [
+      {
+        label: '外匯',
+        items: [
+          { value: 'EUR/USD', label: 'EUR/USD · 歐元 / 美元' },
+          { value: 'USD/JPY', label: 'USD/JPY · 美元 / 日圓' },
+          { value: 'GBP/USD', label: 'GBP/USD · 英鎊 / 美元' },
+          { value: 'USD/CAD', label: 'USD/CAD · 美元 / 加幣' },
+          { value: 'AUD/USD', label: 'AUD/USD · 澳幣 / 美元' },
+          { value: 'USD/CHF', label: 'USD/CHF · 美元 / 瑞郎' },
+          { value: 'USD/HKD', label: 'USD/HKD · 美元 / 港幣' },
+          { value: 'USD/SGD', label: 'USD/SGD · 美元 / 新加坡幣' },
+          { value: 'EUR/GBP', label: 'EUR/GBP · 歐元 / 英鎊' },
+          { value: 'USD/MXN', label: 'USD/MXN · 美元 / 墨西哥披索' },
+          { value: 'NZD/USD', label: 'NZD/USD · 紐幣 / 美元' },
+          { value: 'USD/SEK', label: 'USD/SEK · 美元 / 瑞典克朗' },
+        ],
+      },
+    ],
+  },
+  commodities: {
+    title: '貴金屬與能源技術分析',
+    scanTitle: '型態掃描 · 貴金屬與能源（5 檔）',
+    groups: [
+      {
+        label: '貴金屬',
+        items: [
+          { value: 'XAU/USD', label: 'XAU/USD · 黃金 / 美元' },
+          { value: 'XAG/USD', label: 'XAG/USD · 白銀 / 美元' },
+        ],
+      },
+      {
+        label: '能源',
+        items: [
+          { value: 'XBR/USD', label: 'XBR/USD · 布蘭特原油 (XBRUSD)' },
+          { value: 'XTI/USD', label: 'XTI/USD · WTI 原油 (XTIUSD)' },
+          { value: 'XNG/USD', label: 'XNG/USD · 天然氣 (XNGUSD)' },
+        ],
+      },
+    ],
+  },
+};
 
 const quoteDigits = {
   'EUR/USD': 5, 'USD/JPY': 3,
@@ -69,10 +117,16 @@ const quoteDigits = {
   'EUR/GBP': 5,
   'USD/MXN': 5, 'NZD/USD': 5, 'USD/SEK': 5,
   'XAU/USD': 2, 'XAG/USD': 3,
+  'XBR/USD': 3, 'XTI/USD': 3, 'XNG/USD': 4,
 };
 const pipSizes = {
   'USD/JPY': 0.01,
   'XAU/USD': 0.01, 'XAG/USD': 0.001,
+  'XBR/USD': 0.01, 'XTI/USD': 0.01, 'XNG/USD': 0.001,
+};
+const biquoteSymbols = {
+  'XBR/USD': 'UKOIL',
+  'XTI/USD': 'USOIL',
 };
 const backtestSpreads = { 'EUR/USD': 0.00008, 'USD/JPY': 0.010, 'GBP/USD': 0.00010 };
 const krakenPairs = {
@@ -85,6 +139,7 @@ const oandaInstruments = {
   'USD/HKD': 'USD_HKD', 'USD/SGD': 'USD_SGD', 'EUR/GBP': 'EUR_GBP',
   'USD/MXN': 'USD_MXN', 'NZD/USD': 'NZD_USD', 'USD/SEK': 'USD_SEK',
   'XAU/USD': 'XAU_USD', 'XAG/USD': 'XAG_USD',
+  'XBR/USD': 'BCO_USD', 'XTI/USD': 'WTICO_USD', 'XNG/USD': 'NATGAS_USD',
 };
 const demoPrices = {
   'EUR/USD': 1.08, 'USD/JPY': 145,
@@ -93,6 +148,7 @@ const demoPrices = {
   'EUR/GBP': 0.86,
   'USD/MXN': 18.5, 'NZD/USD': 0.59, 'USD/SEK': 10.3,
   'XAU/USD': 4000, 'XAG/USD': 47,
+  'XBR/USD': 90, 'XTI/USD': 82, 'XNG/USD': 3.25,
 };
 const twelveDataTrialPairs = new Set(['EUR/USD', 'USD/JPY']);
 const oandaHosts = {
@@ -620,6 +676,8 @@ function pipValuePerLotUsd(pair, price) {
   const pip = pipSizes[pair] ?? 0.0001;
   if (pair === 'XAU/USD') return 100 * pip;
   if (pair === 'XAG/USD') return 5_000 * pip;
+  if (pair === 'XBR/USD' || pair === 'XTI/USD') return 1_000 * pip;
+  if (pair === 'XNG/USD') return 10_000 * pip;
   if (pair.endsWith('/USD')) return 100_000 * pip;
   if (pair.startsWith('USD/')) return (100_000 * pip) / price;
   return 100_000 * pip * 1.27;
@@ -628,6 +686,8 @@ function pipValuePerLotUsd(pair, price) {
 function marginPerLotUsd(pair, price, leverage) {
   if (pair === 'XAU/USD') return (100 * price) / leverage;
   if (pair === 'XAG/USD') return (5_000 * price) / leverage;
+  if (pair === 'XBR/USD' || pair === 'XTI/USD') return (1_000 * price) / leverage;
+  if (pair === 'XNG/USD') return (10_000 * price) / leverage;
   if (pair.endsWith('/USD')) return (100_000 * price) / leverage;
   if (pair.startsWith('USD/')) return 100_000 / leverage;
   return (100_000 * 1.08) / leverage;
@@ -1502,7 +1562,7 @@ async function fetchOanda(pair, interval, token, env, signal, countOverride) {
 }
 
 async function fetchBiquote(pair, interval, signal, { closedOnly = false, limitOverride } = {}) {
-  const symbol = pair.replace('/', '');
+  const symbol = biquoteSymbols[pair] ?? pair.replace('/', '');
   const providerInterval = interval === '1wk' ? '1d' : interval;
   const url = new URL(`https://biquote.io/api/${symbol}/ohlc`);
   const limit = limitOverride ?? (closedOnly ? '120' : '500');
@@ -1715,6 +1775,59 @@ async function refresh(fullReload = true) {
   }
 }
 
+let activeMarket = 'fx';
+const lastPairByMarket = { fx: 'EUR/USD', commodities: 'XAU/USD' };
+
+function populatePairSelect(market, targetPair) {
+  const cfg = marketCatalog[market];
+  pairInput.textContent = '';
+  const useGroups = cfg.groups.length > 1;
+  let firstValue = '';
+  let foundTarget = false;
+  for (const group of cfg.groups) {
+    const parent = useGroups ? document.createElement('optgroup') : pairInput;
+    if (useGroups) parent.label = group.label;
+    for (const item of group.items) {
+      const opt = document.createElement('option');
+      opt.value = item.value;
+      opt.textContent = item.label;
+      if (!firstValue) firstValue = item.value;
+      if (item.value === targetPair) foundTarget = true;
+      parent.appendChild(opt);
+    }
+    if (useGroups) pairInput.appendChild(parent);
+  }
+  pairInput.value = foundTarget ? targetPair : firstValue;
+}
+
+function setActiveMarket(market, { reload = true } = {}) {
+  if (!marketCatalog[market]) return;
+  if (selection?.pair && activeMarket !== market) {
+    lastPairByMarket[activeMarket] = selection.pair;
+  }
+  const changed = activeMarket !== market;
+  activeMarket = market;
+  const cfg = marketCatalog[market];
+  for (const btn of marketTabButtons) {
+    btn.setAttribute('aria-selected', String(btn.dataset.market === market));
+  }
+  $('page-title').textContent = cfg.title;
+  $('range-scan-heading').textContent = cfg.scanTitle;
+  populatePairSelect(market, lastPairByMarket[market]);
+
+  if (changed) {
+    stopAutoScan(false);
+    autoScan.seenKeys.clear();
+    autoScan.hasBaseline = false;
+    autoScan.lastSummary = '';
+    const list = $('range-scan-results');
+    list.replaceChildren();
+    list.hidden = true;
+    $('range-scan-status').textContent = '使用已收盤的 K 線掃描剛成形的型態（單選週期，可開啟自動持續掃描）。';
+  }
+  if (reload) changeSelection();
+}
+
 function changeSelection() {
   activeRequest?.abort();
   activeRequest = undefined;
@@ -1728,6 +1841,7 @@ function changeSelection() {
     interval: intervalInputs.find((input) => input.checked).value,
     source: sourceInput.value,
   };
+  lastPairByMarket[activeMarket] = selection.pair;
   if (prevPair && prevPair !== selection.pair) {
     planEntryInput.value = '';
   }
@@ -2258,5 +2372,10 @@ $('retry').addEventListener('click', () => void refresh(true));
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && selection.source !== 'demo') void refresh(true);
 });
+for (const btn of marketTabButtons) {
+  btn.addEventListener('click', () => {
+    if (btn.dataset.market !== activeMarket) setActiveMarket(btn.dataset.market);
+  });
+}
 syncOscillatorPane();
-changeSelection();
+setActiveMarket('fx');
