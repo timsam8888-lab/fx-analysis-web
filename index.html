@@ -57,6 +57,7 @@
           <div class="select-wrap">
             <select id="source">
               <option value="live" selected>即時外匯（免金鑰）</option>
+              <option value="oanda">OANDA（專業即時）</option>
               <option value="twelvedata">Twelve Data</option>
               <option value="demo">示範資料</option>
             </select>
@@ -69,18 +70,22 @@
           <div class="quote"><strong id="price">—</strong><span id="change"></span></div>
         </div>
         <div class="header-actions">
-          <button type="button" id="api-key-toggle" class="button">API Key</button>
+          <button type="button" id="api-key-toggle" class="button">API 設定</button>
           <button type="button" id="reset" class="button" disabled>重設視圖</button>
         </div>
       </div>
       <form id="api-key-panel" class="api-key-panel" hidden>
-        <label for="api-key-input">Twelve Data API Key（選填，僅儲存在本機瀏覽器）</label>
+        <label id="api-key-label" for="api-key-input">API 設定（僅儲存在本機瀏覽器）</label>
         <div class="api-key-row">
-          <input id="api-key-input" type="password" placeholder="貼上免費 API Key 以使用個人專屬額度與全貨幣對直連" autocomplete="off">
+          <select id="oanda-env" aria-label="OANDA 帳號環境" hidden>
+            <option value="practice">模擬帳號 (Practice)</option>
+            <option value="live">正式帳號 (Live)</option>
+          </select>
+          <input id="api-key-input" type="password" placeholder="貼上 API Key / Access Token" autocomplete="off">
           <button type="submit" class="button button-primary">套用</button>
           <button type="button" id="api-key-clear" class="button">清除</button>
         </div>
-        <p class="api-key-hint">免填即可直接使用（EUR/USD、USD/JPY 走 Twelve Data；GBP/USD 走 Kraken 即時現貨）。<a href="https://twelvedata.com/pricing" target="_blank" rel="noopener noreferrer">免費申請個人 API Key ↗</a></p>
+        <p id="api-key-hint" class="api-key-hint"></p>
       </form>
       <div class="ohlc" aria-label="K 線價格">
         <span id="candle-date">—</span>

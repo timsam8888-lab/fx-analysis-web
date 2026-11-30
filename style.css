@@ -66,6 +66,7 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 .api-key-panel label { font-size: .8125rem; font-weight: 650; color: #334760; }
 .api-key-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .api-key-row input { flex: 1 1 240px; min-width: 0; height: 36px; border: 1px solid #cfd9e5; border-radius: 7px; padding: 0 11px; background: #fff; color: #182435; font-size: .875rem; }
+.api-key-row select { flex: 0 1 170px; width: auto; height: 36px; border-radius: 7px; padding: 0 28px 0 10px; font-size: .875rem; }
 .api-key-hint { margin: 0; font-size: .8125rem; color: var(--muted); }
 .api-key-hint a { color: var(--accent); text-decoration: none; font-weight: 600; }
 .api-key-hint a:hover { text-decoration: underline; }
