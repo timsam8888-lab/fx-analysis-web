@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、布林通道、RSI、ADX、均值回歸即時回測。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261130k">
+  <link rel="stylesheet" href="./style.css?v=20261130l">
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261130v"></script>
-  <script defer src="./app.js?v=20261130w"></script>
+  <script defer src="./app.js?v=20261130x"></script>
 </head>
 <body>
   <header class="site-header">
@@ -27,11 +27,11 @@
         <h2 id="range-scan-heading">型態掃描</h2>
         <fieldset class="range-scan-periods">
           <legend>掃描週期</legend>
-          <label class="indicator"><input type="checkbox" name="scan-interval" value="1m" checked>1 分</label>
-          <label class="indicator"><input type="checkbox" name="scan-interval" value="5m" checked>5 分</label>
-          <label class="indicator"><input type="checkbox" name="scan-interval" value="30m" checked>30 分</label>
-          <label class="indicator"><input type="checkbox" name="scan-interval" value="1h" checked>1 小時</label>
-          <label class="indicator"><input type="checkbox" name="scan-interval" value="4h" checked>4 小時</label>
+          <label class="indicator"><input type="radio" name="scan-interval" value="1m" checked>1 分</label>
+          <label class="indicator"><input type="radio" name="scan-interval" value="5m">5 分</label>
+          <label class="indicator"><input type="radio" name="scan-interval" value="30m">30 分</label>
+          <label class="indicator"><input type="radio" name="scan-interval" value="1h">1 小時</label>
+          <label class="indicator"><input type="radio" name="scan-interval" value="4h">4 小時</label>
         </fieldset>
         <div class="select-wrap compact-select">
           <select id="range-scan-pattern" aria-label="掃描型態">
@@ -43,9 +43,13 @@
             <option value="false-breakout">破頂翻</option>
           </select>
         </div>
-        <button type="button" class="button button-primary" id="range-scan-run">掃描剛成形</button>
+        <div class="range-scan-actions">
+          <button type="button" class="button button-primary" id="range-scan-run">掃描剛成形</button>
+          <button type="button" class="button" id="range-scan-auto" aria-pressed="false">自動持續掃描</button>
+          <label class="indicator"><input type="checkbox" id="range-scan-sound" checked>提示音</label>
+        </div>
       </div>
-      <p id="range-scan-status" class="range-scan-status" role="status">使用已收盤的 K 線掃描剛成形的型態。</p>
+      <p id="range-scan-status" class="range-scan-status" role="status">使用已收盤的 K 線掃描剛成形的型態（單選週期，可開啟自動持續掃描）。</p>
       <ul id="range-scan-results" class="range-scan-results" aria-label="型態掃描結果" hidden></ul>
     </section>
     <section class="workspace" aria-label="外匯行情圖表">

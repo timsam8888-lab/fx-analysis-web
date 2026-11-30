@@ -14,6 +14,8 @@ const sourceInput = $('source');
 const intervalInputs = [...document.querySelectorAll('[name="interval"]')];
 const scanIntervalInputs = [...document.querySelectorAll('[name="scan-interval"]')];
 const scanPatternInput = $('range-scan-pattern');
+const scanAutoBtn = $('range-scan-auto');
+const scanSoundInput = $('range-scan-sound');
 const scanPatternLabels = {
   box: '橫盤箱型',
   'ascending-triangle': '上升三角形',
@@ -1902,20 +1904,161 @@ function openRangeMatch(result) {
   $('chart').scrollIntoView({ block: 'nearest' });
 }
 
-function renderRangeMatches(matches, list) {
+const autoScan = {
+  active: false,
+  timer: null,
+  countdownTimer: null,
+  abortController: null,
+  nextAt: 0,
+  backoff: false,
+  lastSummary: '',
+  seenKeys: new Set(),
+  hasBaseline: false,
+  audioCtx: null,
+  epoch: 0,
+};
+
+function selectedScanInterval() {
+  return scanIntervalInputs.find((input) => input.checked)?.value ?? '1m';
+}
+
+function rangeMatchKey(result) {
+  return `${result.pair}|${result.interval}|${result.kind}|${result.stage ?? ''}|${result.formedAt}`;
+}
+
+function unlockScanAudio() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!autoScan.audioCtx) autoScan.audioCtx = new AudioCtx();
+    if (autoScan.audioCtx.state === 'suspended') void autoScan.audioCtx.resume();
+  } catch {}
+}
+
+function playScanAlert() {
+  if (!scanSoundInput?.checked) return;
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!autoScan.audioCtx) autoScan.audioCtx = new AudioCtx();
+    const ctx = autoScan.audioCtx;
+    if (ctx.state === 'suspended') void ctx.resume();
+    const now = ctx.currentTime;
+    for (const [offset, freq, dur] of [[0, 880, 0.11], [0.12, 1174.66, 0.16]]) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + offset);
+      gain.gain.setValueAtTime(0.0001, now + offset);
+      gain.gain.exponentialRampToValueAtTime(0.08, now + offset + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + offset);
+      osc.stop(now + offset + dur + 0.02);
+    }
+  } catch {}
+}
+
+function nextCandleCloseMs(stepSec, nowMs = Date.now()) {
+  const stepMs = stepSec * 1_000;
+  const bufferMs = 4_000;
+  const nextBoundary = (Math.floor(nowMs / stepMs) + 1) * stepMs + bufferMs;
+  return Math.max(nextBoundary, nowMs + 5_000);
+}
+
+function formatScanCountdown(ms) {
+  const totalSec = Math.max(1, Math.ceil(ms / 1_000));
+  const hours = Math.floor(totalSec / 3_600);
+  const mins = Math.floor((totalSec % 3_600) / 60);
+  const secs = totalSec % 60;
+  if (hours > 0) return `${hours} 小時 ${mins} 分 ${secs} 秒`;
+  if (mins > 0) return `${mins} 分 ${secs} 秒`;
+  return `${secs} 秒`;
+}
+
+function clearAutoScanTimers() {
+  clearTimeout(autoScan.timer);
+  clearInterval(autoScan.countdownTimer);
+  autoScan.timer = null;
+  autoScan.countdownTimer = null;
+}
+
+function updateAutoScanCountdown() {
+  if (!autoScan.active || !autoScan.nextAt) return;
+  const status = $('range-scan-status');
+  const remaining = autoScan.nextAt - Date.now();
+  const waitText = autoScan.backoff
+    ? `${formatScanCountdown(remaining)}後自動重試`
+    : `下次 ${intervalMeta[selectedScanInterval()].label}掃描 ${formatScanCountdown(remaining)}後`;
+  status.textContent = autoScan.lastSummary ? `${autoScan.lastSummary} · ${waitText}` : waitText;
+}
+
+function syncAutoScanButton() {
+  scanAutoBtn.setAttribute('aria-pressed', String(autoScan.active));
+  scanAutoBtn.classList.toggle('button-auto-active', autoScan.active);
+  scanAutoBtn.textContent = autoScan.active ? '停止自動掃描' : '自動持續掃描';
+}
+
+function setScanControlsDisabled(disabled) {
+  $('range-scan-run').disabled = disabled;
+  scanPatternInput.disabled = disabled;
+  for (const input of scanIntervalInputs) input.disabled = disabled;
+}
+
+function stopAutoScan(keepSummary = true) {
+  autoScan.active = false;
+  autoScan.epoch++;
+  autoScan.backoff = false;
+  autoScan.nextAt = 0;
+  clearAutoScanTimers();
+  autoScan.abortController?.abort();
+  autoScan.abortController = null;
+  setScanControlsDisabled(false);
+  syncAutoScanButton();
+  if (keepSummary && autoScan.lastSummary) {
+    $('range-scan-status').textContent = `${autoScan.lastSummary} · 已停止自動掃描`;
+  }
+}
+
+function scheduleNextAutoScan(delayOverrideMs = 0) {
+  clearAutoScanTimers();
+  if (!autoScan.active) return;
+  const interval = selectedScanInterval();
+  const stepSec = intervalMeta[interval].stepSec;
+  const nowMs = Date.now();
+  autoScan.backoff = delayOverrideMs > 0;
+  autoScan.nextAt = delayOverrideMs > 0 ? nowMs + delayOverrideMs : nextCandleCloseMs(stepSec, nowMs);
+  const epoch = autoScan.epoch;
+  const waitMs = Math.max(1_000, autoScan.nextAt - nowMs);
+  updateAutoScanCountdown();
+  autoScan.countdownTimer = setInterval(updateAutoScanCountdown, 1_000);
+  autoScan.timer = setTimeout(() => {
+    if (!autoScan.active || autoScan.epoch !== epoch) return;
+    clearAutoScanTimers();
+    void runRangeScan({ fromAuto: true });
+  }, waitMs);
+}
+
+function renderRangeMatches(matches, list, newKeys = new Set()) {
   const formatter = new Intl.DateTimeFormat('zh-TW', {
     month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   });
-  matches.sort((a, b) => b.formedAt - a.formedAt || a.pair.localeCompare(b.pair));
+  matches.sort((a, b) => Number(newKeys.has(rangeMatchKey(b))) - Number(newKeys.has(rangeMatchKey(a)))
+    || b.formedAt - a.formedAt
+    || a.pair.localeCompare(b.pair));
 
+  list.replaceChildren();
   for (const result of matches) {
+    const key = rangeMatchKey(result);
+    const isNew = newKeys.has(key);
     const row = document.createElement('li');
     const button = document.createElement('button');
     const instrument = document.createElement('strong');
     const bounds = document.createElement('span');
     const time = document.createElement('span');
     button.type = 'button';
-    button.className = 'button range-match';
+    button.className = isNew ? 'button range-match is-new' : 'button range-match';
     const stageSuffix = result.stageLabel ? `（${result.stageLabel}）` : '';
     instrument.textContent = `${result.pair} · ${intervalMeta[result.interval].label} · ${scanPatternLabels[result.kind]}${stageSuffix}`;
     const digits = quoteDigits[result.pair];
@@ -1928,7 +2071,14 @@ function renderRangeMatches(matches, list) {
       bounds.textContent = `上緣 ${result.upper.toFixed(digits)} · 下緣 ${result.lower.toFixed(digits)}`;
     }
     time.textContent = `成形 ${formatter.format(result.formedAt * 1_000)}`;
-    button.append(instrument, bounds, time);
+    if (isNew) {
+      const badge = document.createElement('span');
+      badge.className = 'range-new-badge';
+      badge.textContent = 'NEW';
+      button.append(badge, instrument, bounds, time);
+    } else {
+      button.append(instrument, bounds, time);
+    }
     button.addEventListener('click', () => openRangeMatch(result));
     row.append(button);
     list.append(row);
@@ -1936,21 +2086,26 @@ function renderRangeMatches(matches, list) {
   list.hidden = !matches.length;
 }
 
-async function runRangeScan() {
+async function runRangeScan({ fromAuto = false, force = false } = {}) {
   const button = $('range-scan-run');
   const status = $('range-scan-status');
   const list = $('range-scan-results');
-  const intervals = scanIntervalInputs.filter((input) => input.checked).map((input) => input.value);
-  if (button.disabled) return;
+  if (button.disabled && !force) return;
+
+  const interval = selectedScanInterval();
   const pattern = scanPatternInput.value;
-  list.replaceChildren();
-  list.hidden = true;
-  if (!intervals.length) {
-    status.textContent = '請至少選擇一個掃描週期。';
-    return;
+  if (!fromAuto) {
+    list.replaceChildren();
+    list.hidden = true;
+    clearAutoScanTimers();
   }
 
-  const jobs = [...pairInput.options].flatMap(({ value: pair }) => intervals.map((interval) => ({ pair, interval })));
+  autoScan.abortController?.abort();
+  const epoch = ++autoScan.epoch;
+  const runAbort = new AbortController();
+  autoScan.abortController = runAbort;
+
+  const jobs = [...pairInput.options].map(({ value: pair }) => ({ pair, interval }));
   const asOf = Math.floor(Date.now() / 1_000);
   const kinds = pattern === 'all' ? Object.keys(scanPatternLabels) : [pattern];
   const matches = [];
@@ -1959,66 +2114,130 @@ async function runRangeScan() {
   let failed = 0;
   let unavailable = 0;
   let rateLimited = false;
-  button.disabled = true;
-  scanPatternInput.disabled = true;
-  for (const input of scanIntervalInputs) input.disabled = true;
-  status.textContent = `掃描中 · 0 / ${jobs.length}`;
+  let retryAfterMs = 60_000;
+  setScanControlsDisabled(true);
+  status.textContent = `${fromAuto ? '自動掃描中' : '掃描中'}（${intervalMeta[interval].label}）· 0 / ${jobs.length}`;
 
   async function scanNext() {
-    while (!rateLimited && cursor < jobs.length) {
-      const { pair, interval } = jobs[cursor++];
+    while (!rateLimited && !runAbort.signal.aborted && cursor < jobs.length) {
+      const { pair, interval: targetInterval } = jobs[cursor++];
       const request = new AbortController();
+      const abortOnStop = () => request.abort();
+      runAbort.signal.addEventListener('abort', abortOnStop, { once: true });
       const timeout = setTimeout(() => request.abort(), 8_000);
       try {
-        const { candles: data } = await fetchBiquote(pair, interval, request.signal, { closedOnly: true });
-        const step = intervalMeta[interval].stepSec;
-        const isClosed = (time) => isFxBarClosed(time, interval);
+        const { candles: data } = await fetchBiquote(pair, targetInterval, request.signal, { closedOnly: true });
+        const step = intervalMeta[targetInterval].stepSec;
+        const isClosed = (time) => isFxBarClosed(time, targetInterval);
         let ready = false;
         for (const kind of kinds) {
           const result = patternScanners[kind](data, step, asOf, isClosed);
           ready ||= result.ready;
-          if (result.match) matches.push({ ...result.match, pair, interval, kind });
+          if (result.match) matches.push({ ...result.match, pair, interval: targetInterval, kind });
         }
         if (ready) checked++;
         else unavailable++;
       } catch (error) {
+        if (runAbort.signal.aborted) return;
         failed++;
-        if (error.code === 429) rateLimited = true;
+        if (error.code === 429) {
+          rateLimited = true;
+          if (Number.isFinite(error.retryAfterMs) && error.retryAfterMs > retryAfterMs) {
+            retryAfterMs = error.retryAfterMs;
+          }
+        }
       } finally {
         clearTimeout(timeout);
+        runAbort.signal.removeEventListener('abort', abortOnStop);
       }
+      if (runAbort.signal.aborted) return;
       const completed = checked + unavailable + failed;
-      if (completed % 8 === 0 || completed === jobs.length) {
-        status.textContent = `掃描中 · ${completed} / ${jobs.length}`;
+      if (completed % 4 === 0 || completed === jobs.length) {
+        status.textContent = `${fromAuto ? '自動掃描中' : '掃描中'}（${intervalMeta[interval].label}）· ${completed} / ${jobs.length}`;
       }
     }
   }
 
+  const concurrency = fromAuto ? Math.min(4, jobs.length) : Math.min(6, jobs.length);
   try {
-    await Promise.all(Array.from({ length: Math.min(8, jobs.length) }, scanNext));
-    renderRangeMatches(matches, list);
+    await Promise.all(Array.from({ length: concurrency }, scanNext));
+    if (runAbort.signal.aborted || epoch !== autoScan.epoch) return;
+
+    const newKeys = new Set();
+    if (autoScan.active) {
+      for (const result of matches) {
+        const key = rangeMatchKey(result);
+        if (autoScan.hasBaseline && !autoScan.seenKeys.has(key)) newKeys.add(key);
+        autoScan.seenKeys.add(key);
+      }
+      if (autoScan.seenKeys.size > 400) {
+        autoScan.seenKeys = new Set(matches.map(rangeMatchKey));
+      }
+      autoScan.hasBaseline = true;
+    }
+
+    if (!(fromAuto && rateLimited && checked === 0)) {
+      renderRangeMatches(matches, list, newKeys);
+    }
+    if (newKeys.size > 0) playScanAlert();
+
     const summary = [
-      `已判讀 ${checked} / ${jobs.length} 組`,
-      matches.length ? `找到 ${matches.length} 個剛成形的型態` : '沒找到剛成形的型態',
+      `${intervalMeta[interval].label} 已判讀 ${checked} / ${jobs.length} 組`,
+      matches.length
+        ? newKeys.size
+          ? `找到 ${matches.length} 個（${newKeys.size} 個新成形）`
+          : `找到 ${matches.length} 個剛成形的型態`
+        : '沒找到剛成形的型態',
     ];
     if (unavailable) summary.push(`${unavailable} 組資料較舊或不足`);
     if (failed) summary.push(`${failed} 組載入失敗`);
     if (rateLimited) summary.push('來源暫時限流');
-    status.textContent = summary.join(' · ');
+    autoScan.lastSummary = summary.join(' · ');
+    status.textContent = autoScan.lastSummary;
   } finally {
-    button.disabled = false;
-    scanPatternInput.disabled = false;
-    for (const input of scanIntervalInputs) input.disabled = false;
+    if (autoScan.abortController === runAbort) autoScan.abortController = null;
+    if (epoch === autoScan.epoch) {
+      setScanControlsDisabled(false);
+      if (autoScan.active) {
+        scheduleNextAutoScan(rateLimited ? Math.max(retryAfterMs, 60_000) : 0);
+      }
+    }
   }
 }
 
-$('range-scan-run').addEventListener('click', runRangeScan);
-scanPatternInput.addEventListener('change', () => {
+function handleScanConfigChange() {
   const list = $('range-scan-results');
+  autoScan.seenKeys.clear();
+  autoScan.hasBaseline = false;
+  autoScan.lastSummary = '';
   list.replaceChildren();
   list.hidden = true;
-  $('range-scan-status').textContent = '使用已收盤的 K 線掃描剛成形的型態。';
+  if (autoScan.active) {
+    clearAutoScanTimers();
+    void runRangeScan({ fromAuto: true, force: true });
+  } else {
+    $('range-scan-status').textContent = '使用已收盤的 K 線掃描剛成形的型態（單選週期，可開啟自動持續掃描）。';
+  }
+}
+
+$('range-scan-run').addEventListener('click', () => void runRangeScan({ fromAuto: false }));
+scanAutoBtn.addEventListener('click', () => {
+  if (autoScan.active) {
+    stopAutoScan(true);
+    return;
+  }
+  unlockScanAudio();
+  autoScan.active = true;
+  autoScan.seenKeys.clear();
+  autoScan.hasBaseline = false;
+  autoScan.lastSummary = '';
+  syncAutoScanButton();
+  void runRangeScan({ fromAuto: true, force: true });
 });
+scanPatternInput.addEventListener('change', handleScanConfigChange);
+for (const input of scanIntervalInputs) {
+  input.addEventListener('change', handleScanConfigChange);
+}
 apiKeyToggle.addEventListener('click', () => {
   apiKeyPanel.hidden = !apiKeyPanel.hidden;
   if (!apiKeyPanel.hidden) {

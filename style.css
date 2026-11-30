@@ -33,10 +33,15 @@ h1 { margin: 0; font-size: clamp(1.65rem, 3vw, 2.15rem); letter-spacing: -.04em;
 .range-scan-head h2 { font-size: 1rem; margin: 0 auto 0 0; }
 .range-scan-periods { display: flex; gap: 10px 14px; flex-wrap: wrap; padding: 0; margin: 0; border: 0; }
 .range-scan-periods legend { float: left; margin: 0; }
-.range-scan-status { color: var(--muted); font-size: .875rem; margin: 10px 0 0; }
+.range-scan-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.button-auto-active { border-color: #0a8c76; background: #e8f8f3; color: #066353; font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+.button-auto-active::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #0a8c76; box-shadow: 0 0 0 3px #0a8c7630; }
+.range-scan-status { color: var(--muted); font-size: .875rem; margin: 10px 0 0; font-variant-numeric: tabular-nums; }
 .range-scan-results { list-style: none; padding: 0; margin: 10px 0 0; max-height: 14rem; overflow: auto; }
 .range-scan-results li + li { margin-top: 5px; }
 .range-match { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 14px; width: 100%; text-align: left; white-space: normal; }
+.range-match.is-new { border-color: #2ea688; background: #eefaf5; box-shadow: 0 0 0 1px #2ea68826; }
+.range-new-badge { display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 999px; background: #0a8c76; color: #fff !important; font-size: .7rem; font-weight: 750; letter-spacing: .04em; line-height: 1.4; }
 .range-match span { color: var(--muted); font-variant-numeric: tabular-nums; }
 .range-match span:last-child { margin-left: auto; }
 .workspace { background: #fff; border: 1px solid var(--border); border-radius: 15px; box-shadow: 0 3px 14px #142e4e08; overflow: hidden; }
