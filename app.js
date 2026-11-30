@@ -22,6 +22,7 @@ const scanPatternLabels = {
   'descending-triangle': '下降三角形',
   'false-breakdown': '破底翻',
   'false-breakout': '破頂翻',
+  'pullback-buy': '回後買上漲',
 };
 const patternScanners = {
   box: (data, step, asOf, isClosed) => scanFreshConsolidation(data, step, asOf, isClosed),
@@ -29,7 +30,10 @@ const patternScanners = {
   'descending-triangle': (data, step, asOf) => scanFreshDescendingTriangle(data, step, asOf),
   'false-breakdown': (data, step, asOf, isClosed) => scanFreshFalseBreakdown(data, step, asOf, isClosed),
   'false-breakout': (data, step, asOf, isClosed) => scanFreshFalseBreakout(data, step, asOf, isClosed),
+  'pullback-buy': (data, step, asOf, isClosed) => scanFreshPullbackBuy(data, step, asOf, isClosed),
 };
+const strategyModeInputs = [...document.querySelectorAll('[name="strategy-mode"]')];
+const mrControls = $('mr-controls');
 const rsiModeInputs = [...document.querySelectorAll('[name="rsi-mode"]')];
 const volModeInputs = [...document.querySelectorAll('[name="vol-mode"]')];
 const bbToggle = $('bb');
@@ -280,6 +284,10 @@ function getOandaToken() {
 
 function getOandaEnv() {
   return readStorage(storageKeys.oandaEnv, 'practice') === 'live' ? 'live' : 'practice';
+}
+
+function getStrategyMode() {
+  return strategyModeInputs.find((input) => input.checked)?.value || 'mean-reversion';
 }
 
 function getRsiThreshold() {
@@ -607,9 +615,32 @@ function computeTechnicalAnalysis(data, pair) {
     pos = null;
   }
 
+  const strategyMode = getStrategyMode();
   const rsiHi = 100 - rsiLo;
   const hasVolSpike = (idx) => Number.isFinite(volRatio[idx]) && volRatio[idx] >= volMult;
-  for (let i = 30; i < n; i++) {
+  const rollingPivots = [];
+  for (let i = 0; i < n; i++) {
+    if (strategyMode === 'pullback-buy' && i >= 8) {
+      const k = i - 3;
+      let maxH = -Infinity;
+      let minL = Infinity;
+      for (let j = k - 5; j <= k + 2; j++) {
+        if (data[j].high > maxH) maxH = data[j].high;
+        if (data[j].low < minL) minL = data[j].low;
+      }
+      const isHigh = data[k].high === maxH;
+      const isLow = data[k].low === minL;
+      if (isHigh !== isLow) {
+        const value = isHigh ? data[k].high : data[k].low;
+        const lastPivot = rollingPivots.at(-1);
+        if (lastPivot?.high !== isHigh) {
+          rollingPivots.push({ high: isHigh, k, value });
+        } else if (isHigh ? value >= lastPivot.value : value <= lastPivot.value) {
+          rollingPivots[rollingPivots.length - 1] = { high: isHigh, k, value };
+        }
+      }
+    }
+    if (i < 30) continue;
     const bar = data[i];
     if (pos) {
       if (pos.dir === 1) {
@@ -618,6 +649,17 @@ function computeTechnicalAnalysis(data, pair) {
       } else {
         if (bar.high >= pos.sl) { settlePosition(pos.sl, bar.time, '止損'); continue; }
         if (bar.low <= pos.tp) { settlePosition(pos.tp, bar.time, '止盈'); continue; }
+      }
+      continue;
+    }
+
+    if (strategyMode === 'pullback-buy') {
+      if (!hasVolume) continue;
+      const hit = evaluatePullbackBuyAt(data, i, atr, rollingPivots);
+      if (hit) {
+        const risk = Math.max(bar.close - hit.L, atr[i]);
+        pos = { dir: 1, entry: bar.close, entryTime: bar.time, tp: bar.close + 2 * risk, sl: bar.close - risk };
+        markers.push({ time: bar.time, position: 'belowBar', color: '#087a67', shape: 'arrowUp', text: '回買' });
       }
       continue;
     }
@@ -634,6 +676,14 @@ function computeTechnicalAnalysis(data, pair) {
     }
   }
 
+  let latestBullMa = null;
+  if (n >= 60 && Number.isFinite(sma20[n - 1])) {
+    let sum60 = 0;
+    for (let j = n - 60; j < n; j++) sum60 += data[j].close;
+    const ma60 = sum60 / 60;
+    latestBullMa = data[n - 1].close > sma20[n - 1] && sma20[n - 1] > ma60;
+  }
+
   const trades = wins + losses;
   const winRate = trades ? (wins / trades) * 100 : null;
   const pf = grossLoss > 0 ? grossWin / grossLoss : (grossWin > 0 ? Infinity : null);
@@ -643,6 +693,7 @@ function computeTechnicalAnalysis(data, pair) {
   const latestRsi = n > 0 ? rsi[n - 1] : NaN;
 
   return {
+    strategyMode,
     rsiThreshold: rsiLo,
     volMultiplier: volMult,
     hasVolume,
@@ -656,7 +707,7 @@ function computeTechnicalAnalysis(data, pair) {
     markers,
     tradeList,
     stats: {
-      trades, wins, losses, winRate, pf, openPos: pos, latestAdx, latestRsi,
+      trades, wins, losses, winRate, pf, openPos: pos, latestAdx, latestRsi, latestBullMa,
       netPips: cumPips, maxDdPips, avgWinPips, avgLossPips,
     },
   };
@@ -805,6 +856,8 @@ function renderBacktestDrawer() {
 
 function updateStrategyPanel() {
   strategyBar.hidden = !signalsToggle.checked;
+  const strategyMode = getStrategyMode();
+  if (mrControls) mrControls.hidden = strategyMode !== 'mean-reversion';
   if (!signalsToggle.checked) {
     backtestDrawer.hidden = true;
     btDetailsToggle.textContent = '展開明細與資金曲線';
@@ -824,9 +877,20 @@ function updateStrategyPanel() {
     return;
   }
 
-  const { trades, wins, losses, winRate, pf, openPos, latestAdx, netPips } = analysis.stats;
+  const { trades, wins, losses, winRate, pf, openPos, latestAdx, latestBullMa, netPips } = analysis.stats;
   const badge = $('regime-badge');
-  if (Number.isFinite(latestAdx)) {
+  if (analysis.strategyMode === 'pullback-buy') {
+    if (latestBullMa === true) {
+      badge.textContent = 'MA20 > MA60 · 多頭排列（適用回後買上漲）';
+      badge.dataset.tone = 'good';
+    } else if (latestBullMa === false) {
+      badge.textContent = '非多頭排列（宜觀望）';
+      badge.dataset.tone = 'warn';
+    } else {
+      badge.textContent = '資料不足（需 ≥ 60 根）';
+      badge.dataset.tone = 'neutral';
+    }
+  } else if (Number.isFinite(latestAdx)) {
     if (latestAdx < 25) {
       badge.textContent = `ADX ${latestAdx.toFixed(1)} · 盤整區（適用均值回歸）`;
       badge.dataset.tone = 'good';
@@ -871,7 +935,15 @@ function updateStrategyPanel() {
   }
 
   const noteEl = $('bt-note');
-  if (analysis.volMultiplier > 0 && !analysis.hasVolume) {
+  if (analysis.strategyMode === 'pullback-buy') {
+    if (!analysis.hasVolume) {
+      noteEl.textContent = '目前資料來源無成交量資料，無法判讀量比 ≥ 1.3（請切換自動行情 / biquote / OANDA）';
+    } else if (openPos) {
+      noteEl.textContent = `進行中：做多 @ ${valueText(openPos.entry)} · 目標 ${valueText(openPos.tp)} · 止損 ${valueText(openPos.sl)}`;
+    } else {
+      noteEl.textContent = '進場：頭頭高底底高＋回檔守前低＋轉紅過昨高＋量比 ≥ 1.3（MA20>MA60）· 止損：前低 L · 止盈：2×風險（已計入點差）';
+    }
+  } else if (analysis.volMultiplier > 0 && !analysis.hasVolume) {
     noteEl.textContent = '目前資料來源無成交量資料，無法判讀爆量（請切換自動行情 / biquote / OANDA 或改選不限）';
   } else if (openPos) {
     const dirText = openPos.dir === 1 ? '做多' : '做空';
@@ -922,7 +994,7 @@ function applyAnalysisToChart(incremental = false) {
   const activeMarkers = manualMarkers.length
     ? [...stratMarkers, ...manualMarkers].sort((a, b) => compareTime(a.time, b.time))
     : stratMarkers;
-  const sig = `${analysis.rsiThreshold}:${analysis.volMultiplier}:${analysis.hasVolume}:${replay.active ? 'R' : 'L'}:${manualMarkers.length}:${activeMarkers.length}:${activeMarkers.at(-1)?.time ?? ''}:${activeMarkers.at(-1)?.text ?? ''}`;
+  const sig = `${analysis.strategyMode}:${analysis.rsiThreshold}:${analysis.volMultiplier}:${analysis.hasVolume}:${replay.active ? 'R' : 'L'}:${manualMarkers.length}:${activeMarkers.length}:${activeMarkers.at(-1)?.time ?? ''}:${activeMarkers.at(-1)?.text ?? ''}`;
   if (sig !== lastMarkerSignature) {
     candleMarkers.setMarkers(activeMarkers);
     lastMarkerSignature = sig;
@@ -1707,7 +1779,7 @@ async function fetchBiquote(pair, interval, signal, { closedOnly = false, limitO
   const symbol = pair.replace('/', '');
   const providerInterval = interval === '1wk' ? '1d' : interval;
   const url = new URL(`https://biquote.io/api/${symbol}/ohlc`);
-  const limit = limitOverride ?? (closedOnly ? '80' : '500');
+  const limit = limitOverride ?? (closedOnly ? '120' : '500');
   url.search = new URLSearchParams({ interval: providerInterval, limit });
   const response = await fetch(url, { signal });
   if (!response.ok) {
@@ -2134,6 +2206,8 @@ function renderRangeMatches(matches, list, newKeys = new Set()) {
       bounds.textContent = `壓力 ${result.upper.toFixed(digits)} · 支撐 ${result.lower.toFixed(digits)} · ${extremeTag} ${result.extreme.toFixed(digits)} · 滿足點 ${result.target.toFixed(digits)}`;
     } else if (result.kind === 'ascending-triangle' || result.kind === 'descending-triangle') {
       bounds.textContent = `壓力 ${result.upper.toFixed(digits)} · 支撐 ${result.lower.toFixed(digits)} · 滿足點 ${result.target.toFixed(digits)}`;
+    } else if (result.kind === 'pullback-buy') {
+      bounds.textContent = `前高 ${result.upper.toFixed(digits)} · 前低防守 ${result.lower.toFixed(digits)} · 量比 ${result.volRatio.toFixed(1)}×`;
     } else {
       bounds.textContent = `上緣 ${result.upper.toFixed(digits)} · 下緣 ${result.lower.toFixed(digits)}`;
     }
@@ -2358,7 +2432,7 @@ function recomputeStrategy() {
   lastMarkerSignature = '';
   applyAnalysisToChart(false);
 }
-for (const input of [...rsiModeInputs, ...volModeInputs]) {
+for (const input of [...strategyModeInputs, ...rsiModeInputs, ...volModeInputs]) {
   input.addEventListener('change', recomputeStrategy);
 }
 

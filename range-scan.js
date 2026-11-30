@@ -415,3 +415,153 @@ function scanFreshFalseBreakdown(data, stepSeconds, nowSeconds, isClosedSlot) {
 function scanFreshFalseBreakout(data, stepSeconds, nowSeconds, isClosedSlot) {
   return scanFreshFalseBreak(data, stepSeconds, nowSeconds, isClosedSlot, 'false-breakout');
 }
+
+function findPullbackBuyPivots(bars, endExclusive) {
+  const list = [];
+  for (let k = 5; k < endExclusive - 2; k++) {
+    let maxH = -Infinity;
+    let minL = Infinity;
+    for (let j = k - 5; j <= k + 2; j++) {
+      if (bars[j].high > maxH) maxH = bars[j].high;
+      if (bars[j].low < minL) minL = bars[j].low;
+    }
+    const isHigh = bars[k].high === maxH;
+    const isLow = bars[k].low === minL;
+    if (isHigh === isLow) continue;
+    const value = isHigh ? bars[k].high : bars[k].low;
+    const last = list.at(-1);
+    if (last?.high !== isHigh) {
+      list.push({ high: isHigh, k, value });
+    } else if (isHigh ? value >= last.value : value <= last.value) {
+      list[list.length - 1] = { high: isHigh, k, value };
+    }
+  }
+  return list;
+}
+
+function computeWilderAtr(bars) {
+  const n = bars.length;
+  const atr = new Float64Array(n).fill(NaN);
+  let smoothTR = 0;
+  for (let i = 1; i < n; i++) {
+    const tr = Math.max(
+      bars[i].high - bars[i].low,
+      Math.abs(bars[i].high - bars[i - 1].close),
+      Math.abs(bars[i].low - bars[i - 1].close),
+    );
+    if (i <= 14) {
+      smoothTR += tr;
+      if (i === 14) atr[i] = smoothTR / 14;
+    } else {
+      smoothTR = smoothTR - smoothTR / 14 + tr;
+      atr[i] = smoothTR / 14;
+    }
+  }
+  return atr;
+}
+
+function evaluatePullbackBuyAt(bars, index, atr, precomputedPivots) {
+  if (index < 65 || index >= bars.length) return null;
+  const curAtr = atr[index];
+  if (!Number.isFinite(curAtr) || curAtr <= 0) return null;
+
+  const bar = bars[index];
+  const prev = bars[index - 1];
+  const prev2 = bars[index - 2];
+  const prevVol = Number(prev.volume);
+  const curVol = Number(bar.volume);
+  if (!Number.isFinite(prevVol) || prevVol <= 0 || !Number.isFinite(curVol) || curVol <= 0) return null;
+  const volRatio = curVol / prevVol;
+  if (volRatio < 1.3) return null;
+
+  // Crosses previous bar's high, bullish candle with capped upper wick, meaningful upward thrust.
+  if (bar.close <= prev.high) return null;
+  const body = bar.close - bar.open;
+  if (body <= 0 || bar.high - bar.close > 1.2 * body) return null;
+  if (bar.close - prev.close < 0.5 * curAtr) return null;
+
+  // Bullish moving average alignment: close > MA20 > MA60.
+  let sum20 = 0;
+  let sum60 = 0;
+  for (let j = index - 59; j <= index; j++) {
+    const c = bars[j].close;
+    sum60 += c;
+    if (j >= index - 19) sum20 += c;
+  }
+  const ma20 = sum20 / 20;
+  const ma60 = sum60 / 60;
+  if (!(bar.close > ma20 && ma20 > ma60)) return null;
+
+  const ps = (precomputedPivots ?? findPullbackBuyPivots(bars, index)).slice(-4);
+  if (ps.length < 4) return null;
+  const [a, b, d, e] = ps;
+  if (!e.high) return null;
+  if (index - e.k > 30 || index - e.k < 2) return null;
+
+  // Dow uptrend: Higher High (e > b) and Higher Low (d > a).
+  const H = e.value;
+  const L = d.value;
+  if (H <= b.value || L <= a.value) return null;
+
+  // Pullback holds above L, prior bar still in pullback below H, and meaningful pullback depth.
+  if (prev.close >= H || prev.close > prev2.close || bar.close < L) return null;
+  let swingLow = Infinity;
+  for (let j = e.k + 1; j <= index; j++) {
+    if (bars[j].close < L) return null;
+    if (bars[j].low < swingLow) swingLow = bars[j].low;
+  }
+  const pullback = H - swingLow;
+  const waveHeight = H - L;
+  if (waveHeight <= 0 || pullback < 0.25 * waveHeight || pullback < 1.2 * curAtr) return null;
+
+  return { H, L, swingLow, volRatio, pivotLowIndex: d.k, pivotHighIndex: e.k };
+}
+
+function scanFreshPullbackBuy(data, stepSeconds, nowSeconds, isClosedSlot) {
+  const closed = data.filter(({ time }) => Number.isFinite(time) && time + stepSeconds <= nowSeconds).slice(-120);
+  const latest = closed.at(-1);
+  if (!latest || nowSeconds - latest.time > 4 * stepSeconds) return { match: null, ready: false };
+
+  let first = closed.length - 1;
+  while (first > 0) {
+    const newer = closed[first].time;
+    const older = closed[first - 1].time;
+    let missing = 0;
+    for (let slot = older + stepSeconds; slot < newer; slot += stepSeconds) {
+      if (!isClosedSlot(slot) && ++missing > 2) break;
+    }
+    if (missing > 2) break;
+    first--;
+  }
+  const bars = closed.slice(first);
+  if (bars.length < 70) return { match: null, ready: false };
+
+  const atr = computeWilderAtr(bars);
+  const last = bars.length - 1;
+  for (let i = last; i >= Math.max(65, last - 2); i--) {
+    if (latest.time - bars[i].time > 3 * stepSeconds) break;
+    const hit = evaluatePullbackBuyAt(bars, i, atr);
+    if (!hit) continue;
+    return {
+      ready: true,
+      match: {
+        kind: 'pullback-buy',
+        upper: hit.H,
+        lower: hit.L,
+        volRatio: hit.volRatio,
+        formedAt: bars[i].time + stepSeconds,
+        channel: {
+          startTime: bars[hit.pivotLowIndex].time,
+          endTime: latest.time,
+          upper: hit.H,
+          lower: hit.L,
+        },
+        guideLines: [
+          { price: hit.H, title: '前高 H', color: '#0f766e' },
+          { price: hit.L, title: '前低防守 L', color: '#b53247' },
+        ],
+      },
+    };
+  }
+  return { match: null, ready: true };
+}

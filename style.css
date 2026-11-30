@@ -106,7 +106,10 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 .badge[data-tone="good"] { background: #e6f6f2; color: #087a67; }
 .badge[data-tone="warn"] { background: #fef3e2; color: #9a5b13; }
 .badge[data-tone="neutral"] { background: #edf2f7; color: var(--muted); }
-.threshold-toggle { margin-left: auto; display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: 7px; background: #eef2f7; }
+.strategy-controls { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.strategy-controls[hidden] { display: none; }
+.threshold-toggle { display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: 7px; background: #eef2f7; }
+.strategy-switch span { font-size: .8125rem; padding: 3px 10px; }
 .threshold-toggle label { position: relative; }
 .threshold-toggle input { position: absolute; opacity: 0; }
 .threshold-toggle span { display: block; padding: 2px 9px; border-radius: 5px; font-size: .75rem; color: var(--muted); font-weight: 600; white-space: nowrap; }
