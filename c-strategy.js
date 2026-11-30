@@ -46,6 +46,12 @@ function cStopPrice(signal, pipSize) {
   return Math.min(signal.retestLow, signal.upper) - pipSize;
 }
 
+function cBreakoutPrice(high, quotePrecision) {
+  const scale = 10 ** quotePrecision;
+  const nearest = Math.round(high * scale);
+  return nearest / scale > high ? nearest / scale : (nearest + 1) / scale;
+}
+
 function scanFreshCConfirmation(data, stepSeconds, nowSeconds, isClosedSlot) {
   const { ready } = scanFreshConsolidation(data, stepSeconds, nowSeconds, isClosedSlot);
   if (!ready) return { match: null, ready };

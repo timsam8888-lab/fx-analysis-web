@@ -560,23 +560,37 @@ function computeTechnicalAnalysis(data, pair) {
     if (step) {
       const now = Math.floor(Date.now() / 1_000);
       const signals = collectCSignals(data, step, now, (time) => isFxBarClosed(time, interval));
-      const entries = new Map(signals.map((signal) => [signal.index + 1, signal]));
+      const references = new Map(signals.map((signal) => [signal.index + 1, signal]));
+      let pending;
       for (let i = 12; i < n; i++) {
         const bar = data[i];
-        const signal = entries.get(i);
-        if (!pos && signal && bar.time === signal.confirmedAt) {
-          const sl = cStopPrice(signal, pipSize);
-          if (bar.open >= signal.upper && bar.open < signal.target) {
-            pos = { dir: 1, entry: bar.open, entryTime: bar.time, tp: signal.target, sl };
+        if (bar.time > now) break;
+        const hadPosition = Boolean(pos);
+        if (!pos && pending?.nextTime === bar.time) {
+          const entry = Math.max(bar.open, pending.trigger);
+          if (bar.high >= entry && entry < pending.tp) {
+            pos = { dir: 1, entry, entryTime: bar.time, tp: pending.tp, sl: pending.sl };
             markers.push({ time: bar.time, position: 'belowBar', color: '#087a67', shape: 'arrowUp', text: 'C 多' });
           }
         }
+        pending = undefined;
 
-        if (!pos || bar.time + step > now) continue;
-        if (bar.open <= pos.sl) settlePosition(bar.open, bar.time, '止損');
-        else if (bar.open >= pos.tp) settlePosition(pos.tp, bar.time, '滿足點');
-        else if (bar.low <= pos.sl) settlePosition(pos.sl, bar.time, '止損');
-        else if (bar.high >= pos.tp) settlePosition(pos.tp, bar.time, '滿足點');
+        if (bar.time + step > now) continue;
+        if (pos) {
+          if (hadPosition && bar.open <= pos.sl) settlePosition(bar.open, bar.time, '止損');
+          else if (hadPosition && bar.open >= pos.tp) settlePosition(pos.tp, bar.time, '滿足點');
+          else if (bar.low <= pos.sl) settlePosition(pos.sl, bar.time, '止損');
+          else if (bar.high >= pos.tp) settlePosition(pos.tp, bar.time, '滿足點');
+        }
+
+        const signal = references.get(i);
+        if (!hadPosition && !pos && signal && bar.time === signal.confirmedAt && bar.open >= signal.upper) {
+          const trigger = cBreakoutPrice(bar.high, quoteDigits[pair]);
+          if (trigger < signal.target) {
+            pending = { nextTime: bar.time + step, trigger, tp: signal.target, sl: cStopPrice(signal, pipSize) };
+            markers.push({ time: bar.time, position: 'belowBar', color: '#64748b', shape: 'circle', text: 'C 參考' });
+          }
+        }
       }
     }
   } else {
@@ -851,7 +865,7 @@ function updateStrategyPanel() {
     const dirText = openPos.dir === 1 ? '做多' : '做空';
     noteEl.textContent = `進行中：${dirText} @ ${valueText(openPos.entry)} · 目標 ${valueText(openPos.tp)} · 止損 ${valueText(openPos.sl)}`;
   } else if (isRetest) {
-    noteEl.textContent = '收盤突破 → 回踩收回頸線上方 → 下一根開盤做多 · 止損：回踩低點與頸線較低者下方 1 pip · 目標：頸線＋箱高';
+    noteEl.textContent = '回踩確認後的下一根標為 C 參考 · 再下一根盤中突破參考 K 線最高價才做多 · 止損：回踩低點與頸線較低者下方 1 pip · 目標：頸線＋箱高';
   } else {
     noteEl.textContent = '進場：刺穿布林＋RSI 極端後收盤站回 · 止盈：SMA 20 · 止損：1.5×ATR（已計入點差）';
   }
@@ -2028,7 +2042,7 @@ rangeScanMode.addEventListener('change', () => {
   list.hidden = true;
   $('range-scan-run').textContent = isRetest ? '掃描 C 回踩' : '掃描剛成形';
   $('range-scan-status').textContent = isRetest
-    ? '找出最新一根已收盤 K 線剛完成 C 回踩確認的商品。'
+    ? '找出最新一根已完成回踩確認的商品。做多需等 C 參考 K 線之後的第一根突破其最高價。'
     : '從已收盤的 K 線找出上下緣各碰觸兩次、尚未收盤突破的盤整。';
 });
 
