@@ -18,6 +18,14 @@ const scanPatternLabels = {
   box: '橫盤箱型',
   'down-flag': '下飄旗',
   'up-flag': '上飄旗',
+  'falling-wedge': '下降楔型',
+  'rising-wedge': '上升楔型',
+};
+const slopedScanners = {
+  'down-flag': scanFreshFlag,
+  'up-flag': scanFreshFlag,
+  'falling-wedge': scanFreshWedge,
+  'rising-wedge': scanFreshWedge,
 };
 const rsiModeInputs = [...document.querySelectorAll('[name="rsi-mode"]')];
 const bbToggle = $('bb');
@@ -228,7 +236,7 @@ let analysis = null;
 let lastMarkerSignature = '';
 let selectedRange;
 const rangePriceLines = [];
-const flagChannelSeries = [];
+const slopedChannelSeries = [];
 const replay = {
   active: false,
   playing: false,
@@ -924,10 +932,10 @@ function drawVisibleBars(visibleData, keepView = false) {
 function syncRangeLines() {
   if (!selectedRange || replay.active) {
     for (const line of rangePriceLines.splice(0)) candles.removePriceLine(line);
-    for (const series of flagChannelSeries.splice(0)) chart.removeSeries(series);
+    for (const series of slopedChannelSeries.splice(0)) chart.removeSeries(series);
     return;
   }
-  if (!bars.length || rangePriceLines.length || flagChannelSeries.length) return;
+  if (!bars.length || rangePriceLines.length || slopedChannelSeries.length) return;
 
   const { channel } = selectedRange;
   if (channel) {
@@ -940,7 +948,7 @@ function syncRangeLines() {
         { time: channel.startTime, value: channel[edge] },
         { time: channel.endTime, value: selectedRange[edge] },
       ]);
-      flagChannelSeries.push(series);
+      slopedChannelSeries.push(series);
     }
     return;
   }
@@ -1952,7 +1960,7 @@ async function runRangeScan() {
         for (const kind of kinds) {
           const result = kind === 'box'
             ? scanFreshConsolidation(data, step, asOf, (time) => isFxBarClosed(time, interval))
-            : scanFreshFlag(data, step, asOf, kind);
+            : slopedScanners[kind](data, step, asOf, kind);
           ready ||= result.ready;
           if (result.match) matches.push({ ...result.match, pair, interval, kind });
         }

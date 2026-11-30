@@ -59,7 +59,7 @@ function scanFreshConsolidation(data, stepSeconds, nowSeconds, isClosedSlot) {
   return { match: null, ready: true };
 }
 
-function fitFlagEdge(points) {
+function fitSlopedEdge(points) {
   const meanIndex = points.reduce((sum, point) => sum + point.index, 0) / points.length;
   const meanPrice = points.reduce((sum, point) => sum + point.price, 0) / points.length;
   let covariance = 0;
@@ -73,14 +73,14 @@ function fitFlagEdge(points) {
   return { slope, at: (index) => meanPrice + slope * (index - meanIndex) };
 }
 
-function findFlagChannel(bars, start) {
-  const flag = bars.slice(start);
+function fitSlopedChannel(bars, start) {
+  const windowBars = bars.slice(start);
   const peaks = [];
   const troughs = [];
-  for (let index = 0; index < flag.length - 1; index++) {
-    const bar = flag[index];
+  for (let index = 0; index < windowBars.length - 1; index++) {
+    const bar = windowBars[index];
     const previous = bars[start + index - 1];
-    const next = flag[index + 1];
+    const next = windowBars[index + 1];
     const peak = bar.high >= previous.high && bar.high > next.high;
     const trough = bar.low <= previous.low && bar.low < next.low;
     if (peak === trough) continue;
@@ -89,8 +89,17 @@ function findFlagChannel(bars, start) {
   }
   if (peaks.length < 2 || troughs.length < 2) return null;
 
-  const upper = fitFlagEdge(peaks);
-  const lower = fitFlagEdge(troughs);
+  const upper = fitSlopedEdge(peaks);
+  const lower = fitSlopedEdge(troughs);
+  const touches = [...peaks, ...troughs].sort((a, b) => a.index - b.index);
+  return { upper, lower, touches };
+}
+
+function findFlagChannel(bars, start) {
+  const fit = fitSlopedChannel(bars, start);
+  if (!fit) return null;
+  const { upper, lower, touches } = fit;
+  const flag = bars.slice(start);
   const last = flag.length - 1;
   const startWidth = upper.at(0) - lower.at(0);
   const endWidth = upper.at(last) - lower.at(last);
@@ -109,7 +118,6 @@ function findFlagChannel(bars, start) {
   })) return null;
 
   const direction = upper.slope < 0 ? 1 : -1;
-  const touches = [...peaks, ...troughs].sort((a, b) => a.index - b.index);
   let lastSide = -direction;
   let alternating = 0;
   for (const { index, price, side } of touches) {
@@ -149,13 +157,37 @@ function hasFlagpole(bars, start, channel) {
   return false;
 }
 
-function scanFreshFlag(data, stepSeconds, nowSeconds, kind) {
+function recentSlopedBars(data, stepSeconds, nowSeconds) {
   const recent = data.filter(({ time }) => Number.isFinite(time) && time + stepSeconds <= nowSeconds).slice(-34);
   const latest = recent.at(-1);
-  if (!latest || nowSeconds - latest.time > 4 * stepSeconds) return { match: null, ready: false };
+  if (!latest || nowSeconds - latest.time > 4 * stepSeconds) return [];
   let first = recent.length - 1;
   while (first > 0 && recent[first].time - recent[first - 1].time === stepSeconds) first--;
-  const bars = recent.slice(first);
+  return recent.slice(first);
+}
+
+function slopedFormation(bars, start, stepSeconds, kind, channel) {
+  const last = bars.length - 1 - start;
+  if (last - channel.formation > 2) return { match: null, ready: true };
+  return {
+    ready: true,
+    match: {
+      kind,
+      upper: channel.upper.at(last),
+      lower: channel.lower.at(last),
+      formedAt: bars[start + channel.formation].time + stepSeconds,
+      channel: {
+        startTime: bars[start].time,
+        endTime: bars.at(-1).time,
+        upper: channel.upper.at(0),
+        lower: channel.lower.at(0),
+      },
+    },
+  };
+}
+
+function scanFreshFlag(data, stepSeconds, nowSeconds, kind) {
+  const bars = recentSlopedBars(data, stepSeconds, nowSeconds);
   if (bars.length < 11) return { match: null, ready: false };
 
   // Starting with the longest candidate lets the original fourth touch retain its timestamp.
@@ -164,23 +196,59 @@ function scanFreshFlag(data, stepSeconds, nowSeconds, kind) {
     if (!channel) continue;
     const type = channel.direction === 1 ? 'down-flag' : 'up-flag';
     if ((kind && type !== kind) || !hasFlagpole(bars, start, channel)) continue;
-    const last = bars.length - 1 - start;
-    if (last - channel.formation > 2) return { match: null, ready: true };
-    return {
-      ready: true,
-      match: {
-        kind: type,
-        upper: channel.upper.at(last),
-        lower: channel.lower.at(last),
-        formedAt: bars[start + channel.formation].time + stepSeconds,
-        channel: {
-          startTime: bars[start].time,
-          endTime: latest.time,
-          upper: channel.upper.at(0),
-          lower: channel.lower.at(0),
-        },
-      },
-    };
+    return slopedFormation(bars, start, stepSeconds, type, channel);
+  }
+  return { match: null, ready: true };
+}
+
+function findWedgeChannel(bars, start, direction) {
+  const fit = fitSlopedChannel(bars, start);
+  if (!fit) return null;
+  const { upper, lower, touches } = fit;
+  const windowBars = bars.slice(start);
+  const last = windowBars.length - 1;
+  const startWidth = upper.at(0) - lower.at(0);
+  const endWidth = upper.at(last) - lower.at(last);
+  if (endWidth <= 0 || endWidth > 0.65 * startWidth) return null;
+  const gentlerMove = Math.min(upper.slope * direction, lower.slope * direction) * last;
+  if (gentlerMove < 0.1 * startWidth) return null;
+
+  const epsilon = startWidth * 1e-8;
+  if (windowBars.some((bar, index) => {
+    const top = upper.at(index);
+    const bottom = lower.at(index);
+    const tolerance = 0.2 * (top - bottom);
+    return bar.close > top + epsilon || bar.close < bottom - epsilon
+      || bar.high > top + tolerance || bar.low < bottom - tolerance;
+  })) return null;
+
+  const previousPrices = new Map();
+  let lastSide;
+  let alternating = 0;
+  let formation;
+  for (const { index, price, side } of touches) {
+    const top = upper.at(index);
+    const bottom = lower.at(index);
+    const edge = side === 1 ? top : bottom;
+    if (Math.abs(price - edge) > 0.2 * (top - bottom)) continue;
+    if (!alternating && index > 2) return null;
+    if (previousPrices.has(side) && (price - previousPrices.get(side)) * direction <= 0) return null;
+    previousPrices.set(side, price);
+    if (side === lastSide) continue;
+    lastSide = side;
+    if (++alternating === 4) formation = index;
+  }
+  return formation === undefined ? null : { upper, lower, formation };
+}
+
+function scanFreshWedge(data, stepSeconds, nowSeconds, kind) {
+  const bars = recentSlopedBars(data, stepSeconds, nowSeconds);
+  if (bars.length < 9) return { match: null, ready: false };
+  const direction = kind === 'falling-wedge' ? -1 : 1;
+
+  for (let start = Math.max(1, bars.length - 32); start <= bars.length - 8; start++) {
+    const channel = findWedgeChannel(bars, start, direction);
+    if (channel) return slopedFormation(bars, start, stepSeconds, kind, channel);
   }
   return { match: null, ready: true };
 }
