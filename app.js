@@ -64,6 +64,34 @@ function compareTime(a, b) {
   return formatBarTime(a).localeCompare(formatBarTime(b));
 }
 
+const nyClock = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', hourCycle: 'h23',
+});
+
+function isNyWeekendClosed(seconds) {
+  let weekday = '';
+  let hour = 0;
+  for (const part of nyClock.formatToParts(seconds * 1_000)) {
+    if (part.type === 'weekday') weekday = part.value;
+    else if (part.type === 'hour') hour = Number(part.value);
+  }
+  if (weekday === 'Sat') return true;
+  if (weekday === 'Fri') return hour >= 17;
+  if (weekday === 'Sun') return hour < 17;
+  return false;
+}
+
+function isFxBarClosed(time, interval) {
+  if (interval === '1wk') return false;
+  if (interval === '1d') {
+    const day = new Date(`${time}T00:00:00Z`).getUTCDay();
+    return day === 0 || day === 6;
+  }
+  const stepSec = intervalMeta[interval]?.stepSec ?? 60;
+  const endSec = time + Math.max(stepSec - 60, 0);
+  return isNyWeekendClosed(time) && isNyWeekendClosed(endSec);
+}
+
 const library = window.LightweightCharts;
 const chart = library.createChart($('chart'), {
   autoSize: true,
@@ -387,9 +415,17 @@ async function fetchKraken(pair, interval, signal) {
     const close = Number(row[4]);
     if (![ts, open, high, low, close].every(Number.isFinite)) continue;
     const time = meta.intraday ? ts : new Date(ts * 1_000).toISOString().slice(0, 10);
+    if (isFxBarClosed(time, interval)) continue;
     map.set(time, sanitizeKrakenBar({ time, open, high, low, close }, interval));
   }
-  if (!map.size) throw new Error('Kraken 無法解析資料');
+  if (!map.size) {
+    if (isNyWeekendClosed(Math.floor(Date.now() / 1_000))) {
+      const error = new Error('目前為外匯週末休市時段');
+      error.weekendClosed = true;
+      throw error;
+    }
+    throw new Error('Kraken 無法解析資料');
+  }
   const sorted = meta.intraday
     ? [...map.values()].sort((a, b) => a.time - b.time)
     : [...map.values()].sort((a, b) => a.time.localeCompare(b.time));
@@ -425,39 +461,51 @@ function bucketTimeForKraken(seconds, interval) {
 function flushKrakenTick() {
   if (document.hidden || !bars.length) return;
   const interval = selection.interval;
+  if (isNyWeekendClosed(Math.floor(Date.now() / 1_000))) {
+    krakenPendingBar = undefined;
+    krakenPendingQuote = undefined;
+    status('idle', '外匯週末休市（美東週五 17:00 至週日 17:00）');
+    return;
+  }
   let updated = false;
 
   if (krakenPendingBar) {
     const bar = krakenPendingBar;
     krakenPendingBar = undefined;
-    applyIncrementalBars([bar]);
-    updated = true;
+    if (!isFxBarClosed(bar.time, interval)) {
+      applyIncrementalBars([bar]);
+      updated = true;
+    }
   }
 
   if (krakenPendingQuote) {
     const { price, seconds } = krakenPendingQuote;
     krakenPendingQuote = undefined;
-    const last = bars.at(-1);
-    const bucket = bucketTimeForKraken(seconds, interval);
-    const cmp = compareTime(bucket, last.time);
-    if (cmp === 0) {
-      applyIncrementalBars([sanitizeKrakenBar({
-        ...last,
-        high: Math.max(last.high, price),
-        low: Math.min(last.low, price),
-        close: price,
-      }, interval)]);
-      updated = true;
-    } else if (cmp > 0) {
-      const open = last.close;
-      applyIncrementalBars([{
-        time: bucket,
-        open,
-        high: Math.max(open, price),
-        low: Math.min(open, price),
-        close: price,
-      }]);
-      updated = true;
+    if (!isNyWeekendClosed(seconds)) {
+      const last = bars.at(-1);
+      const bucket = bucketTimeForKraken(seconds, interval);
+      if (!isFxBarClosed(bucket, interval)) {
+        const cmp = compareTime(bucket, last.time);
+        if (cmp === 0) {
+          applyIncrementalBars([sanitizeKrakenBar({
+            ...last,
+            high: Math.max(last.high, price),
+            low: Math.min(last.low, price),
+            close: price,
+          }, interval)]);
+          updated = true;
+        } else if (cmp > 0) {
+          const open = last.close;
+          applyIncrementalBars([{
+            time: bucket,
+            open,
+            high: Math.max(open, price),
+            low: Math.min(open, price),
+            close: price,
+          }]);
+          updated = true;
+        }
+      }
     }
   }
 
@@ -488,7 +536,11 @@ function startKrakenStream(pair, interval) {
       params: { channel: 'ticker', symbol: [pair], event_trigger: 'bbo', snapshot: true },
     }));
     krakenLastSyncAt = Date.now();
-    status('ready', `Kraken 現貨串流 · 即時連線中 ${clock.format(new Date())}`);
+    if (isNyWeekendClosed(Math.floor(Date.now() / 1_000))) {
+      status('idle', '外匯週末休市（美東週五 17:00 至週日 17:00）');
+    } else {
+      status('ready', `Kraken 現貨串流 · 即時連線中 ${clock.format(new Date())}`);
+    }
   };
 
   socket.onmessage = (event) => {
@@ -507,6 +559,7 @@ function startKrakenStream(pair, interval) {
       if (!Number.isFinite(beginMs) || ![open, high, low, close].every(Number.isFinite)) return;
       const beginSec = Math.floor(beginMs / 1_000);
       const time = meta.intraday ? beginSec : new Date(beginSec * 1_000).toISOString().slice(0, 10);
+      if (isFxBarClosed(time, interval)) return;
       krakenPendingBar = sanitizeKrakenBar({ time, open, high, low, close }, interval);
     } else if (payload.channel === 'ticker') {
       const tick = payload.data[payload.data.length - 1];
@@ -516,7 +569,7 @@ function startKrakenStream(pair, interval) {
       const price = Number.isFinite(bid) && Number.isFinite(ask) ? (bid + ask) / 2 : lastPrice;
       const tsMs = Date.parse(tick?.timestamp);
       const seconds = Number.isFinite(tsMs) ? Math.floor(tsMs / 1_000) : Math.floor(Date.now() / 1_000);
-      if (Number.isFinite(price)) {
+      if (Number.isFinite(price) && !isNyWeekendClosed(seconds)) {
         krakenPendingQuote = { price, seconds };
       }
     }
@@ -558,9 +611,17 @@ function normalizeTwelveData(payload, interval) {
       const close = Number(row?.close);
       if (!Number.isFinite(ms) || ![open, high, low, close].every(Number.isFinite)) continue;
       const time = Math.floor(ms / 1_000);
+      if (isFxBarClosed(time, interval)) continue;
       map.set(time, { time, open, high, low, close });
     }
-    if (!map.size) throw new Error('Twelve Data 無法解析盤中資料');
+    if (!map.size) {
+      if (isNyWeekendClosed(Math.floor(Date.now() / 1_000))) {
+        const error = new Error('目前為外匯週末休市時段');
+        error.weekendClosed = true;
+        throw error;
+      }
+      throw new Error('Twelve Data 無法解析盤中資料');
+    }
     return [...map.values()].sort((a, b) => a.time - b.time);
   }
   const map = new Map();
@@ -571,6 +632,7 @@ function normalizeTwelveData(payload, interval) {
     const low = Number(row?.low);
     const close = Number(row?.close);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(time) || ![open, high, low, close].every(Number.isFinite)) continue;
+    if (isFxBarClosed(time, interval)) continue;
     map.set(time, { time, open, high, low, close });
   }
   if (!map.size) throw new Error('Twelve Data 無法解析日線資料');
@@ -684,7 +746,7 @@ async function loadCandles(pair, interval, source, signal, fullReload) {
       try {
         return await fetchKraken(pair, interval, signal);
       } catch (error) {
-        if (error.name === 'AbortError') throw error;
+        if (error.name === 'AbortError' || error.weekendClosed) throw error;
         if (pair === 'EUR/USD' || tdKey) {
           const fallback = await fetchTwelveData(pair, interval, tdKey || 'demo', signal);
           return { ...fallback, note: 'Kraken 暫時異常，自動切換 Twelve Data 備援' };
@@ -698,7 +760,7 @@ async function loadCandles(pair, interval, source, signal, fullReload) {
   try {
     return await fetchTwelveData(pair, interval, tdKey || 'demo', signal);
   } catch (error) {
-    if (error.name === 'AbortError') throw error;
+    if (error.name === 'AbortError' || error.weekendClosed) throw error;
     if (error.code === 401 && tdKey) {
       error.badCustomKey = true;
       throw error;
@@ -746,7 +808,10 @@ async function refresh(fullReload = true) {
     }
   } catch (error) {
     if (activeRequest !== request || request.signal.aborted) return;
-    if (error?.needsOandaToken) {
+    if (error?.weekendClosed) {
+      status('idle', '外匯週末休市（美東週五 17:00 至週日 17:00）');
+      if (!bars.length) message('目前為外匯週末休市時段，請切換至 5分線以上查看週五收盤前走勢。', false);
+    } else if (error?.needsOandaToken) {
       clearInterval(refreshTimer);
       apiKeyPanel.hidden = false;
       apiKeyInput.value = getOandaToken();
