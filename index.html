@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽主要外匯貨幣對的多週期 K 線、布林通道、RSI、ADX、均值回歸即時回測。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261130e">
+  <link rel="stylesheet" href="./style.css?v=20261130f">
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./app.js?v=20261130e"></script>
+  <script defer src="./app.js?v=20261130f"></script>
 </head>
 <body>
   <header class="site-header">
@@ -59,6 +59,7 @@
         <fieldset class="control indicator-control">
           <legend>技術指標與策略</legend>
           <div class="indicators">
+            <label class="indicator"><input id="sma5" type="checkbox" checked><span class="indicator-line magenta"></span>SMA 5</label>
             <label class="indicator"><input id="sma20" type="checkbox" checked><span class="indicator-line blue"></span>SMA 20</label>
             <label class="indicator"><input id="sma50" type="checkbox" checked><span class="indicator-line amber"></span>SMA 50</label>
             <label class="indicator"><input id="bb" type="checkbox" checked><span class="indicator-line indigo dashed"></span>布林通道 (20, 2σ)</label>

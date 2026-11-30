@@ -159,6 +159,7 @@ const candles = chart.addSeries(library.CandlestickSeries, {
 const candleMarkers = library.createSeriesMarkers(candles, []);
 
 const means = [
+  { window: 5, toggle: $('sma5'), color: '#ad237e' },
   { window: 20, toggle: $('sma20'), color: '#2665d5' },
   { window: 50, toggle: $('sma50'), color: '#a8681c' },
 ].map((mean) => ({

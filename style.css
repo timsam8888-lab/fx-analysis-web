@@ -48,6 +48,7 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 .indicator-line { display: inline-block; width: 12px; height: 2px; border-radius: 1px; }
 .indicator-line.dashed { background: transparent; border-top: 2px dashed #6366f1; height: 0; }
 .indicator-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: linear-gradient(135deg, #087a67 50%, #b53247 50%); }
+.magenta { background: #ad237e; }
 .blue { background: #2665d5; }
 .amber { background: #a8681c; }
 .indigo { background: #6366f1; }
