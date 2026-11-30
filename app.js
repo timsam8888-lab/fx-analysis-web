@@ -1,6 +1,7 @@
 'use strict';
 
-const refreshBySource = { live: 10_000, oanda: 3_000, twelvedata: 10_000 };
+const refreshBySource = { oanda: 1_000, twelvedata: 10_000 };
+const krakenUiTickMs = 1_000;
 const backoffRefreshMs = 30_000;
 const storageKeys = {
   td: 'fx_twelvedata_key',
@@ -58,6 +59,11 @@ function sameTime(a, b) {
   return formatBarTime(a) === formatBarTime(b);
 }
 
+function compareTime(a, b) {
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  return formatBarTime(a).localeCompare(formatBarTime(b));
+}
+
 const library = window.LightweightCharts;
 const chart = library.createChart($('chart'), {
   autoSize: true,
@@ -101,9 +107,15 @@ const means = [
 let selection;
 let activeRequest;
 let refreshTimer;
-let currentRefreshMs = refreshBySource.live;
+let currentRefreshMs = 10_000;
 let hoveredTime;
 let bars = [];
+let krakenSocket;
+let krakenTickTimer;
+let krakenReconnectTimer;
+let krakenPendingBar;
+let krakenPendingQuote;
+let krakenLastSyncAt = 0;
 
 function readStorage(key, fallback = '') {
   try { return localStorage.getItem(key)?.trim() || fallback; } catch { return fallback; }
@@ -129,6 +141,10 @@ function getOandaEnv() {
   return readStorage(storageKeys.oandaEnv, 'practice') === 'live' ? 'live' : 'practice';
 }
 
+function usesKrakenPrimary(sel = selection) {
+  return sel?.source === 'live' && Boolean(krakenPairs[sel.pair]);
+}
+
 function syncApiKeyUi(needsAttention = false) {
   const source = selection?.source;
   const isOanda = source === 'oanda';
@@ -148,7 +164,7 @@ function syncApiKeyUi(needsAttention = false) {
     oandaEnvInput.hidden = false;
     oandaEnvInput.value = getOandaEnv();
     apiKeyHint.replaceChildren(
-      '支援 5秒～週線、回溯至 2005 年與 < 1 秒即時報價。免費申請 OANDA 模擬帳號後至 Manage API Access 取得 Token：',
+      '支援 5秒～週線、回溯至 2005 年與 < 1 秒即時報價（每 1 秒自動更新）。免費申請 OANDA 模擬帳號後至 Manage API Access 取得 Token：',
       Object.assign(document.createElement('a'), {
         href: 'https://developer.oanda.com/rest-live-v20/introduction/',
         target: '_blank',
@@ -164,7 +180,7 @@ function syncApiKeyUi(needsAttention = false) {
     apiKeyInput.placeholder = '貼上免費 Twelve Data API Key 以使用個人專屬額度';
     oandaEnvInput.hidden = true;
     apiKeyHint.replaceChildren(
-      '免填即可使用（即時模式：EUR/USD、GBP/USD 走 Kraken <1 秒現貨；USD/JPY 走 Twelve Data）。',
+      '免填即可使用（EUR/USD、GBP/USD 走 Kraken 每 1 秒 WebSocket 即時串流；USD/JPY 走 Twelve Data 每 10 秒查詢）。',
       Object.assign(document.createElement('a'), {
         href: 'https://twelvedata.com/pricing',
         target: '_blank',
@@ -209,19 +225,9 @@ function resetView() {
   }
 }
 
-function renderBars(data) {
-  const firstDraw = bars.length === 0;
-  bars = data;
-  const precision = quoteDigits[selection.pair];
-  const priceFormat = { type: 'price', precision, minMove: 10 ** -precision };
-  candles.applyOptions({ priceFormat });
-  candles.setData(bars);
-  for (const mean of means) {
-    mean.series.applyOptions({ priceFormat, visible: mean.toggle.checked });
-    mean.series.setData(movingAverage(bars, mean.window));
-  }
-  if (firstDraw) resetView();
+function updateSummaryHeader() {
   const current = bars.at(-1);
+  if (!current) return;
   const previous = bars.at(-2);
   $('price').textContent = valueText(current.close);
   const change = $('change');
@@ -234,7 +240,50 @@ function renderBars(data) {
   const displayed = hoveredTime != null ? bars.find((bar) => sameTime(bar.time, hoveredTime)) ?? current : current;
   displayCandle(displayed, displayed.time);
   $('date-range').textContent = `${formatBarTime(bars[0].time)} 至 ${formatBarTime(current.time)}`;
+}
+
+function renderBars(data) {
+  const firstDraw = bars.length === 0;
+  bars = data;
+  const precision = quoteDigits[selection.pair];
+  const priceFormat = { type: 'price', precision, minMove: 10 ** -precision };
+  candles.applyOptions({ priceFormat });
+  candles.setData(bars);
+  for (const mean of means) {
+    mean.series.applyOptions({ priceFormat, visible: mean.toggle.checked });
+    mean.series.setData(movingAverage(bars, mean.window));
+  }
+  if (firstDraw) resetView();
+  updateSummaryHeader();
   $('reset').disabled = false;
+}
+
+function applyIncrementalBars(incomingBars) {
+  if (!bars.length) {
+    renderBars(incomingBars);
+    return;
+  }
+  let changed = false;
+  for (const bar of incomingBars) {
+    const last = bars.at(-1);
+    const cmp = compareTime(bar.time, last.time);
+    if (cmp < 0) continue;
+    if (cmp === 0) {
+      bars[bars.length - 1] = bar;
+    } else {
+      bars.push(bar);
+    }
+    candles.update(bar);
+    for (const mean of means) {
+      if (bars.length >= mean.window) {
+        let sum = 0;
+        for (let i = bars.length - mean.window; i < bars.length; i++) sum += bars[i].close;
+        mean.series.update({ time: bar.time, value: sum / mean.window });
+      }
+    }
+    changed = true;
+  }
+  if (changed) updateSummaryHeader();
 }
 
 function message(text, canRetry = false) {
@@ -347,6 +396,152 @@ async function fetchKraken(pair, interval, signal) {
   return { candles: sorted, providerLabel: 'Kraken 現貨' };
 }
 
+function stopKrakenStream() {
+  clearInterval(krakenTickTimer);
+  clearTimeout(krakenReconnectTimer);
+  krakenTickTimer = undefined;
+  krakenReconnectTimer = undefined;
+  krakenPendingBar = undefined;
+  krakenPendingQuote = undefined;
+  if (krakenSocket) {
+    const socket = krakenSocket;
+    krakenSocket = undefined;
+    socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null;
+    try { socket.close(); } catch { /* ignore */ }
+  }
+}
+
+function bucketTimeForKraken(seconds, interval) {
+  const meta = intervalMeta[interval];
+  if (meta.intraday) return Math.floor(seconds / meta.stepSec) * meta.stepSec;
+  if (interval === '1d') return new Date(seconds * 1_000).toISOString().slice(0, 10);
+  const last = bars.at(-1);
+  if (!last) return new Date(seconds * 1_000).toISOString().slice(0, 10);
+  const lastStartSec = Math.floor(Date.parse(`${last.time}T00:00:00Z`) / 1_000);
+  if (Number.isFinite(lastStartSec) && seconds < lastStartSec + 7 * 86_400) return last.time;
+  return new Date(seconds * 1_000).toISOString().slice(0, 10);
+}
+
+function flushKrakenTick() {
+  if (document.hidden || !bars.length) return;
+  const interval = selection.interval;
+  let updated = false;
+
+  if (krakenPendingBar) {
+    const bar = krakenPendingBar;
+    krakenPendingBar = undefined;
+    applyIncrementalBars([bar]);
+    updated = true;
+  }
+
+  if (krakenPendingQuote) {
+    const { price, seconds } = krakenPendingQuote;
+    krakenPendingQuote = undefined;
+    const last = bars.at(-1);
+    const bucket = bucketTimeForKraken(seconds, interval);
+    const cmp = compareTime(bucket, last.time);
+    if (cmp === 0) {
+      applyIncrementalBars([sanitizeKrakenBar({
+        ...last,
+        high: Math.max(last.high, price),
+        low: Math.min(last.low, price),
+        close: price,
+      }, interval)]);
+      updated = true;
+    } else if (cmp > 0) {
+      const open = last.close;
+      applyIncrementalBars([{
+        time: bucket,
+        open,
+        high: Math.max(open, price),
+        low: Math.min(open, price),
+        close: price,
+      }]);
+      updated = true;
+    }
+  }
+
+  if (updated) {
+    krakenLastSyncAt = Date.now();
+    status('ready', `Kraken 現貨串流 · 更新 ${clock.format(new Date())}`);
+  } else if (krakenSocket?.readyState === WebSocket.OPEN && krakenLastSyncAt) {
+    status('ready', `Kraken 現貨串流 · 即時連線中 ${clock.format(new Date())}`);
+  }
+}
+
+function startKrakenStream(pair, interval) {
+  stopKrakenStream();
+  if (typeof WebSocket !== 'function' || !krakenPairs[pair]) return;
+  const target = { pair, interval };
+  const meta = intervalMeta[interval];
+  const socket = new WebSocket('wss://ws.kraken.com/v2');
+  krakenSocket = socket;
+
+  socket.onopen = () => {
+    if (krakenSocket !== socket) return;
+    socket.send(JSON.stringify({
+      method: 'subscribe',
+      params: { channel: 'ohlc', symbol: [pair], interval: Number(meta.kraken), snapshot: false },
+    }));
+    socket.send(JSON.stringify({
+      method: 'subscribe',
+      params: { channel: 'ticker', symbol: [pair], event_trigger: 'bbo', snapshot: true },
+    }));
+    krakenLastSyncAt = Date.now();
+    status('ready', `Kraken 現貨串流 · 即時連線中 ${clock.format(new Date())}`);
+  };
+
+  socket.onmessage = (event) => {
+    if (krakenSocket !== socket) return;
+    let payload;
+    try { payload = JSON.parse(event.data); } catch { return; }
+    if (!Array.isArray(payload?.data) || !payload.data.length) return;
+
+    if (payload.channel === 'ohlc') {
+      const row = payload.data[payload.data.length - 1];
+      const beginMs = Date.parse(row?.interval_begin);
+      const open = Number(row?.open);
+      const high = Number(row?.high);
+      const low = Number(row?.low);
+      const close = Number(row?.close);
+      if (!Number.isFinite(beginMs) || ![open, high, low, close].every(Number.isFinite)) return;
+      const beginSec = Math.floor(beginMs / 1_000);
+      const time = meta.intraday ? beginSec : new Date(beginSec * 1_000).toISOString().slice(0, 10);
+      krakenPendingBar = sanitizeKrakenBar({ time, open, high, low, close }, interval);
+    } else if (payload.channel === 'ticker') {
+      const tick = payload.data[payload.data.length - 1];
+      const bid = Number(tick?.bid);
+      const ask = Number(tick?.ask);
+      const lastPrice = Number(tick?.last);
+      const price = Number.isFinite(bid) && Number.isFinite(ask) ? (bid + ask) / 2 : lastPrice;
+      const tsMs = Date.parse(tick?.timestamp);
+      const seconds = Number.isFinite(tsMs) ? Math.floor(tsMs / 1_000) : Math.floor(Date.now() / 1_000);
+      if (Number.isFinite(price)) {
+        krakenPendingQuote = { price, seconds };
+      }
+    }
+  };
+
+  socket.onclose = () => {
+    if (krakenSocket !== socket) return;
+    krakenSocket = undefined;
+    if (usesKrakenPrimary(selection) && selection.pair === target.pair && selection.interval === target.interval) {
+      status('stale', 'Kraken 串流重連中…');
+      krakenReconnectTimer = setTimeout(() => {
+        if (usesKrakenPrimary(selection) && selection.pair === target.pair && selection.interval === target.interval) {
+          startKrakenStream(pair, interval);
+        }
+      }, 3_000);
+    }
+  };
+
+  socket.onerror = () => {
+    try { socket.close(); } catch { /* ignore */ }
+  };
+
+  krakenTickTimer = setInterval(flushKrakenTick, krakenUiTickMs);
+}
+
 function normalizeTwelveData(payload, interval) {
   if (!Array.isArray(payload?.values) || !payload.values.length) {
     throw new Error(payload?.message || 'Twelve Data 無回傳 K 線資料');
@@ -403,7 +598,7 @@ async function fetchTwelveData(pair, interval, apiKey, signal) {
   return { candles: normalizeTwelveData(payload, interval), providerLabel: 'Twelve Data' };
 }
 
-async function fetchOanda(pair, interval, token, env, signal) {
+async function fetchOanda(pair, interval, token, env, signal, countOverride) {
   if (!token) {
     const error = new Error('請先填入免費 OANDA v20 Access Token');
     error.needsOandaToken = true;
@@ -414,7 +609,7 @@ async function fetchOanda(pair, interval, token, env, signal) {
   const url = new URL(`/v3/instruments/${instrument}/candles`, oandaHosts[env]);
   url.search = new URLSearchParams({
     granularity: meta.oanda,
-    count: meta.oandaCount,
+    count: countOverride ?? meta.oandaCount,
     price: 'M',
   });
   const response = await fetch(url, {
@@ -456,28 +651,35 @@ async function fetchOanda(pair, interval, token, env, signal) {
   return {
     candles: sorted,
     providerLabel: env === 'live' ? 'OANDA Live' : 'OANDA Practice',
+    incremental: Boolean(countOverride),
   };
 }
 
 function scheduleRefresh(ms) {
   clearInterval(refreshTimer);
+  if (selection?.source === 'demo') return;
+  if (usesKrakenPrimary(selection)) {
+    currentRefreshMs = krakenUiTickMs;
+    $('refresh-note').textContent = '每 1 秒自動更新（即時串流）';
+    return;
+  }
   const intervalMs = ms ?? refreshBySource[selection?.source] ?? 10_000;
   currentRefreshMs = intervalMs;
-  if (selection?.source === 'demo') return;
-  $('refresh-note').textContent = `每 ${Math.round(intervalMs / 1_000)} 秒自動查詢行情`;
+  const suffix = selection?.source === 'live' || selection?.source === 'twelvedata' ? '（Twelve Data 額度上限）' : '';
+  $('refresh-note').textContent = `每 ${Math.round(intervalMs / 1_000)} 秒自動查詢行情${suffix}`;
   refreshTimer = setInterval(() => {
-    if (!document.hidden) void refresh();
+    if (!document.hidden) void refresh(false);
   }, intervalMs);
 }
 
-async function loadCandles(pair, interval, source, signal) {
+async function loadCandles(pair, interval, source, signal, fullReload) {
   if (source === 'oanda') {
-    return fetchOanda(pair, interval, getOandaToken(), getOandaEnv(), signal);
+    const countOverride = !fullReload && bars.length > 0 ? '2' : undefined;
+    return fetchOanda(pair, interval, getOandaToken(), getOandaEnv(), signal, countOverride);
   }
 
   const tdKey = getTwelveDataKey();
   if (source === 'live') {
-    // Sub-second no-key Kraken spot for EUR/USD & GBP/USD; interbank Twelve Data for USD/JPY.
     if (krakenPairs[pair]) {
       try {
         return await fetchKraken(pair, interval, signal);
@@ -493,7 +695,6 @@ async function loadCandles(pair, interval, source, signal) {
     return fetchTwelveData(pair, interval, tdKey || 'demo', signal);
   }
 
-  // source === 'twelvedata'
   try {
     return await fetchTwelveData(pair, interval, tdKey || 'demo', signal);
   } catch (error) {
@@ -518,24 +719,29 @@ async function loadCandles(pair, interval, source, signal) {
   }
 }
 
-async function refresh() {
+async function refresh(fullReload = true) {
   if (activeRequest || selection.source === 'demo') return;
   const request = new AbortController();
   activeRequest = request;
   const { pair, interval, source } = selection;
   const defaultMs = refreshBySource[source] ?? 10_000;
   try {
-    const result = await loadCandles(pair, interval, source, request.signal);
+    const result = await loadCandles(pair, interval, source, request.signal, fullReload);
     if (activeRequest !== request || request.signal.aborted) return;
-    renderBars(result.candles);
+    if (result.incremental && bars.length) applyIncrementalBars(result.candles);
+    else renderBars(result.candles);
     message('');
     $('source-label').textContent = result.providerLabel;
     syncApiKeyUi(Boolean(result.needsApiKey));
-    if (currentRefreshMs !== defaultMs) scheduleRefresh(defaultMs);
+    if (usesKrakenPrimary(selection) && result.providerLabel === 'Kraken 現貨') {
+      if (!krakenSocket) startKrakenStream(pair, interval);
+    } else if (currentRefreshMs !== defaultMs) {
+      scheduleRefresh(defaultMs);
+    }
     const nowText = clock.format(new Date());
     if (result.note) {
       status('stale', `${result.note} · ${nowText}`);
-    } else {
+    } else if (!usesKrakenPrimary(selection)) {
       status('ready', `${result.providerLabel} · 最後抓取 ${nowText}`);
     }
   } catch (error) {
@@ -573,6 +779,7 @@ async function refresh() {
 function changeSelection() {
   activeRequest?.abort();
   activeRequest = undefined;
+  stopKrakenStream();
   selection = {
     pair: pairInput.value,
     interval: intervalInputs.find((input) => input.checked).value,
@@ -602,10 +809,10 @@ function changeSelection() {
   } else {
     const labelMap = { live: '即時外匯', oanda: 'OANDA', twelvedata: 'Twelve Data' };
     $('source-label').textContent = labelMap[selection.source] ?? '即時外匯';
-    scheduleRefresh(refreshBySource[selection.source]);
+    scheduleRefresh();
     message('正在載入行情…');
     status('idle', '');
-    void refresh();
+    void refresh(true);
   }
 }
 
@@ -659,8 +866,8 @@ chart.subscribeCrosshairMove(({ time, seriesData }) => {
   }
 });
 $('reset').addEventListener('click', resetView);
-$('retry').addEventListener('click', refresh);
+$('retry').addEventListener('click', () => void refresh(true));
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) void refresh();
+  if (!document.hidden && selection.source !== 'demo') void refresh(true);
 });
 changeSelection();
