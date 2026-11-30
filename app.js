@@ -101,12 +101,13 @@ const oandaHosts = {
 };
 const intervalMeta = {
   '1m': { label: '1分線', intraday: true, stepSec: 60, initialBars: 120, td: '1min', tdSize: '500', kraken: '1', oanda: 'M1', oandaCount: '1000', maxWick: 0.008 },
+  '3m': { label: '3分線', intraday: true, stepSec: 180, initialBars: 120, td: '1min', tdSize: '900', kraken: '1', oanda: 'M1', oandaCount: '1500', maxWick: 0.009, aggregateFrom: '1m' },
   '5m': { label: '5分線', intraday: true, stepSec: 300, initialBars: 120, td: '5min', tdSize: '500', kraken: '5', oanda: 'M5', oandaCount: '1000', maxWick: 0.01 },
+  '15m': { label: '15分線', intraday: true, stepSec: 900, initialBars: 120, td: '15min', tdSize: '500', kraken: '15', oanda: 'M15', oandaCount: '1000', maxWick: 0.011 },
   '30m': { label: '30分線', intraday: true, stepSec: 1800, initialBars: 120, td: '30min', tdSize: '500', kraken: '30', oanda: 'M30', oandaCount: '1000', maxWick: 0.012 },
   '1h': { label: '1小時線', intraday: true, stepSec: 3600, initialBars: 140, td: '1h', tdSize: '500', kraken: '60', oanda: 'H1', oandaCount: '1000', maxWick: 0.015 },
   '4h': { label: '4小時線', intraday: true, stepSec: 14400, initialBars: 140, td: '4h', tdSize: '500', kraken: '240', oanda: 'H4', oandaCount: '800', maxWick: 0.02 },
   '1d': { label: '日線', intraday: false, td: '1day', tdSize: '500', kraken: '1440', oanda: 'D', oandaCount: '500', maxWick: 0.03 },
-  '1wk': { label: '週線', intraday: false, td: '1week', tdSize: '500', kraken: '10080', oanda: 'W', oandaCount: '500', maxWick: 0.05 },
 };
 const clock = new Intl.DateTimeFormat('zh-TW', { timeStyle: 'medium', hourCycle: 'h23' });
 const pad2 = (value) => String(value).padStart(2, '0');
@@ -154,7 +155,6 @@ function isNyWeekendClosed(seconds) {
 }
 
 function isFxBarClosed(time, interval) {
-  if (interval === '1wk') return false;
   if (interval === '1d') {
     const day = new Date(`${time}T00:00:00Z`).getUTCDay();
     return day === 0 || day === 6;
@@ -1095,7 +1095,7 @@ function status(state, text) {
 function demoBars(pair, interval) {
   const meta = intervalMeta[interval];
   let close = demoPrices[pair];
-  let seed = Math.round(close * 1_000) + (meta.stepSec ?? (interval === '1wk' ? 604800 : 86400));
+  let seed = Math.round(close * 1_000) + (meta.stepSec ?? 86400);
   const next = () => {
     seed = (seed * 16_807) % 2_147_483_647;
     return seed / 2_147_483_647;
@@ -1123,13 +1123,12 @@ function demoBars(pair, interval) {
   const end = new Date();
   end.setUTCHours(0, 0, 0, 0);
   const currentDay = end.getUTCDay();
-  if (interval === '1wk') end.setUTCDate(end.getUTCDate() - (currentDay + 6) % 7);
-  else if (currentDay === 0 || currentDay === 6) end.setUTCDate(end.getUTCDate() - (currentDay === 0 ? 2 : 1));
+  if (currentDay === 0 || currentDay === 6) end.setUTCDate(end.getUTCDate() - (currentDay === 0 ? 2 : 1));
   const dates = [];
   const cursor = new Date(end);
   while (dates.length < 500) {
     if (cursor.getUTCDay() !== 0 && cursor.getUTCDay() !== 6) dates.push(cursor.toISOString().slice(0, 10));
-    cursor.setUTCDate(cursor.getUTCDate() - (interval === '1wk' ? 7 : 1));
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
   }
   return dates.reverse().map((time) => {
     const open = close;
@@ -1139,6 +1138,37 @@ function demoBars(pair, interval) {
     const volume = Math.round(220 + next() * 240 + (next() > 0.84 ? 420 + next() * 360 : 0));
     return { time, open, high, low, close, volume };
   });
+}
+
+function aggregateIntradayBars(candles, stepSec, { dropLeadingPartial = false, dropOpenBucket = false } = {}) {
+  const buckets = new Map();
+  for (const bar of candles) {
+    if (typeof bar.time !== 'number') continue;
+    const time = Math.floor(bar.time / stepSec) * stepSec;
+    const existing = buckets.get(time);
+    if (existing) {
+      existing.high = Math.max(existing.high, bar.high);
+      existing.low = Math.min(existing.low, bar.low);
+      existing.close = bar.close;
+      existing.volume = (existing.volume ?? 0) + (bar.volume ?? 0);
+    } else {
+      buckets.set(time, { ...bar, time });
+    }
+  }
+  let aggregated = [...buckets.values()].sort((a, b) => a.time - b.time);
+  if (dropLeadingPartial && aggregated.length > 1) {
+    const firstRaw = candles[0]?.time;
+    if (typeof firstRaw === 'number' && firstRaw % stepSec !== 0) {
+      aggregated = aggregated.slice(1);
+    }
+  }
+  if (dropOpenBucket && aggregated.length) {
+    const nowSec = Math.floor(Date.now() / 1_000);
+    if (aggregated.at(-1).time + stepSec > nowSec) {
+      aggregated = aggregated.slice(0, -1);
+    }
+  }
+  return aggregated;
 }
 
 function sanitizeKrakenBar(bar, interval) {
@@ -1199,7 +1229,8 @@ async function fetchKraken(pair, interval, signal) {
   const sorted = meta.intraday
     ? [...map.values()].sort((a, b) => a.time - b.time)
     : [...map.values()].sort((a, b) => a.time.localeCompare(b.time));
-  return { candles: sorted, providerLabel: 'Kraken 現貨' };
+  const candles = meta.aggregateFrom ? aggregateIntradayBars(sorted, meta.stepSec) : sorted;
+  return { candles, providerLabel: 'Kraken 現貨' };
 }
 
 function stopKrakenStream() {
@@ -1220,11 +1251,6 @@ function stopKrakenStream() {
 function bucketTimeForKraken(seconds, interval) {
   const meta = intervalMeta[interval];
   if (meta.intraday) return Math.floor(seconds / meta.stepSec) * meta.stepSec;
-  if (interval === '1d') return new Date(seconds * 1_000).toISOString().slice(0, 10);
-  const last = bars.at(-1);
-  if (!last) return new Date(seconds * 1_000).toISOString().slice(0, 10);
-  const lastStartSec = Math.floor(Date.parse(`${last.time}T00:00:00Z`) / 1_000);
-  if (Number.isFinite(lastStartSec) && seconds < lastStartSec + 7 * 86_400) return last.time;
   return new Date(seconds * 1_000).toISOString().slice(0, 10);
 }
 
@@ -1252,7 +1278,7 @@ function flushKrakenTick() {
     const { price, seconds } = krakenPendingQuote;
     krakenPendingQuote = undefined;
     if (!isNyWeekendClosed(seconds)) {
-      const last = bars.at(-1);
+      const last = fullBars.at(-1) ?? bars.at(-1);
       const bucket = bucketTimeForKraken(seconds, interval);
       if (!isFxBarClosed(bucket, interval)) {
         const cmp = compareTime(bucket, last.time);
@@ -1298,10 +1324,12 @@ function startKrakenStream(pair, interval) {
 
   socket.onopen = () => {
     if (krakenSocket !== socket) return;
-    socket.send(JSON.stringify({
-      method: 'subscribe',
-      params: { channel: 'ohlc', symbol: [pair], interval: Number(meta.kraken), snapshot: false },
-    }));
+    if (!meta.aggregateFrom) {
+      socket.send(JSON.stringify({
+        method: 'subscribe',
+        params: { channel: 'ohlc', symbol: [pair], interval: Number(meta.kraken), snapshot: false },
+      }));
+    }
     socket.send(JSON.stringify({
       method: 'subscribe',
       params: { channel: 'ticker', symbol: [pair], event_trigger: 'bbo', snapshot: true },
@@ -1320,7 +1348,7 @@ function startKrakenStream(pair, interval) {
     try { payload = JSON.parse(event.data); } catch { return; }
     if (!Array.isArray(payload?.data) || !payload.data.length) return;
 
-    if (payload.channel === 'ohlc') {
+    if (payload.channel === 'ohlc' && !meta.aggregateFrom) {
       const row = payload.data[payload.data.length - 1];
       const beginMs = Date.parse(row?.interval_begin);
       const open = Number(row?.open);
@@ -1398,7 +1426,8 @@ function normalizeTwelveData(payload, interval) {
       }
       throw new Error('Twelve Data 無法解析盤中資料');
     }
-    return [...map.values()].sort((a, b) => a.time - b.time);
+    const sorted = [...map.values()].sort((a, b) => a.time - b.time);
+    return meta.aggregateFrom ? aggregateIntradayBars(sorted, meta.stepSec) : sorted;
   }
   const map = new Map();
   for (const row of payload.values) {
@@ -1451,10 +1480,11 @@ async function fetchOanda(pair, interval, token, env, signal, countOverride) {
     throw error;
   }
   const meta = intervalMeta[interval];
+  const effectiveCount = countOverride ? (meta.aggregateFrom ? '12' : countOverride) : meta.oandaCount;
   const url = new URL(`/v3/instruments/${instrument}/candles`, oandaHosts[env]);
   url.search = new URLSearchParams({
     granularity: meta.oanda,
-    count: countOverride ?? meta.oandaCount,
+    count: effectiveCount,
     price: 'M',
   });
   const response = await fetch(url, {
@@ -1494,8 +1524,11 @@ async function fetchOanda(pair, interval, token, env, signal, countOverride) {
   const sorted = meta.intraday
     ? [...map.values()].sort((a, b) => a.time - b.time)
     : [...map.values()].sort((a, b) => a.time.localeCompare(b.time));
+  const candles = meta.aggregateFrom
+    ? aggregateIntradayBars(sorted, meta.stepSec, { dropLeadingPartial: Boolean(countOverride) })
+    : sorted;
   return {
-    candles: sorted,
+    candles,
     providerLabel: env === 'live' ? 'OANDA Live' : 'OANDA Practice',
     incremental: Boolean(countOverride),
   };
@@ -1503,9 +1536,12 @@ async function fetchOanda(pair, interval, token, env, signal, countOverride) {
 
 async function fetchBiquote(pair, interval, signal, { closedOnly = false, limitOverride } = {}) {
   const symbol = pair.replace('/', '');
-  const providerInterval = interval === '1wk' ? '1d' : interval;
+  const meta = intervalMeta[interval];
+  const providerInterval = meta.aggregateFrom ?? interval;
   const url = new URL(`https://biquote.io/api/${symbol}/ohlc`);
-  const limit = limitOverride ?? (closedOnly ? '120' : '500');
+  const limit = limitOverride
+    ? (meta.aggregateFrom ? '12' : limitOverride)
+    : (closedOnly ? (meta.aggregateFrom ? '360' : '120') : '500');
   url.search = new URLSearchParams({ interval: providerInterval, limit });
   const response = await fetch(url, { signal });
   if (!response.ok) {
@@ -1539,31 +1575,20 @@ async function fetchBiquote(pair, interval, signal, { closedOnly = false, limitO
   }
   if (!byTime.size) throw new Error('biquote 無可用的 K 線資料');
 
-  const candles = [...byTime.values()].sort((a, b) => compareTime(a.time, b.time));
-  const result = {
+  const rawCandles = [...byTime.values()].sort((a, b) => compareTime(a.time, b.time));
+  const candles = meta.aggregateFrom
+    ? aggregateIntradayBars(rawCandles, meta.stepSec, {
+        dropLeadingPartial: Boolean(limitOverride),
+        dropOpenBucket: closedOnly,
+      })
+    : rawCandles;
+  if (!candles.length) throw new Error('biquote 無可用的 K 線資料');
+  return {
     candles,
     providerLabel: 'biquote',
     refreshMs: refreshBySource.biquote,
     incremental: Boolean(limitOverride),
   };
-  if (interval !== '1wk') return result;
-
-  const weeks = new Map();
-  for (const bar of candles) {
-    const monday = new Date(`${bar.time}T00:00:00Z`);
-    monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
-    const time = monday.toISOString().slice(0, 10);
-    const week = weeks.get(time);
-    if (week) {
-      week.high = Math.max(week.high, bar.high);
-      week.low = Math.min(week.low, bar.low);
-      week.close = bar.close;
-      week.volume = (week.volume ?? 0) + (bar.volume ?? 0);
-    } else {
-      weeks.set(time, { ...bar, time });
-    }
-  }
-  return { ...result, candles: [...weeks.values()], details: '週線由日線彙整' };
 }
 
 function scheduleRefresh(ms) {
@@ -1583,7 +1608,7 @@ function scheduleRefresh(ms) {
 }
 
 async function loadCandles(pair, interval, source, signal, fullReload) {
-  const biquoteLimit = !fullReload && bars.length > 0 && interval !== '1wk' ? '5' : undefined;
+  const biquoteLimit = !fullReload && bars.length > 0 ? '5' : undefined;
   if (source === 'biquote') return fetchBiquote(pair, interval, signal, { limitOverride: biquoteLimit });
   if (source === 'oanda') {
     const countOverride = !fullReload && bars.length > 0 ? '2' : undefined;

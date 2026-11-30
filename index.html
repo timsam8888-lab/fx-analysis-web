@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./style.css?v=20261130q">
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261130w"></script>
-  <script defer src="./app.js?v=20261130an"></script>
+  <script defer src="./app.js?v=20261130ao"></script>
 </head>
 <body>
   <header class="site-header">
@@ -28,7 +28,9 @@
         <fieldset class="range-scan-periods">
           <legend>掃描週期</legend>
           <label class="indicator"><input type="radio" name="scan-interval" value="1m" checked>1 分</label>
+          <label class="indicator"><input type="radio" name="scan-interval" value="3m">3 分</label>
           <label class="indicator"><input type="radio" name="scan-interval" value="5m">5 分</label>
+          <label class="indicator"><input type="radio" name="scan-interval" value="15m">15 分</label>
           <label class="indicator"><input type="radio" name="scan-interval" value="30m">30 分</label>
           <label class="indicator"><input type="radio" name="scan-interval" value="1h">1 小時</label>
           <label class="indicator"><input type="radio" name="scan-interval" value="4h">4 小時</label>
@@ -84,12 +86,13 @@
           <legend>週期</legend>
           <div class="segments">
             <label><input type="radio" name="interval" value="1m"><span>1分</span></label>
+            <label><input type="radio" name="interval" value="3m"><span>3分</span></label>
             <label><input type="radio" name="interval" value="5m"><span>5分</span></label>
+            <label><input type="radio" name="interval" value="15m"><span>15分</span></label>
             <label><input type="radio" name="interval" value="30m"><span>30分</span></label>
             <label><input type="radio" name="interval" value="1h"><span>1時</span></label>
             <label><input type="radio" name="interval" value="4h"><span>4時</span></label>
             <label><input type="radio" name="interval" value="1d" checked><span>日線</span></label>
-            <label><input type="radio" name="interval" value="1wk"><span>週線</span></label>
           </div>
         </fieldset>
         <div class="control source-control">
