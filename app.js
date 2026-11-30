@@ -45,7 +45,7 @@ const btDetailsToggle = $('bt-details-toggle');
 const backtestDrawer = $('backtest-drawer');
 
 const quoteDigits = {
-  'EUR/USD': 5, 'USD/JPY': 3, 'USD/CNY': 5,
+  'EUR/USD': 5, 'USD/JPY': 3,
   'GBP/USD': 5, 'USD/CAD': 5, 'AUD/USD': 5,
   'USD/CHF': 5, 'USD/HKD': 5, 'USD/SGD': 5,
   'USD/INR': 4, 'EUR/GBP': 5, 'USD/KRW': 3,
@@ -69,7 +69,7 @@ const oandaInstruments = {
   'XAU/USD': 'XAU_USD', 'XAG/USD': 'XAG_USD',
 };
 const demoPrices = {
-  'EUR/USD': 1.08, 'USD/JPY': 145, 'USD/CNY': 7.1,
+  'EUR/USD': 1.08, 'USD/JPY': 145,
   'GBP/USD': 1.27, 'USD/CAD': 1.36, 'AUD/USD': 0.66,
   'USD/CHF': 0.88, 'USD/HKD': 7.8, 'USD/SGD': 1.32,
   'USD/INR': 89, 'EUR/GBP': 0.86, 'USD/KRW': 1420,
