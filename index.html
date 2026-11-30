@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="./style.css?v=20261130l">
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261130v"></script>
-  <script defer src="./app.js?v=20261130z"></script>
+  <script defer src="./app.js?v=20261130aa"></script>
 </head>
 <body>
   <header class="site-header">
@@ -173,16 +173,17 @@
         <span>開 <b id="open">—</b></span><span>高 <b id="high">—</b></span>
         <span>低 <b id="low">—</b></span><span>收 <b id="close">—</b></span>
         <span class="ohlc-sep" aria-hidden="true">|</span>
+        <span>量 <b id="vol-val">—</b></span>
         <span>RSI(14) <b id="rsi-val" class="violet-text">—</b></span>
         <span>ADX(14) <b id="adx-val" class="orange-text">—</b></span>
       </div>
       <div id="strategy-bar" class="strategy-bar" aria-label="策略訊號與即時回測">
         <div class="strategy-head">
-          <strong>均值回歸（BB + RSI + ADX）</strong>
+          <strong>均值回歸（BB + 爆量 + ADX）</strong>
           <span id="regime-badge" class="badge" data-tone="neutral">判讀中…</span>
-          <div class="threshold-toggle" role="group" aria-label="RSI 觸發門檻">
-            <label><input type="radio" name="rsi-mode" value="30" checked><span>嚴格 30/70</span></label>
-            <label><input type="radio" name="rsi-mode" value="35"><span>寬鬆 35/65</span></label>
+          <div class="threshold-toggle" role="group" aria-label="爆量觸發門檻">
+            <label><input type="radio" name="vol-mode" value="1.5" checked><span>標準 1.5×均量</span></label>
+            <label><input type="radio" name="vol-mode" value="2.0"><span>嚴格 2.0×均量</span></label>
           </div>
         </div>
         <div class="strategy-metrics">
@@ -191,7 +192,7 @@
           <span>獲利因子 PF <b id="bt-pf">—</b></span>
           <span>淨損益 <b id="bt-netpips">—</b></span>
           <button type="button" id="bt-details-toggle" class="button button-sm bt-details-btn">展開明細與資金曲線</button>
-          <span id="bt-note" class="bt-note">進場：刺穿布林＋RSI 極端後收盤站回 · 止盈：SMA 20 · 止損：1.5×ATR（已計入點差）</span>
+          <span id="bt-note" class="bt-note">進場：刺穿布林＋成交量爆量後收盤站回 · 止盈：SMA 20 · 止損：1.5×ATR（已計入點差）</span>
         </div>
       </div>
       <div class="chart-frame">
