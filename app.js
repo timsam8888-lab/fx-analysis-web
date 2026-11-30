@@ -20,12 +20,17 @@ const scanPatternLabels = {
   'up-flag': '上飄旗',
   'falling-wedge': '下降楔型',
   'rising-wedge': '上升楔型',
+  'ascending-triangle': '上升三角形',
+  'false-breakdown': '破底翻',
 };
-const slopedScanners = {
-  'down-flag': scanFreshFlag,
-  'up-flag': scanFreshFlag,
-  'falling-wedge': scanFreshWedge,
-  'rising-wedge': scanFreshWedge,
+const patternScanners = {
+  box: (data, step, asOf, isClosed) => scanFreshConsolidation(data, step, asOf, isClosed),
+  'down-flag': (data, step, asOf) => scanFreshFlag(data, step, asOf, 'down-flag'),
+  'up-flag': (data, step, asOf) => scanFreshFlag(data, step, asOf, 'up-flag'),
+  'falling-wedge': (data, step, asOf) => scanFreshWedge(data, step, asOf, 'falling-wedge'),
+  'rising-wedge': (data, step, asOf) => scanFreshWedge(data, step, asOf, 'rising-wedge'),
+  'ascending-triangle': (data, step, asOf) => scanFreshAscendingTriangle(data, step, asOf),
+  'false-breakdown': (data, step, asOf, isClosed) => scanFreshFalseBreakdown(data, step, asOf, isClosed),
 };
 const rsiModeInputs = [...document.querySelectorAll('[name="rsi-mode"]')];
 const bbToggle = $('bb');
@@ -937,7 +942,7 @@ function syncRangeLines() {
   }
   if (!bars.length || rangePriceLines.length || slopedChannelSeries.length) return;
 
-  const { channel } = selectedRange;
+  const { channel, guideLines } = selectedRange;
   if (channel) {
     for (const [edge, color] of [['upper', '#0f766e'], ['lower', '#a8681c']]) {
       const series = chart.addSeries(library.LineSeries, {
@@ -949,6 +954,13 @@ function syncRangeLines() {
         { time: channel.endTime, value: selectedRange[edge] },
       ]);
       slopedChannelSeries.push(series);
+    }
+    if (Array.isArray(guideLines)) {
+      for (const { price, title, color } of guideLines) {
+        rangePriceLines.push(candles.createPriceLine({
+          price, title, color, lineWidth: 1, lineStyle: library.LineStyle.Dotted,
+        }));
+      }
     }
     return;
   }
@@ -1908,9 +1920,16 @@ function renderRangeMatches(matches, list) {
     const time = document.createElement('span');
     button.type = 'button';
     button.className = 'button range-match';
-    instrument.textContent = `${result.pair} · ${intervalMeta[result.interval].label} · ${scanPatternLabels[result.kind]}`;
+    const stageSuffix = result.stageLabel ? `（${result.stageLabel}）` : '';
+    instrument.textContent = `${result.pair} · ${intervalMeta[result.interval].label} · ${scanPatternLabels[result.kind]}${stageSuffix}`;
     const digits = quoteDigits[result.pair];
-    bounds.textContent = `上緣 ${result.upper.toFixed(digits)} · 下緣 ${result.lower.toFixed(digits)}`;
+    if (result.kind === 'false-breakdown') {
+      bounds.textContent = `壓力 ${result.upper.toFixed(digits)} · 支撐 ${result.lower.toFixed(digits)} · 破底 ${result.vLow.toFixed(digits)} · 滿足點 ${result.target.toFixed(digits)}`;
+    } else if (result.kind === 'ascending-triangle') {
+      bounds.textContent = `壓力 ${result.upper.toFixed(digits)} · 支撐 ${result.lower.toFixed(digits)} · 滿足點 ${result.target.toFixed(digits)}`;
+    } else {
+      bounds.textContent = `上緣 ${result.upper.toFixed(digits)} · 下緣 ${result.lower.toFixed(digits)}`;
+    }
     time.textContent = `成形 ${formatter.format(result.formedAt * 1_000)}`;
     button.append(instrument, bounds, time);
     button.addEventListener('click', () => openRangeMatch(result));
@@ -1956,11 +1975,10 @@ async function runRangeScan() {
       try {
         const { candles: data } = await fetchBiquote(pair, interval, request.signal, { closedOnly: true });
         const step = intervalMeta[interval].stepSec;
+        const isClosed = (time) => isFxBarClosed(time, interval);
         let ready = false;
         for (const kind of kinds) {
-          const result = kind === 'box'
-            ? scanFreshConsolidation(data, step, asOf, (time) => isFxBarClosed(time, interval))
-            : slopedScanners[kind](data, step, asOf, kind);
+          const result = patternScanners[kind](data, step, asOf, isClosed);
           ready ||= result.ready;
           if (result.match) matches.push({ ...result.match, pair, interval, kind });
         }

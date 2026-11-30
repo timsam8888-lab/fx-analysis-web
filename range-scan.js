@@ -252,3 +252,280 @@ function scanFreshWedge(data, stepSeconds, nowSeconds, kind) {
   }
   return { match: null, ready: true };
 }
+
+function lowerConvexHull(points) {
+  const hull = [];
+  for (const point of points) {
+    while (hull.length >= 2) {
+      const a = hull.at(-2);
+      const b = hull.at(-1);
+      const cross = (b.index - a.index) * (point.price - a.price) - (b.price - a.price) * (point.index - a.index);
+      if (cross <= 0) hull.pop();
+      else break;
+    }
+    hull.push(point);
+  }
+  return hull;
+}
+
+function findAscendingTriangle(bars, start) {
+  const windowBars = bars.slice(start);
+  const last = windowBars.length - 1;
+  const peaks = [];
+  const troughs = [];
+  for (let index = 0; index < last; index++) {
+    const bar = windowBars[index];
+    const previous = bars[start + index - 1];
+    const next = windowBars[index + 1];
+    const peak = bar.high >= previous.high && bar.high > next.high;
+    const trough = bar.low <= previous.low && bar.low < next.low;
+    if (peak === trough) continue;
+    if (peak) peaks.push({ index, price: bar.high, side: 1 });
+    else troughs.push({ index, price: bar.low, side: -1 });
+  }
+  if (peaks.length < 2 || troughs.length < 2) return null;
+
+  const windowHigh = Math.max(...windowBars.map((bar) => bar.high));
+  const windowLow = Math.min(...windowBars.map((bar) => bar.low));
+  const height = windowHigh - windowLow;
+  const barRanges = windowBars.map((bar) => bar.high - bar.low).sort((a, b) => a - b);
+  const typicalRange = barRanges[Math.floor(barRanges.length / 2)];
+  if (typicalRange <= 0 || height < 2 * typicalRange) return null;
+
+  const topPeaks = peaks.filter(({ price }) => price >= windowHigh - 0.15 * height);
+  if (topPeaks.length < 2) return null;
+  const topSpread = Math.max(...topPeaks.map(({ price }) => price)) - Math.min(...topPeaks.map(({ price }) => price));
+  const fittedTop = fitSlopedEdge(topPeaks);
+  if (topSpread > 0.12 * height || Math.abs(fittedTop.slope) * last > 0.08 * height) return null;
+
+  const resistance = Math.max(...topPeaks.map(({ price }) => price));
+  const upper = { slope: 0, at: () => resistance };
+  const touches = [...peaks, ...troughs].sort((a, b) => a.index - b.index);
+  const hull = lowerConvexHull(troughs);
+  const supportCandidates = hull.length >= 2 && hull.length < troughs.length ? [troughs, hull] : [troughs];
+
+  for (const supportPoints of supportCandidates) {
+    const lower = fitSlopedEdge(supportPoints);
+    if (lower.slope <= 0) continue;
+    const startWidth = resistance - lower.at(0);
+    const endWidth = resistance - lower.at(last);
+    if (startWidth < 2 * typicalRange || endWidth <= 0.08 * startWidth || endWidth > 0.65 * startWidth) continue;
+
+    const epsilon = startWidth * 1e-8;
+    const outside = windowBars.some((bar, index) => {
+      const bottom = lower.at(index);
+      const tolerance = Math.max(0.2 * (resistance - bottom), 0.05 * startWidth);
+      return bar.close > resistance + epsilon || bar.close < bottom - epsilon
+        || bar.high > resistance + tolerance || bar.low < bottom - tolerance;
+    });
+    if (outside) continue;
+
+    let previousLow;
+    let lastSide;
+    let alternating = 0;
+    let formation;
+    let invalid = false;
+    for (const { index, price, side } of touches) {
+      const bottom = lower.at(index);
+      const edge = side === 1 ? resistance : bottom;
+      const touchTolerance = side === 1
+        ? 0.15 * startWidth
+        : Math.max(0.2 * (resistance - bottom), 0.05 * startWidth);
+      if (Math.abs(price - edge) > touchTolerance) continue;
+      if (!alternating && index > 2) {
+        invalid = true;
+        break;
+      }
+      if (side === -1) {
+        if (previousLow !== undefined && price <= previousLow) {
+          invalid = true;
+          break;
+        }
+        previousLow = price;
+      }
+      if (side === lastSide) continue;
+      lastSide = side;
+      if (++alternating === 4) formation = index;
+    }
+    if (!invalid && formation !== undefined) {
+      return { upper, lower, formation, target: resistance + startWidth };
+    }
+  }
+  return null;
+}
+
+function scanFreshAscendingTriangle(data, stepSeconds, nowSeconds) {
+  const bars = recentSlopedBars(data, stepSeconds, nowSeconds);
+  if (bars.length < 9) return { match: null, ready: false };
+
+  for (let start = Math.max(1, bars.length - 32); start <= bars.length - 8; start++) {
+    const channel = findAscendingTriangle(bars, start);
+    if (!channel) continue;
+    const result = slopedFormation(bars, start, stepSeconds, 'ascending-triangle', channel);
+    if (result.match) {
+      result.match.target = channel.target;
+      result.match.guideLines = [{ price: channel.target, title: '滿足點', color: '#2665d5' }];
+    }
+    return result;
+  }
+  return { match: null, ready: true };
+}
+
+function findConsolidationBox(windowBars) {
+  const high = Math.max(...windowBars.map((bar) => bar.high));
+  const low = Math.min(...windowBars.map((bar) => bar.low));
+  const width = high - low;
+  const barRanges = windowBars.map((bar) => bar.high - bar.low).sort((a, b) => a - b);
+  const typicalRange = barRanges[Math.floor(barRanges.length / 2)];
+  if (typicalRange <= 0 || width < 2 * typicalRange || width > 8 * typicalRange) return null;
+
+  const edgeTolerance = width * 0.15;
+  const touches = [];
+  for (const [index, bar] of windowBars.entries()) {
+    const nearHigh = bar.high >= high - edgeTolerance;
+    const nearLow = bar.low <= low + edgeTolerance;
+    if (nearHigh === nearLow) continue;
+    const side = nearHigh ? 'upper' : 'lower';
+    const previous = touches.at(-1);
+    if (!previous || (previous.side !== side && index - previous.index >= 2)) {
+      touches.push({ side, index });
+    }
+    if (touches.length === 4) break;
+  }
+  if (touches.length !== 4) return null;
+
+  const upper = windowBars[touches.find(({ side }) => side === 'upper').index].high;
+  const lower = windowBars[touches.find(({ side }) => side === 'lower').index].low;
+  if (upper <= lower) return null;
+  if (windowBars.slice(touches[1].index).some(({ close }) => close > upper || close < lower)) return null;
+  return { upper, lower, width: upper - lower };
+}
+
+function scanFreshFalseBreakdown(data, stepSeconds, nowSeconds, isClosedSlot) {
+  const closed = data.filter(({ time }) => Number.isFinite(time) && time + stepSeconds <= nowSeconds).slice(-48);
+  const latest = closed.at(-1);
+  if (!latest || nowSeconds - latest.time > 4 * stepSeconds) return { match: null, ready: false };
+
+  let first = closed.length - 1;
+  while (first > 0) {
+    const newer = closed[first].time;
+    const older = closed[first - 1].time;
+    let missing = 0;
+    for (let slot = older + stepSeconds; slot < newer; slot += stepSeconds) {
+      if (!isClosedSlot(slot) && ++missing > 2) break;
+    }
+    if (missing > 2) break;
+    first--;
+  }
+  const bars = closed.slice(first);
+  if (bars.length < 10) return { match: null, ready: false };
+
+  const last = bars.length - 1;
+  // Prefer the longest valid prior box before the breakdown and V-shaped reversal.
+  for (let boxStart = 0; boxStart <= bars.length - 10; boxStart++) {
+    const maxBreak = Math.min(bars.length - 2, boxStart + 32);
+    for (let breakIndex = maxBreak; breakIndex >= boxStart + 8; breakIndex--) {
+      const box = findConsolidationBox(bars.slice(boxStart, breakIndex));
+      if (!box) continue;
+      const { upper, lower, width } = box;
+      if (bars[breakIndex].close >= lower) continue;
+
+      let reclaimIndex = -1;
+      for (let i = breakIndex + 1; i <= last; i++) {
+        if (bars[i].close >= lower) {
+          reclaimIndex = i;
+          break;
+        }
+      }
+      if (reclaimIndex === -1) continue;
+
+      const belowCount = reclaimIndex - breakIndex;
+      if (belowCount < 1 || belowCount > 10) continue;
+
+      let vIndex = breakIndex;
+      let vLow = bars[breakIndex].low;
+      for (let i = breakIndex + 1; i <= reclaimIndex; i++) {
+        if (bars[i].low < vLow) {
+          vLow = bars[i].low;
+          vIndex = i;
+        }
+      }
+      const breakdownDepth = lower - vLow;
+      if (breakdownDepth < 0.25 * width || breakdownDepth > 2.5 * width) continue;
+      if (vIndex - breakIndex + 1 > 6 || reclaimIndex - vIndex > 6) continue;
+
+      let bottomCloses = 0;
+      for (let i = breakIndex; i < reclaimIndex; i++) {
+        if (bars[i].close <= vLow + 0.25 * breakdownDepth) bottomCloses++;
+      }
+      if (bottomCloses > 2) continue;
+
+      if (bars.slice(reclaimIndex).some(({ close }) => close < lower)) continue;
+
+      let breakoutIndex = -1;
+      for (let i = reclaimIndex; i <= last; i++) {
+        if (bars[i].close > upper) {
+          breakoutIndex = i;
+          break;
+        }
+      }
+
+      if (breakoutIndex === -1) {
+        if (last - reclaimIndex > 2 || latest.time - bars[reclaimIndex].time > 3 * stepSeconds) continue;
+        return {
+          ready: true,
+          match: {
+            kind: 'false-breakdown',
+            stage: 'A1',
+            stageLabel: 'A1 站回箱底',
+            upper,
+            lower,
+            vLow,
+            target: upper,
+            formedAt: bars[reclaimIndex].time + stepSeconds,
+            channel: {
+              startTime: bars[boxStart].time,
+              endTime: latest.time,
+              upper,
+              lower,
+            },
+            guideLines: [
+              { price: vLow, title: '破底低點', color: '#b53247' },
+              { price: upper, title: 'A1 滿足點', color: '#2665d5' },
+            ],
+          },
+        };
+      }
+
+      if (breakoutIndex - reclaimIndex > 12) continue;
+      if (last - breakoutIndex > 2 || latest.time - bars[breakoutIndex].time > 3 * stepSeconds) continue;
+      if (bars.slice(breakoutIndex).some(({ close }) => close <= upper)) continue;
+      if (latest.close >= upper + width) continue;
+
+      return {
+        ready: true,
+        match: {
+          kind: 'false-breakdown',
+          stage: 'A2',
+          stageLabel: 'A2 突破箱頂',
+          upper,
+          lower,
+          vLow,
+          target: upper + width,
+          formedAt: bars[breakoutIndex].time + stepSeconds,
+          channel: {
+            startTime: bars[boxStart].time,
+            endTime: latest.time,
+            upper,
+            lower,
+          },
+          guideLines: [
+            { price: vLow, title: '破底低點', color: '#b53247' },
+            { price: upper + width, title: 'A2 滿足點', color: '#2665d5' },
+          ],
+        },
+      };
+    }
+  }
+  return { match: null, ready: true };
+}
