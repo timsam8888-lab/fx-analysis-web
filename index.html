@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="瀏覽主要外匯貨幣對的多週期 K 線、布林通道、RSI、ADX、均值回歸與道氏結構多空雙向即時回測。">
+  <meta name="description" content="瀏覽主要外匯貨幣對的多週期 K 線、布林通道、RSI、ADX、均值回歸即時回測。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261130c">
+  <link rel="stylesheet" href="./style.css?v=20261130e">
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./app.js?v=20261130d"></script>
+  <script defer src="./app.js?v=20261130e"></script>
 </head>
 <body>
   <header class="site-header">
@@ -130,12 +130,9 @@
       </div>
       <div id="strategy-bar" class="strategy-bar" aria-label="策略訊號與即時回測">
         <div class="strategy-head">
-          <div class="strategy-tabs" role="group" aria-label="選擇分析策略">
-            <label><input type="radio" name="strategy-mode" value="meanrev" checked><span>均值回歸 (BB+RSI+ADX)</span></label>
-            <label><input type="radio" name="strategy-mode" value="dow"><span>道氏結構（多空雙向）</span></label>
-          </div>
+          <span class="strategy-name">均值回歸（BB + RSI + ADX）</span>
           <span id="regime-badge" class="badge" data-tone="neutral">判讀中…</span>
-          <div id="meanrev-options" class="threshold-toggle" role="group" aria-label="RSI 觸發門檻">
+          <div class="threshold-toggle" role="group" aria-label="RSI 觸發門檻">
             <label><input type="radio" name="rsi-mode" value="30" checked><span>嚴格 30/70</span></label>
             <label><input type="radio" name="rsi-mode" value="35"><span>寬鬆 35/65</span></label>
           </div>
