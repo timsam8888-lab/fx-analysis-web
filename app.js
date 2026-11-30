@@ -30,7 +30,7 @@ const patternScanners = {
   'false-breakdown': (data, step, asOf, isClosed) => scanFreshFalseBreakdown(data, step, asOf, isClosed),
   'false-breakout': (data, step, asOf, isClosed) => scanFreshFalseBreakout(data, step, asOf, isClosed),
 };
-const volModeInputs = [...document.querySelectorAll('[name="vol-mode"]')];
+const rsiModeInputs = [...document.querySelectorAll('[name="rsi-mode"]')];
 const bbToggle = $('bb');
 const oscToggle = $('osc');
 const signalsToggle = $('signals');
@@ -281,8 +281,8 @@ function getOandaEnv() {
   return readStorage(storageKeys.oandaEnv, 'practice') === 'live' ? 'live' : 'practice';
 }
 
-function getVolumeMultiplier() {
-  return Number(volModeInputs.find((input) => input.checked)?.value || 1.5);
+function getRsiThreshold() {
+  return Number(rsiModeInputs.find((input) => input.checked)?.value || 30);
 }
 
 function usesKrakenPrimary(sel = selection) {
@@ -385,25 +385,12 @@ function valueText(value) {
   return Number.isFinite(value) ? value.toFixed(quoteDigits[selection.pair]) : '—';
 }
 
-function formatVolume(value) {
-  if (!Number.isFinite(value) || value <= 0) return '—';
-  if (value >= 1_000) return Math.round(value).toLocaleString('en-US');
-  if (Number.isInteger(value)) return String(value);
-  return value >= 10 ? value.toFixed(1) : value.toFixed(2);
-}
-
 function displayCandle(candle, time) {
   $('candle-date').textContent = time != null ? formatBarTime(time) : '—';
   for (const field of ['open', 'high', 'low', 'close']) {
     $(field).textContent = valueText(candle?.[field]);
   }
   const key = time != null ? formatBarTime(time) : '';
-  const volInfo = key ? analysis?.volByTime.get(key) : undefined;
-  const volVal = Number.isFinite(candle?.volume) && candle.volume > 0 ? candle.volume : volInfo?.volume;
-  const volRatio = volInfo?.ratio;
-  $('vol-val').textContent = Number.isFinite(volVal) && volVal > 0
-    ? Number.isFinite(volRatio) ? `${formatVolume(volVal)} (${volRatio.toFixed(1)}×)` : formatVolume(volVal)
-    : '—';
   const rsiVal = key ? analysis?.rsiByTime.get(key) : undefined;
   const adxVal = key ? analysis?.adxByTime.get(key) : undefined;
   $('rsi-val').textContent = Number.isFinite(rsiVal) ? rsiVal.toFixed(1) : '—';
@@ -423,14 +410,13 @@ function movingAverage(data, size) {
 
 function computeTechnicalAnalysis(data, pair) {
   const n = data.length;
-  const volMult = getVolumeMultiplier();
+  const rsiLo = getRsiThreshold();
   const sma20 = new Float64Array(n).fill(NaN);
   const upper = new Float64Array(n).fill(NaN);
   const lower = new Float64Array(n).fill(NaN);
   const rsi = new Float64Array(n).fill(NaN);
   const atr = new Float64Array(n).fill(NaN);
   const adx = new Float64Array(n).fill(NaN);
-  const volRatio = new Float64Array(n).fill(NaN);
 
   const upperPoints = [];
   const lowerPoints = [];
@@ -438,23 +424,6 @@ function computeTechnicalAnalysis(data, pair) {
   const adxPoints = [];
   const rsiByTime = new Map();
   const adxByTime = new Map();
-  const volByTime = new Map();
-
-  let hasVolume = false;
-  let volWindowSum = 0;
-  for (let i = 0; i < n; i++) {
-    const vol = Number(data[i].volume) > 0 ? Number(data[i].volume) : 0;
-    if (vol > 0) hasVolume = true;
-    const avgPrevVol = i >= 20 ? volWindowSum / 20 : NaN;
-    const ratio = avgPrevVol > 0 && vol > 0 ? vol / avgPrevVol : NaN;
-    volRatio[i] = ratio;
-    if (vol > 0) volByTime.set(formatBarTime(data[i].time), { volume: vol, ratio });
-    volWindowSum += vol;
-    if (i >= 20) {
-      const dropped = Number(data[i - 20].volume) > 0 ? Number(data[i - 20].volume) : 0;
-      volWindowSum -= dropped;
-    }
-  }
 
   for (let i = 19; i < n; i++) {
     let sum = 0;
@@ -600,7 +569,7 @@ function computeTechnicalAnalysis(data, pair) {
     pos = null;
   }
 
-  const hasVolSpike = (idx) => Number.isFinite(volRatio[idx]) && volRatio[idx] >= volMult;
+  const rsiHi = 100 - rsiLo;
   for (let i = 30; i < n; i++) {
     const bar = data[i];
     if (pos) {
@@ -614,13 +583,13 @@ function computeTechnicalAnalysis(data, pair) {
       continue;
     }
 
-    if (!hasVolume || !Number.isFinite(adx[i]) || adx[i] >= 25 || !Number.isFinite(atr[i]) || atr[i] <= 0) continue;
-    if (!hasVolSpike(i)) continue;
-    if (bar.close <= lower[i] && bar.close < sma20[i]) {
-      pos = { dir: 1, entry: bar.close, entryTime: bar.time, tp: bar.close + 4.5 * atr[i], sl: bar.low - 1.5 * atr[i] };
+    if (!Number.isFinite(adx[i]) || adx[i] >= 25 || !Number.isFinite(atr[i]) || atr[i] <= 0) continue;
+    const prev = data[i - 1];
+    if ((prev.low < lower[i - 1] || prev.close < lower[i - 1]) && rsi[i - 1] < rsiLo && bar.close > lower[i] && bar.close < sma20[i]) {
+      pos = { dir: 1, entry: bar.close, entryTime: bar.time, tp: sma20[i], sl: Math.min(prev.low, bar.low) - 1.5 * atr[i] };
       markers.push({ time: bar.time, position: 'belowBar', color: '#087a67', shape: 'arrowUp', text: '多' });
-    } else if (bar.close >= upper[i] && bar.close > sma20[i]) {
-      pos = { dir: -1, entry: bar.close, entryTime: bar.time, tp: bar.close - 4.5 * atr[i], sl: bar.high + 1.5 * atr[i] };
+    } else if ((prev.high > upper[i - 1] || prev.close > upper[i - 1]) && rsi[i - 1] > rsiHi && bar.close < upper[i] && bar.close > sma20[i]) {
+      pos = { dir: -1, entry: bar.close, entryTime: bar.time, tp: sma20[i], sl: Math.max(prev.high, bar.high) + 1.5 * atr[i] };
       markers.push({ time: bar.time, position: 'aboveBar', color: '#b53247', shape: 'arrowDown', text: '空' });
     }
   }
@@ -634,15 +603,13 @@ function computeTechnicalAnalysis(data, pair) {
   const latestRsi = n > 0 ? rsi[n - 1] : NaN;
 
   return {
-    volMultiplier: volMult,
-    hasVolume,
+    rsiThreshold: rsiLo,
     upperPoints,
     lowerPoints,
     rsiPoints,
     adxPoints,
     rsiByTime,
     adxByTime,
-    volByTime,
     markers,
     tradeList,
     stats: {
@@ -861,13 +828,11 @@ function updateStrategyPanel() {
   }
 
   const noteEl = $('bt-note');
-  if (!analysis.hasVolume) {
-    noteEl.textContent = '目前資料來源無成交量資料，無法判讀爆量（請切換自動行情 / biquote / OANDA）';
-  } else if (openPos) {
+  if (openPos) {
     const dirText = openPos.dir === 1 ? '做多' : '做空';
     noteEl.textContent = `進行中：${dirText} @ ${valueText(openPos.entry)} · 目標 ${valueText(openPos.tp)} · 止損 ${valueText(openPos.sl)}`;
   } else {
-    noteEl.textContent = `進場：收盤觸及或超出布林上下軌＋當根成交量 ≥ ${analysis.volMultiplier.toFixed(1)}×均量 · 止盈：4.5×ATR · 止損：1.5×ATR（已計入點差）`;
+    noteEl.textContent = '進場：刺穿布林＋RSI 極端後收盤站回 · 止盈：SMA 20 · 止損：1.5×ATR（已計入點差）';
   }
 
   renderBacktestDrawer();
@@ -911,7 +876,7 @@ function applyAnalysisToChart(incremental = false) {
   const activeMarkers = manualMarkers.length
     ? [...stratMarkers, ...manualMarkers].sort((a, b) => compareTime(a.time, b.time))
     : stratMarkers;
-  const sig = `${analysis.volMultiplier}:${analysis.hasVolume}:${replay.active ? 'R' : 'L'}:${manualMarkers.length}:${activeMarkers.length}:${activeMarkers.at(-1)?.time ?? ''}:${activeMarkers.at(-1)?.text ?? ''}`;
+  const sig = `${analysis.rsiThreshold}:${replay.active ? 'R' : 'L'}:${manualMarkers.length}:${activeMarkers.length}:${activeMarkers.at(-1)?.time ?? ''}:${activeMarkers.at(-1)?.text ?? ''}`;
   if (sig !== lastMarkerSignature) {
     candleMarkers.setMarkers(activeMarkers);
     lastMarkerSignature = sig;
@@ -1306,8 +1271,7 @@ function demoBars(pair, interval) {
       close = open * (1 + (next() - 0.5) * 0.018 * scale);
       const high = Math.max(open, close) * (1 + next() * 0.003 * scale);
       const low = Math.min(open, close) * (1 - next() * 0.003 * scale);
-      const volume = Math.round(220 + next() * 240 + (next() > 0.84 ? 420 + next() * 360 : 0));
-      return { time, open, high, low, close, volume };
+      return { time, open, high, low, close };
     });
   }
 
@@ -1327,8 +1291,7 @@ function demoBars(pair, interval) {
     close = open * (1 + (next() - 0.5) * 0.018);
     const high = Math.max(open, close) * (1 + next() * 0.003);
     const low = Math.min(open, close) * (1 - next() * 0.003);
-    const volume = Math.round(220 + next() * 240 + (next() > 0.84 ? 420 + next() * 360 : 0));
-    return { time, open, high, low, close, volume };
+    return { time, open, high, low, close };
   });
 }
 
@@ -1371,13 +1334,10 @@ async function fetchKraken(pair, interval, signal) {
     const high = Number(row[2]);
     const low = Number(row[3]);
     const close = Number(row[4]);
-    const rawVol = Number(row[6]);
-    const rawCount = Number(row[7]);
-    const volume = Number.isFinite(rawVol) && rawVol > 0 ? rawVol : (Number.isFinite(rawCount) && rawCount > 0 ? rawCount : 0);
     if (![ts, open, high, low, close].every(Number.isFinite)) continue;
     const time = meta.intraday ? ts : new Date(ts * 1_000).toISOString().slice(0, 10);
     if (isFxBarClosed(time, interval)) continue;
-    map.set(time, sanitizeKrakenBar({ time, open, high, low, close, volume }, interval));
+    map.set(time, sanitizeKrakenBar({ time, open, high, low, close }, interval));
   }
   if (!map.size) {
     if (isNyWeekendClosed(Math.floor(Date.now() / 1_000))) {
@@ -1463,7 +1423,6 @@ function flushKrakenTick() {
             high: Math.max(open, price),
             low: Math.min(open, price),
             close: price,
-            volume: 0,
           }]);
           updated = true;
         }
@@ -1518,14 +1477,11 @@ function startKrakenStream(pair, interval) {
       const high = Number(row?.high);
       const low = Number(row?.low);
       const close = Number(row?.close);
-      const rawVol = Number(row?.volume);
-      const rawTrades = Number(row?.trades);
-      const volume = Number.isFinite(rawVol) && rawVol > 0 ? rawVol : (Number.isFinite(rawTrades) && rawTrades > 0 ? rawTrades : 0);
       if (!Number.isFinite(beginMs) || ![open, high, low, close].every(Number.isFinite)) return;
       const beginSec = Math.floor(beginMs / 1_000);
       const time = meta.intraday ? beginSec : new Date(beginSec * 1_000).toISOString().slice(0, 10);
       if (isFxBarClosed(time, interval)) return;
-      krakenPendingBar = sanitizeKrakenBar({ time, open, high, low, close, volume }, interval);
+      krakenPendingBar = sanitizeKrakenBar({ time, open, high, low, close }, interval);
     } else if (payload.channel === 'ticker') {
       const tick = payload.data[payload.data.length - 1];
       const bid = Number(tick?.bid);
@@ -1574,12 +1530,10 @@ function normalizeTwelveData(payload, interval) {
       const high = Number(row?.high);
       const low = Number(row?.low);
       const close = Number(row?.close);
-      const rawVol = Number(row?.volume);
-      const volume = Number.isFinite(rawVol) && rawVol > 0 ? rawVol : 0;
       if (!Number.isFinite(ms) || ![open, high, low, close].every(Number.isFinite)) continue;
       const time = Math.floor(ms / 1_000);
       if (isFxBarClosed(time, interval)) continue;
-      map.set(time, { time, open, high, low, close, volume });
+      map.set(time, { time, open, high, low, close });
     }
     if (!map.size) {
       if (isNyWeekendClosed(Math.floor(Date.now() / 1_000))) {
@@ -1598,11 +1552,9 @@ function normalizeTwelveData(payload, interval) {
     const high = Number(row?.high);
     const low = Number(row?.low);
     const close = Number(row?.close);
-    const rawVol = Number(row?.volume);
-    const volume = Number.isFinite(rawVol) && rawVol > 0 ? rawVol : 0;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(time) || ![open, high, low, close].every(Number.isFinite)) continue;
     if (isFxBarClosed(time, interval)) continue;
-    map.set(time, { time, open, high, low, close, volume });
+    map.set(time, { time, open, high, low, close });
   }
   if (!map.size) throw new Error('Twelve Data 無法解析日線資料');
   return [...map.values()].sort((a, b) => a.time.localeCompare(b.time));
@@ -1675,11 +1627,9 @@ async function fetchOanda(pair, interval, token, env, signal, countOverride) {
     const high = Number(mid?.h);
     const low = Number(mid?.l);
     const close = Number(mid?.c);
-    const rawVol = Number(row?.volume);
-    const volume = Number.isFinite(rawVol) && rawVol > 0 ? rawVol : 0;
     if (![ts, open, high, low, close].every(Number.isFinite)) continue;
     const time = meta.intraday ? ts : new Date((ts + 3 * 3600) * 1_000).toISOString().slice(0, 10);
-    map.set(time, { time, open, high, low, close, volume });
+    map.set(time, { time, open, high, low, close });
   }
   if (!map.size) throw new Error('OANDA 無回傳 K 線資料');
   const sorted = meta.intraday
@@ -1720,13 +1670,10 @@ async function fetchBiquote(pair, interval, signal, { closedOnly = false, limitO
     if (closedOnly && row.isOpen === true) continue;
     const timestamp = Date.parse(row.openTime);
     const { open, high, low, close } = row;
-    const rawVol = Number(row.volume);
-    const rawTickVol = Number(row.tickVolume);
-    const volume = Number.isFinite(rawVol) && rawVol > 0 ? rawVol : (Number.isFinite(rawTickVol) && rawTickVol > 0 ? rawTickVol : 0);
     if (!Number.isFinite(timestamp) || ![open, high, low, close].every((value) => Number.isFinite(value) && value > 0) || high < low) continue;
     const time = intraday ? Math.floor(timestamp / 1_000) : new Date(timestamp).toISOString().slice(0, 10);
     if (isFxBarClosed(time, providerInterval) || byTime.has(time)) continue;
-    byTime.set(time, { time, open, high, low, close, volume });
+    byTime.set(time, { time, open, high, low, close });
   }
   if (!byTime.size) throw new Error('biquote 無可用的 K 線資料');
 
@@ -1749,7 +1696,6 @@ async function fetchBiquote(pair, interval, signal, { closedOnly = false, limitO
       week.high = Math.max(week.high, bar.high);
       week.low = Math.min(week.low, bar.low);
       week.close = bar.close;
-      week.volume = (week.volume ?? 0) + (bar.volume ?? 0);
     } else {
       weeks.set(time, { ...bar, time });
     }
@@ -1782,10 +1728,11 @@ async function loadCandles(pair, interval, source, signal, fullReload) {
   }
 
   const tdKey = getTwelveDataKey();
+  const canUseTwelveData = tdKey || twelveDataTrialPairs.has(pair);
   if (source === 'live') {
     const preferred = [];
     if (krakenPairs[pair]) preferred.push(() => fetchKraken(pair, interval, signal));
-    if (tdKey) preferred.push(() => fetchTwelveData(pair, interval, tdKey, signal));
+    if (canUseTwelveData) preferred.push(() => fetchTwelveData(pair, interval, tdKey || 'demo', signal));
     for (const fetchPreferred of preferred) {
       try {
         return await fetchPreferred();
@@ -2347,7 +2294,7 @@ function recomputeStrategy() {
   lastMarkerSignature = '';
   applyAnalysisToChart(false);
 }
-for (const input of volModeInputs) {
+for (const input of rsiModeInputs) {
   input.addEventListener('change', recomputeStrategy);
 }
 
