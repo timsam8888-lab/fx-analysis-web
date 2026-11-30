@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="瀏覽主要外匯貨幣對的多週期 K 線、布林通道、RSI、ADX、均值回歸即時回測。">
+  <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、布林通道、RSI、ADX、均值回歸即時回測。">
   <title>FX-analysis</title>
   <link rel="stylesheet" href="./style.css?v=20261130f">
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./app.js?v=20261130f"></script>
+  <script defer src="./app.js?v=20261130g"></script>
 </head>
 <body>
   <header class="site-header">
@@ -24,12 +24,30 @@
     <section class="workspace" aria-label="外匯行情圖表">
       <div class="toolbar">
         <div class="control pair-control">
-          <label for="pair">貨幣對</label>
+          <label for="pair">商品</label>
           <div class="select-wrap">
             <select id="pair">
-              <option value="EUR/USD">EUR/USD</option>
-              <option value="USD/JPY">USD/JPY</option>
-              <option value="GBP/USD">GBP/USD</option>
+              <optgroup label="外匯">
+                <option value="EUR/USD">EUR/USD · 歐元 / 美元</option>
+                <option value="USD/JPY">USD/JPY · 美元 / 日圓</option>
+                <option value="USD/CNY">USD/CNY · 美元 / 人民幣</option>
+                <option value="GBP/USD">GBP/USD · 英鎊 / 美元</option>
+                <option value="USD/CAD">USD/CAD · 美元 / 加幣</option>
+                <option value="AUD/USD">AUD/USD · 澳幣 / 美元</option>
+                <option value="USD/CHF">USD/CHF · 美元 / 瑞郎</option>
+                <option value="USD/HKD">USD/HKD · 美元 / 港幣</option>
+                <option value="USD/SGD">USD/SGD · 美元 / 新加坡幣</option>
+                <option value="USD/INR">USD/INR · 美元 / 印度盧比</option>
+                <option value="EUR/GBP">EUR/GBP · 歐元 / 英鎊</option>
+                <option value="USD/KRW">USD/KRW · 美元 / 韓元</option>
+                <option value="USD/MXN">USD/MXN · 美元 / 墨西哥披索</option>
+                <option value="NZD/USD">NZD/USD · 紐幣 / 美元</option>
+                <option value="USD/SEK">USD/SEK · 美元 / 瑞典克朗</option>
+              </optgroup>
+              <optgroup label="貴金屬">
+                <option value="XAU/USD">XAU/USD · 黃金 / 美元</option>
+                <option value="XAG/USD">XAG/USD · 白銀 / 美元</option>
+              </optgroup>
             </select>
           </div>
         </div>
@@ -49,7 +67,7 @@
           <label for="source">資料來源</label>
           <div class="select-wrap">
             <select id="source">
-              <option value="live" selected>即時外匯（免金鑰）</option>
+              <option value="live" selected>自動行情</option>
               <option value="oanda">OANDA（專業即時）</option>
               <option value="twelvedata">Twelve Data</option>
               <option value="demo">示範資料</option>

@@ -41,11 +41,39 @@ const simResetBtn = $('sim-reset');
 const btDetailsToggle = $('bt-details-toggle');
 const backtestDrawer = $('backtest-drawer');
 
-const quoteDigits = { 'EUR/USD': 5, 'USD/JPY': 3, 'GBP/USD': 5 };
-const pipSizes = { 'EUR/USD': 0.0001, 'USD/JPY': 0.01, 'GBP/USD': 0.0001 };
+const quoteDigits = {
+  'EUR/USD': 5, 'USD/JPY': 3, 'USD/CNY': 5,
+  'GBP/USD': 5, 'USD/CAD': 5, 'AUD/USD': 5,
+  'USD/CHF': 5, 'USD/HKD': 5, 'USD/SGD': 5,
+  'USD/INR': 4, 'EUR/GBP': 5, 'USD/KRW': 3,
+  'USD/MXN': 5, 'NZD/USD': 5, 'USD/SEK': 5,
+  'XAU/USD': 2, 'XAG/USD': 3,
+};
+const pipSizes = {
+  'USD/JPY': 0.01, 'USD/INR': 0.01, 'USD/KRW': 0.01,
+  'XAU/USD': 0.01, 'XAG/USD': 0.001,
+};
 const backtestSpreads = { 'EUR/USD': 0.00008, 'USD/JPY': 0.010, 'GBP/USD': 0.00010 };
-const krakenPairs = { 'EUR/USD': 'EURUSD', 'GBP/USD': 'GBPUSD' };
-const oandaInstruments = { 'EUR/USD': 'EUR_USD', 'USD/JPY': 'USD_JPY', 'GBP/USD': 'GBP_USD' };
+const krakenPairs = {
+  'EUR/USD': 'EURUSD', 'GBP/USD': 'GBPUSD', 'USD/CAD': 'USDCAD',
+  'AUD/USD': 'AUDUSD', 'USD/CHF': 'USDCHF', 'EUR/GBP': 'EURGBP',
+};
+const oandaInstruments = {
+  'EUR/USD': 'EUR_USD', 'USD/JPY': 'USD_JPY', 'GBP/USD': 'GBP_USD',
+  'USD/CAD': 'USD_CAD', 'AUD/USD': 'AUD_USD', 'USD/CHF': 'USD_CHF',
+  'USD/HKD': 'USD_HKD', 'USD/SGD': 'USD_SGD', 'EUR/GBP': 'EUR_GBP',
+  'USD/MXN': 'USD_MXN', 'NZD/USD': 'NZD_USD', 'USD/SEK': 'USD_SEK',
+  'XAU/USD': 'XAU_USD', 'XAG/USD': 'XAG_USD',
+};
+const demoPrices = {
+  'EUR/USD': 1.08, 'USD/JPY': 145, 'USD/CNY': 7.1,
+  'GBP/USD': 1.27, 'USD/CAD': 1.36, 'AUD/USD': 0.66,
+  'USD/CHF': 0.88, 'USD/HKD': 7.8, 'USD/SGD': 1.32,
+  'USD/INR': 89, 'EUR/GBP': 0.86, 'USD/KRW': 1420,
+  'USD/MXN': 18.5, 'NZD/USD': 0.59, 'USD/SEK': 10.3,
+  'XAU/USD': 4000, 'XAG/USD': 47,
+};
+const twelveDataTrialPairs = new Set(['EUR/USD', 'USD/JPY']);
 const oandaHosts = {
   practice: 'https://api-fxpractice.oanda.com',
   live: 'https://api-fxtrade.oanda.com',
@@ -317,11 +345,11 @@ function syncApiKeyUi(needsAttention = false) {
     const hasKey = Boolean(getTwelveDataKey());
     apiKeyToggle.textContent = hasKey ? 'API Key ✓' : 'API Key';
     apiKeyToggle.dataset.attention = String(Boolean(needsAttention && !hasKey));
-    apiKeyLabel.textContent = 'Twelve Data API Key（選填，僅儲存在本機瀏覽器）';
-    apiKeyInput.placeholder = '貼上免費 Twelve Data API Key 以使用個人專屬額度';
+    apiKeyLabel.textContent = 'Twelve Data API Key（僅儲存在本機瀏覽器）';
+    apiKeyInput.placeholder = '貼上個人的 Twelve Data API Key';
     oandaEnvInput.hidden = true;
     apiKeyHint.replaceChildren(
-      '免填即可使用（EUR/USD、GBP/USD 走 Kraken 每 1 秒 WebSocket 即時串流；USD/JPY 走 Twelve Data 每 10 秒查詢）。',
+      '自動行情會優先使用支援的 Kraken 現貨。USD/JPY 可使用 Twelve Data 試用額度，其他非 Kraken 商品需使用個人 API Key。',
       Object.assign(document.createElement('a'), {
         href: 'https://twelvedata.com/pricing',
         target: '_blank',
@@ -474,8 +502,8 @@ function computeTechnicalAnalysis(data, pair) {
     }
   }
 
-  const spread = backtestSpreads[pair] ?? 0.0001;
   const pipSize = pipSizes[pair] ?? 0.0001;
+  const spread = backtestSpreads[pair] ?? pipSize;
   const markers = [];
   const tradeList = [];
   let wins = 0;
@@ -971,7 +999,7 @@ function updateReplayUi() {
   replayPickBtn.textContent = replay.pickStart ? '請點擊圖上任一 K 線…' : '點圖選起點';
 
   const pipSize = pipSizes[selection.pair] ?? 0.0001;
-  const spread = backtestSpreads[selection.pair] ?? 0.0001;
+  const spread = backtestSpreads[selection.pair] ?? pipSize;
   const posEl = $('replay-pos');
   if (replay.position && currentBar) {
     const raw = replay.position.dir === 1
@@ -1102,7 +1130,7 @@ function simClose() {
   if (!replay.active || !replay.position || !bars.length) return;
   const bar = bars.at(-1);
   const pipSize = pipSizes[selection.pair] ?? 0.0001;
-  const spread = backtestSpreads[selection.pair] ?? 0.0001;
+  const spread = backtestSpreads[selection.pair] ?? pipSize;
   const raw = replay.position.dir === 1
     ? bar.close - replay.position.entry
     : replay.position.entry - bar.close;
@@ -1162,7 +1190,7 @@ function status(state, text) {
 
 function demoBars(pair, interval) {
   const meta = intervalMeta[interval];
-  let close = { 'EUR/USD': 1.08, 'USD/JPY': 145, 'GBP/USD': 1.27 }[pair];
+  let close = demoPrices[pair];
   let seed = Math.round(close * 1_000) + (meta.stepSec ?? (interval === '1wk' ? 604800 : 86400));
   const next = () => {
     seed = (seed * 16_807) % 2_147_483_647;
@@ -1494,12 +1522,17 @@ async function fetchTwelveData(pair, interval, apiKey, signal) {
 }
 
 async function fetchOanda(pair, interval, token, env, signal, countOverride) {
+  const instrument = oandaInstruments[pair];
+  if (!instrument) {
+    const error = new Error(`${pair} 無對應的 OANDA 商品代碼`);
+    error.unavailableOandaInstrument = true;
+    throw error;
+  }
   if (!token) {
     const error = new Error('請先填入免費 OANDA v20 Access Token');
     error.needsOandaToken = true;
     throw error;
   }
-  const instrument = oandaInstruments[pair];
   const meta = intervalMeta[interval];
   const url = new URL(`/v3/instruments/${instrument}/candles`, oandaHosts[env]);
   url.search = new URLSearchParams({
@@ -1573,13 +1606,18 @@ async function loadCandles(pair, interval, source, signal, fullReload) {
   }
 
   const tdKey = getTwelveDataKey();
+  if (!tdKey && !krakenPairs[pair] && !twelveDataTrialPairs.has(pair)) {
+    const error = new Error(`${pair} 需要 Twelve Data API Key`);
+    error.needsTwelveDataKey = true;
+    throw error;
+  }
   if (source === 'live') {
     if (krakenPairs[pair]) {
       try {
         return await fetchKraken(pair, interval, signal);
       } catch (error) {
         if (error.name === 'AbortError' || error.weekendClosed) throw error;
-        if (pair === 'EUR/USD' || tdKey) {
+        if (twelveDataTrialPairs.has(pair) || tdKey) {
           const fallback = await fetchTwelveData(pair, interval, tdKey || 'demo', signal);
           return { ...fallback, note: 'Kraken 暫時異常，自動切換 Twelve Data 備援' };
         }
@@ -1649,12 +1687,23 @@ async function refresh(fullReload = true) {
       apiKeyInput.value = getOandaToken();
       syncApiKeyUi(true);
       status('idle', '等待設定 OANDA Access Token');
-      message('請在上方貼上免費的 OANDA v20 Access Token（模擬帳號即可），或切回「即時外匯（免金鑰）」。', false);
+      message('請在上方貼上免費的 OANDA v20 Access Token（模擬帳號即可），或切回「自動行情」。', false);
     } else if (error?.badOandaToken) {
       apiKeyPanel.hidden = false;
       syncApiKeyUi(true);
       status('stale', 'OANDA Token 無效或帳號環境不符');
       if (!bars.length) message('OANDA Token 驗證失敗，請確認 Token 與「模擬／正式帳號」設定是否正確。', true);
+    } else if (error?.unavailableOandaInstrument) {
+      clearInterval(refreshTimer);
+      status('idle', `${pair} 不支援 OANDA 來源`);
+      message(`請改用 Twelve Data 查看 ${pair} 行情，或切換到示範資料。`, false);
+    } else if (error?.needsTwelveDataKey) {
+      clearInterval(refreshTimer);
+      apiKeyPanel.hidden = false;
+      apiKeyInput.value = '';
+      syncApiKeyUi(true);
+      status('idle', `等待設定 ${pair} 的行情來源`);
+      message(`請貼上 Twelve Data API Key 以取得 ${pair} 行情，或切換到示範資料。`, false);
     } else if (error?.badCustomKey) {
       apiKeyPanel.hidden = false;
       syncApiKeyUi(true);
@@ -1710,7 +1759,7 @@ function changeSelection() {
     message('');
     status('idle', '目前顯示模擬行情');
   } else {
-    const labelMap = { live: '即時外匯', oanda: 'OANDA', twelvedata: 'Twelve Data' };
+    const labelMap = { live: '自動行情', oanda: 'OANDA', twelvedata: 'Twelve Data' };
     $('source-label').textContent = labelMap[selection.source] ?? '即時外匯';
     scheduleRefresh();
     message('正在載入行情…');
