@@ -8,8 +8,7 @@
   <link rel="stylesheet" href="./style.css?v=20261130k">
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261130j"></script>
-  <script defer src="./c-strategy.js?v=20261130n"></script>
-  <script defer src="./app.js?v=20261130p"></script>
+  <script defer src="./app.js?v=20261130q"></script>
 </head>
 <body>
   <header class="site-header">
@@ -34,12 +33,6 @@
           <label class="indicator"><input type="checkbox" name="scan-interval" value="1h" checked>1 小時</label>
           <label class="indicator"><input type="checkbox" name="scan-interval" value="4h" checked>4 小時</label>
         </fieldset>
-        <div class="select-wrap compact-select">
-          <select id="range-scan-mode" aria-label="掃描條件">
-            <option value="formation">剛成形</option>
-            <option value="retest">C 回踩確認</option>
-          </select>
-        </div>
         <button type="button" class="button button-primary" id="range-scan-run">掃描剛成形</button>
       </div>
       <p id="range-scan-status" class="range-scan-status" role="status">從已收盤的 K 線找出上下緣各碰觸兩次、尚未收盤突破的盤整。</p>
@@ -171,14 +164,9 @@
       </div>
       <div id="strategy-bar" class="strategy-bar" aria-label="策略訊號與即時回測">
         <div class="strategy-head">
-          <div class="select-wrap compact-select">
-            <select id="strategy-mode" aria-label="回測策略">
-              <option value="meanrev">均值回歸（BB + RSI + ADX）</option>
-              <option value="retest">C 策略｜突破後回踩</option>
-            </select>
-          </div>
+          <strong>均值回歸（BB + RSI + ADX）</strong>
           <span id="regime-badge" class="badge" data-tone="neutral">判讀中…</span>
-          <div id="meanrev-options" class="threshold-toggle" role="group" aria-label="RSI 觸發門檻">
+          <div class="threshold-toggle" role="group" aria-label="RSI 觸發門檻">
             <label><input type="radio" name="rsi-mode" value="30" checked><span>嚴格 30/70</span></label>
             <label><input type="radio" name="rsi-mode" value="35"><span>寬鬆 35/65</span></label>
           </div>

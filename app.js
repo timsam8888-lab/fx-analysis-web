@@ -13,8 +13,6 @@ const pairInput = $('pair');
 const sourceInput = $('source');
 const intervalInputs = [...document.querySelectorAll('[name="interval"]')];
 const scanIntervalInputs = [...document.querySelectorAll('[name="scan-interval"]')];
-const rangeScanMode = $('range-scan-mode');
-const strategyModeInput = $('strategy-mode');
 const rsiModeInputs = [...document.querySelectorAll('[name="rsi-mode"]')];
 const bbToggle = $('bb');
 const oscToggle = $('osc');
@@ -394,7 +392,6 @@ function movingAverage(data, size) {
 
 function computeTechnicalAnalysis(data, pair) {
   const n = data.length;
-  const strategyMode = strategyModeInput.value;
   const rsiLo = getRsiThreshold();
   const sma20 = new Float64Array(n).fill(NaN);
   const upper = new Float64Array(n).fill(NaN);
@@ -554,70 +551,28 @@ function computeTechnicalAnalysis(data, pair) {
     pos = null;
   }
 
-  if (strategyMode === 'retest') {
-    const interval = selection?.interval;
-    const step = intervalMeta[interval]?.stepSec;
-    if (step) {
-      const now = Math.floor(Date.now() / 1_000);
-      const signals = collectCSignals(data, step, now, (time) => isFxBarClosed(time, interval));
-      const references = new Map(signals.map((signal) => [signal.index + 1, signal]));
-      let pending;
-      for (let i = 12; i < n; i++) {
-        const bar = data[i];
-        if (bar.time > now) break;
-        const hadPosition = Boolean(pos);
-        if (!pos && pending?.nextTime === bar.time) {
-          const entry = Math.max(bar.open, pending.trigger);
-          if (bar.high >= entry) {
-            const sl = pending.sl;
-            const risk = entry - sl;
-            const tp = Number((entry + 3 * risk).toFixed(quoteDigits[pair]));
-            pos = { dir: 1, entry, entryTime: bar.time, tp, sl };
-            markers.push({ time: bar.time, position: 'belowBar', color: '#087a67', shape: 'arrowUp', text: 'C 多' });
-          }
-        }
-        pending = undefined;
-
-        if (bar.time + step > now) continue;
-        if (pos) {
-          if (hadPosition && bar.open <= pos.sl) settlePosition(bar.open, bar.time, '止損');
-          else if (hadPosition && bar.open >= pos.tp) settlePosition(pos.tp, bar.time, '停利');
-          else if (bar.low <= pos.sl) settlePosition(pos.sl, bar.time, '止損');
-          else if (bar.high >= pos.tp) settlePosition(pos.tp, bar.time, '停利');
-        }
-
-        const signal = references.get(i);
-        if (!hadPosition && !pos && signal && bar.time === signal.confirmedAt && bar.open >= signal.upper) {
-          const trigger = cBreakoutPrice(bar.high, quoteDigits[pair]);
-          pending = { nextTime: bar.time + step, trigger, sl: cStopPrice(signal, pipSize) };
-          markers.push({ time: bar.time, position: 'belowBar', color: '#64748b', shape: 'circle', text: 'C 參考' });
-        }
+  const rsiHi = 100 - rsiLo;
+  for (let i = 30; i < n; i++) {
+    const bar = data[i];
+    if (pos) {
+      if (pos.dir === 1) {
+        if (bar.low <= pos.sl) { settlePosition(pos.sl, bar.time, '止損'); continue; }
+        if (bar.high >= pos.tp) { settlePosition(pos.tp, bar.time, '止盈'); continue; }
+      } else {
+        if (bar.high >= pos.sl) { settlePosition(pos.sl, bar.time, '止損'); continue; }
+        if (bar.low <= pos.tp) { settlePosition(pos.tp, bar.time, '止盈'); continue; }
       }
+      continue;
     }
-  } else {
-    const rsiHi = 100 - rsiLo;
-    for (let i = 30; i < n; i++) {
-      const bar = data[i];
-      if (pos) {
-        if (pos.dir === 1) {
-          if (bar.low <= pos.sl) { settlePosition(pos.sl, bar.time, '止損'); continue; }
-          if (bar.high >= pos.tp) { settlePosition(pos.tp, bar.time, '止盈'); continue; }
-        } else {
-          if (bar.high >= pos.sl) { settlePosition(pos.sl, bar.time, '止損'); continue; }
-          if (bar.low <= pos.tp) { settlePosition(pos.tp, bar.time, '止盈'); continue; }
-        }
-        continue;
-      }
 
-      if (!Number.isFinite(adx[i]) || adx[i] >= 25 || !Number.isFinite(atr[i]) || atr[i] <= 0) continue;
-      const prev = data[i - 1];
-      if ((prev.low < lower[i - 1] || prev.close < lower[i - 1]) && rsi[i - 1] < rsiLo && bar.close > lower[i] && bar.close < sma20[i]) {
-        pos = { dir: 1, entry: bar.close, entryTime: bar.time, tp: sma20[i], sl: Math.min(prev.low, bar.low) - 1.5 * atr[i] };
-        markers.push({ time: bar.time, position: 'belowBar', color: '#087a67', shape: 'arrowUp', text: '多' });
-      } else if ((prev.high > upper[i - 1] || prev.close > upper[i - 1]) && rsi[i - 1] > rsiHi && bar.close < upper[i] && bar.close > sma20[i]) {
-        pos = { dir: -1, entry: bar.close, entryTime: bar.time, tp: sma20[i], sl: Math.max(prev.high, bar.high) + 1.5 * atr[i] };
-        markers.push({ time: bar.time, position: 'aboveBar', color: '#b53247', shape: 'arrowDown', text: '空' });
-      }
+    if (!Number.isFinite(adx[i]) || adx[i] >= 25 || !Number.isFinite(atr[i]) || atr[i] <= 0) continue;
+    const prev = data[i - 1];
+    if ((prev.low < lower[i - 1] || prev.close < lower[i - 1]) && rsi[i - 1] < rsiLo && bar.close > lower[i] && bar.close < sma20[i]) {
+      pos = { dir: 1, entry: bar.close, entryTime: bar.time, tp: sma20[i], sl: Math.min(prev.low, bar.low) - 1.5 * atr[i] };
+      markers.push({ time: bar.time, position: 'belowBar', color: '#087a67', shape: 'arrowUp', text: '多' });
+    } else if ((prev.high > upper[i - 1] || prev.close > upper[i - 1]) && rsi[i - 1] > rsiHi && bar.close < upper[i] && bar.close > sma20[i]) {
+      pos = { dir: -1, entry: bar.close, entryTime: bar.time, tp: sma20[i], sl: Math.max(prev.high, bar.high) + 1.5 * atr[i] };
+      markers.push({ time: bar.time, position: 'aboveBar', color: '#b53247', shape: 'arrowDown', text: '空' });
     }
   }
 
@@ -630,7 +585,6 @@ function computeTechnicalAnalysis(data, pair) {
   const latestRsi = n > 0 ? rsi[n - 1] : NaN;
 
   return {
-    strategyMode,
     rsiThreshold: rsiLo,
     upperPoints,
     lowerPoints,
@@ -712,8 +666,7 @@ function renderEquitySvg(tradeList) {
 function renderBacktestDrawer() {
   if (backtestDrawer.hidden) return;
   const intervalLabel = intervalMeta[selection?.interval]?.label ?? '';
-  const strategyLabel = strategyModeInput.selectedOptions[0].textContent;
-  $('bt-drawer-title').textContent = `${selection?.pair ?? ''} ${intervalLabel} · ${strategyLabel}${replay.active ? '（覆盤至目前進度）' : ''}`;
+  $('bt-drawer-title').textContent = `${selection?.pair ?? ''} ${intervalLabel} · 均值回歸（BB + RSI + ADX）${replay.active ? '（覆盤至目前進度）' : ''}`;
 
   const tbody = $('trade-tbody');
   tbody.textContent = '';
@@ -790,8 +743,6 @@ function renderBacktestDrawer() {
 }
 
 function updateStrategyPanel() {
-  const isRetest = strategyModeInput.value === 'retest';
-  $('meanrev-options').hidden = isRetest;
   strategyBar.hidden = !signalsToggle.checked;
   if (!signalsToggle.checked) {
     backtestDrawer.hidden = true;
@@ -814,10 +765,7 @@ function updateStrategyPanel() {
 
   const { trades, wins, losses, winRate, pf, openPos, latestAdx, netPips } = analysis.stats;
   const badge = $('regime-badge');
-  if (isRetest) {
-    badge.textContent = intervalMeta[selection.interval].intraday ? 'C 回踩確認' : '請選擇 1 分至 4 小時線';
-    badge.dataset.tone = 'neutral';
-  } else if (Number.isFinite(latestAdx)) {
+  if (Number.isFinite(latestAdx)) {
     if (latestAdx < 25) {
       badge.textContent = `ADX ${latestAdx.toFixed(1)} · 盤整區（適用均值回歸）`;
       badge.dataset.tone = 'good';
@@ -864,10 +812,7 @@ function updateStrategyPanel() {
   const noteEl = $('bt-note');
   if (openPos) {
     const dirText = openPos.dir === 1 ? '做多' : '做空';
-    const targetLabel = isRetest ? '停利（1:3）' : '目標';
-    noteEl.textContent = `進行中：${dirText} @ ${valueText(openPos.entry)} · ${targetLabel} ${valueText(openPos.tp)} · 止損 ${valueText(openPos.sl)}`;
-  } else if (isRetest) {
-    noteEl.textContent = '回踩確認後的下一根標為 C 參考 · 再下一根盤中突破參考 K 線最高價才做多 · 止損在回踩低點與頸線較低者下方 1 pip · 停利距離為止損的 3 倍（1:3）';
+    noteEl.textContent = `進行中：${dirText} @ ${valueText(openPos.entry)} · 目標 ${valueText(openPos.tp)} · 止損 ${valueText(openPos.sl)}`;
   } else {
     noteEl.textContent = '進場：刺穿布林＋RSI 極端後收盤站回 · 止盈：SMA 20 · 止損：1.5×ATR（已計入點差）';
   }
@@ -913,7 +858,7 @@ function applyAnalysisToChart(incremental = false) {
   const activeMarkers = manualMarkers.length
     ? [...stratMarkers, ...manualMarkers].sort((a, b) => compareTime(a.time, b.time))
     : stratMarkers;
-  const sig = `${analysis.strategyMode}:${analysis.rsiThreshold}:${replay.active ? 'R' : 'L'}:${manualMarkers.length}:${activeMarkers.length}:${activeMarkers.at(-1)?.time ?? ''}:${activeMarkers.at(-1)?.text ?? ''}`;
+  const sig = `${analysis.rsiThreshold}:${replay.active ? 'R' : 'L'}:${manualMarkers.length}:${activeMarkers.length}:${activeMarkers.at(-1)?.time ?? ''}:${activeMarkers.at(-1)?.text ?? ''}`;
   if (sig !== lastMarkerSignature) {
     candleMarkers.setMarkers(activeMarkers);
     lastMarkerSignature = sig;
@@ -977,9 +922,6 @@ function syncRangeLines() {
   if (!bars.length || rangePriceLines.length) return;
 
   const edges = [[selectedRange.upper, '盤整上緣'], [selectedRange.lower, '盤整下緣']];
-  if (selectedRange.kind === 'retest') {
-    edges.push([selectedRange.stop, 'C 止損', '#b53247']);
-  }
   for (const [price, title, color = '#0f766e'] of edges) {
     rangePriceLines.push(candles.createPriceLine({
       price, title, color, lineWidth: 2, lineStyle: library.LineStyle.Dashed,
@@ -1916,10 +1858,6 @@ function openRangeMatch(result) {
   pairInput.value = result.pair;
   sourceInput.value = 'biquote';
   intervalInputs.find((input) => input.value === result.interval).checked = true;
-  if (result.kind === 'retest') {
-    signalsToggle.checked = true;
-    strategyModeInput.value = 'retest';
-  }
   changeSelection();
   selectedRange = result;
   $('chart').scrollIntoView({ block: 'nearest' });
@@ -1929,7 +1867,7 @@ function renderRangeMatches(matches, list) {
   const formatter = new Intl.DateTimeFormat('zh-TW', {
     month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   });
-  matches.sort((a, b) => (b.confirmedAt ?? b.formedAt) - (a.confirmedAt ?? a.formedAt) || a.pair.localeCompare(b.pair));
+  matches.sort((a, b) => b.formedAt - a.formedAt || a.pair.localeCompare(b.pair));
 
   for (const result of matches) {
     const row = document.createElement('li');
@@ -1941,13 +1879,8 @@ function renderRangeMatches(matches, list) {
     button.className = 'button range-match';
     instrument.textContent = `${result.pair} · ${intervalMeta[result.interval].label}`;
     const digits = quoteDigits[result.pair];
-    if (result.kind === 'retest') {
-      bounds.textContent = `頸線 ${result.upper.toFixed(digits)} · 止損 ${result.stop.toFixed(digits)} · 停利於進場後按 1:3 計算`;
-      time.textContent = `C 確認 ${formatter.format(result.confirmedAt * 1_000)}`;
-    } else {
-      bounds.textContent = `上緣 ${result.upper.toFixed(digits)} · 下緣 ${result.lower.toFixed(digits)}`;
-      time.textContent = `成形 ${formatter.format(result.formedAt * 1_000)}`;
-    }
+    bounds.textContent = `上緣 ${result.upper.toFixed(digits)} · 下緣 ${result.lower.toFixed(digits)}`;
+    time.textContent = `成形 ${formatter.format(result.formedAt * 1_000)}`;
     button.append(instrument, bounds, time);
     button.addEventListener('click', () => openRangeMatch(result));
     row.append(button);
@@ -1961,9 +1894,6 @@ async function runRangeScan() {
   const status = $('range-scan-status');
   const list = $('range-scan-results');
   const intervals = scanIntervalInputs.filter((input) => input.checked).map((input) => input.value);
-  const isRetest = rangeScanMode.value === 'retest';
-  const scan = isRetest ? scanFreshCConfirmation : scanFreshConsolidation;
-  const patternLabel = isRetest ? 'C 回踩確認' : '剛成形的盤整';
   if (button.disabled) return;
   list.replaceChildren();
   list.hidden = true;
@@ -1981,7 +1911,6 @@ async function runRangeScan() {
   let unavailable = 0;
   let rateLimited = false;
   button.disabled = true;
-  rangeScanMode.disabled = true;
   for (const input of scanIntervalInputs) input.disabled = true;
   status.textContent = `掃描中 · 0 / ${jobs.length}`;
 
@@ -1992,19 +1921,12 @@ async function runRangeScan() {
       const timeout = setTimeout(() => request.abort(), 8_000);
       try {
         const { candles: data } = await fetchBiquote(pair, interval, request.signal, { closedOnly: true });
-        const { match, ready } = scan(
+        const { match, ready } = scanFreshConsolidation(
           data, intervalMeta[interval].stepSec, asOf, (time) => isFxBarClosed(time, interval),
         );
         if (ready) checked++;
         else unavailable++;
-        if (match) {
-          const result = { ...match, pair, interval };
-          if (isRetest) {
-            result.kind = 'retest';
-            result.stop = cStopPrice(match, pipSizes[pair] ?? 0.0001);
-          }
-          matches.push(result);
-        }
+        if (match) matches.push({ ...match, pair, interval });
       } catch (error) {
         failed++;
         if (error.code === 429) rateLimited = true;
@@ -2023,7 +1945,7 @@ async function runRangeScan() {
     renderRangeMatches(matches, list);
     const summary = [
       `已判讀 ${checked} / ${jobs.length} 組`,
-      matches.length ? `找到 ${matches.length} 組${patternLabel}` : `沒找到${patternLabel}`,
+      matches.length ? `找到 ${matches.length} 組剛成形的盤整` : '沒找到剛成形的盤整',
     ];
     if (unavailable) summary.push(`${unavailable} 組資料較舊或不足`);
     if (failed) summary.push(`${failed} 組載入失敗`);
@@ -2031,23 +1953,11 @@ async function runRangeScan() {
     status.textContent = summary.join(' · ');
   } finally {
     button.disabled = false;
-    rangeScanMode.disabled = false;
     for (const input of scanIntervalInputs) input.disabled = false;
   }
 }
 
 $('range-scan-run').addEventListener('click', runRangeScan);
-rangeScanMode.addEventListener('change', () => {
-  const isRetest = rangeScanMode.value === 'retest';
-  const list = $('range-scan-results');
-  list.replaceChildren();
-  list.hidden = true;
-  $('range-scan-run').textContent = isRetest ? '掃描 C 回踩' : '掃描剛成形';
-  $('range-scan-status').textContent = isRetest
-    ? '找出最新一根已完成回踩確認的商品。做多需等 C 參考 K 線之後的第一根突破其最高價。'
-    : '從已收盤的 K 線找出上下緣各碰觸兩次、尚未收盤突破的盤整。';
-});
-
 apiKeyToggle.addEventListener('click', () => {
   apiKeyPanel.hidden = !apiKeyPanel.hidden;
   if (!apiKeyPanel.hidden) {
@@ -2101,7 +2011,7 @@ function recomputeStrategy() {
   lastMarkerSignature = '';
   applyAnalysisToChart(false);
 }
-for (const input of [strategyModeInput, ...rsiModeInputs]) {
+for (const input of rsiModeInputs) {
   input.addEventListener('change', recomputeStrategy);
 }
 
