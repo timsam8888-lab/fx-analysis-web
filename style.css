@@ -100,6 +100,15 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 .ohlc { color: var(--muted); padding: 0 22px 10px; min-height: 28px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: .875rem; font-variant-numeric: tabular-nums; }
 .ohlc b { color: #28394f; font-weight: 600; }
 .ohlc-sep { color: #cbd5e1; }
+.order-plan-bar { margin: 0 22px 10px; padding: 10px 14px; border: 1px solid #d9e6f6; border-radius: 10px; background: #f5f9ff; display: grid; gap: 8px; font-size: .8125rem; }
+.order-plan-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.order-plan-head strong { color: #193252; }
+.order-plan-chart-toggle { margin-left: auto; font-size: .78rem; }
+.order-plan-metrics { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.order-plan-metrics b { color: #1f3046; font-weight: 700; }
+.order-plan-metrics b[data-tone="good"] { color: var(--up); }
+.order-plan-metrics b[data-tone="bad"] { color: var(--down); }
+.order-plan-metrics b[data-tone="warn"] { color: #9a5b13; }
 .strategy-bar { margin: 0 22px 10px; padding: 10px 14px; border: 1px solid #e2e9f2; border-radius: 10px; background: #f8fafd; display: grid; gap: 8px; font-size: .8125rem; }
 .strategy-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: .75rem; font-weight: 650; }
@@ -183,8 +192,8 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
   .toolbar { gap: 12px; padding: 12px 13px; }
   .segments span { font-size: .8125rem; padding: 0 2px; }
   .market-header, .chart-footer, .osc-legend { padding-inline: 13px; }
-  .api-key-panel, .strategy-bar, .replay-bar, .backtest-drawer { margin-inline: 13px; }
-  .threshold-toggle, .bt-details-btn { margin-left: 0; }
+  .api-key-panel, .order-plan-bar, .strategy-bar, .replay-bar, .backtest-drawer { margin-inline: 13px; }
+  .threshold-toggle, .bt-details-btn, .order-plan-chart-toggle { margin-left: 0; }
   .ohlc { padding-inline: 13px; gap: 3px 9px; }
   .chart-frame { margin-inline: 4px; }
 }

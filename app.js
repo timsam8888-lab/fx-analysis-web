@@ -36,6 +36,9 @@ const strategyModeInputs = [...document.querySelectorAll('[name="strategy-mode"]
 const mrControls = $('mr-controls');
 const rsiModeInputs = [...document.querySelectorAll('[name="rsi-mode"]')];
 const volModeInputs = [...document.querySelectorAll('[name="vol-mode"]')];
+const planDirInputs = [...document.querySelectorAll('[name="plan-dir"]')];
+const planPresetInputs = [...document.querySelectorAll('[name="plan-preset"]')];
+const planLinesToggle = $('plan-lines');
 const bbToggle = $('bb');
 const oscToggle = $('osc');
 const signalsToggle = $('signals');
@@ -1014,6 +1017,107 @@ function resetView() {
   }
 }
 
+const orderPlanLines = [];
+let lastOrderPlanLineSig = '';
+
+function pipValuePerLotUsd(pair, price) {
+  const pip = pipSizes[pair] ?? 0.0001;
+  if (pair === 'XAU/USD') return 100 * pip;
+  if (pair === 'XAG/USD') return 5_000 * pip;
+  if (pair.endsWith('/USD')) return 100_000 * pip;
+  if (pair.startsWith('USD/')) return (100_000 * pip) / price;
+  return 100_000 * pip * 1.27;
+}
+
+function marginPerLotUsd(pair, price, leverage) {
+  if (pair === 'XAU/USD') return (100 * price) / leverage;
+  if (pair === 'XAG/USD') return (5_000 * price) / leverage;
+  if (pair.endsWith('/USD')) return (100_000 * price) / leverage;
+  if (pair.startsWith('USD/')) return 100_000 / leverage;
+  return (100_000 * 1.08) / leverage;
+}
+
+function clearOrderPlanLines() {
+  for (const line of orderPlanLines.splice(0)) candles.removePriceLine(line);
+  lastOrderPlanLineSig = '';
+}
+
+function syncOrderPlanLines(plan) {
+  if (!plan || !planLinesToggle?.checked || !bars.length) {
+    clearOrderPlanLines();
+    return;
+  }
+  const sig = `${selection.pair}:${plan.dir}:${plan.slPrice.toFixed(6)}:${plan.tpPrice.toFixed(6)}`;
+  if (sig === lastOrderPlanLineSig && orderPlanLines.length) return;
+  clearOrderPlanLines();
+  const dirLabel = plan.dir === 'buy' ? '多' : '空';
+  orderPlanLines.push(
+    candles.createPriceLine({
+      price: plan.slPrice,
+      title: `SL (${dirLabel} −${plan.slPips}p)`,
+      color: '#b53247',
+      lineWidth: 1,
+      lineStyle: library.LineStyle.Dashed,
+    }),
+    candles.createPriceLine({
+      price: plan.tpPrice,
+      title: `TP (${dirLabel} +${plan.tpPips}p)`,
+      color: '#087a67',
+      lineWidth: 1,
+      lineStyle: library.LineStyle.Dashed,
+    }),
+  );
+  lastOrderPlanLineSig = sig;
+}
+
+function updateOrderPlan() {
+  const current = bars.at(-1);
+  if (!current || !Number.isFinite(current.close) || current.close <= 0) {
+    for (const id of ['plan-entry', 'plan-lots', 'plan-sl', 'plan-tp', 'plan-margin']) {
+      $(id).textContent = '—';
+    }
+    $('plan-margin').removeAttribute('data-tone');
+    clearOrderPlanLines();
+    return;
+  }
+
+  const pair = selection.pair;
+  const price = current.close;
+  const dir = planDirInputs.find((input) => input.checked)?.value === 'sell' ? 'sell' : 'buy';
+  const slPips = Number(planPresetInputs.find((input) => input.checked)?.value || 10);
+  const tpPips = slPips * 3;
+  const equityUsd = 100;
+  const leverage = 500;
+  const targetRiskUsd = equityUsd * 0.05;
+  const pip = pipSizes[pair] ?? 0.0001;
+  const pipVal = pipValuePerLotUsd(pair, price);
+  const lots = Math.max(0.01, Math.round((targetRiskUsd / (slPips * pipVal)) * 100) / 100);
+  const slDelta = slPips * pip;
+  const tpDelta = tpPips * pip;
+  const slPrice = dir === 'buy' ? price - slDelta : price + slDelta;
+  const tpPrice = dir === 'buy' ? price + tpDelta : price - tpDelta;
+  const riskUsd = lots * slPips * pipVal;
+  const rewardUsd = lots * tpPips * pipVal;
+  const marginUsd = lots * marginPerLotUsd(pair, price, leverage);
+  const slSign = dir === 'buy' ? '−' : '+';
+  const tpSign = dir === 'buy' ? '+' : '−';
+
+  $('plan-entry').textContent = valueText(price);
+  $('plan-lots').textContent = `${lots.toFixed(2)} 手`;
+  $('plan-sl').textContent = `${valueText(slPrice)}（${slSign}${slPips} pips · −$${riskUsd.toFixed(2)}）`;
+  $('plan-tp').textContent = `${valueText(tpPrice)}（${tpSign}${tpPips} pips · +$${rewardUsd.toFixed(2)}）`;
+  const marginEl = $('plan-margin');
+  if (marginUsd > equityUsd) {
+    marginEl.textContent = `~$${marginUsd.toFixed(2)}（超過 100u 押金）`;
+    marginEl.dataset.tone = 'warn';
+  } else {
+    marginEl.textContent = `~$${marginUsd.toFixed(2)}`;
+    marginEl.removeAttribute('data-tone');
+  }
+
+  syncOrderPlanLines({ dir, slPips, tpPips, slPrice, tpPrice });
+}
+
 function updateSummaryHeader() {
   const current = bars.at(-1);
   if (!current) return;
@@ -1029,6 +1133,7 @@ function updateSummaryHeader() {
   const displayed = hoveredTime != null ? bars.find((bar) => sameTime(bar.time, hoveredTime)) ?? current : current;
   displayCandle(displayed, displayed.time);
   $('date-range').textContent = `${formatBarTime(bars[0].time)} 至 ${formatBarTime(current.time)}（共 ${bars.length} 根）`;
+  updateOrderPlan();
 }
 
 function drawVisibleBars(visibleData, keepView = false) {
@@ -2005,6 +2110,7 @@ function changeSelection() {
   hoveredTime = undefined;
   fullBars = [];
   bars = [];
+  updateOrderPlan();
   analysis = null;
   lastMarkerSignature = '';
   chart.applyOptions({ timeScale: { timeVisible: meta.intraday, secondsVisible: false } });
@@ -2434,6 +2540,9 @@ function recomputeStrategy() {
 }
 for (const input of [...strategyModeInputs, ...rsiModeInputs, ...volModeInputs]) {
   input.addEventListener('change', recomputeStrategy);
+}
+for (const input of [...planDirInputs, ...planPresetInputs, planLinesToggle]) {
+  input.addEventListener('change', updateOrderPlan);
 }
 
 btDetailsToggle.addEventListener('click', () => {

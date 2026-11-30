@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、布林通道、RSI、ADX、均值回歸即時回測。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261130m">
+  <link rel="stylesheet" href="./style.css?v=20261130n">
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261130w"></script>
-  <script defer src="./app.js?v=20261130af"></script>
+  <script defer src="./app.js?v=20261130ag"></script>
 </head>
 <body>
   <header class="site-header">
@@ -177,6 +177,28 @@
         <span>量 <b id="vol-val">—</b></span>
         <span>RSI(14) <b id="rsi-val" class="violet-text">—</b></span>
         <span>ADX(14) <b id="adx-val" class="orange-text">—</b></span>
+      </div>
+      <div id="order-plan-bar" class="order-plan-bar" aria-label="即時浮動下單參考">
+        <div class="order-plan-head">
+          <strong>下單參考（100u · 1:500 · 5% / 15%）</strong>
+          <div class="threshold-toggle" role="group" aria-label="下單方向">
+            <label><input type="radio" name="plan-dir" value="buy" checked><span>做多 Buy</span></label>
+            <label><input type="radio" name="plan-dir" value="sell"><span>做空 Sell</span></label>
+          </div>
+          <div class="threshold-toggle" role="group" aria-label="止損停利方案">
+            <label><input type="radio" name="plan-preset" value="10" checked><span>5分/15分 (-10/+30)</span></label>
+            <label><input type="radio" name="plan-preset" value="25"><span>30分/1時 (-25/+75)</span></label>
+            <label><input type="radio" name="plan-preset" value="50"><span>1時/4時 (-50/+150)</span></label>
+          </div>
+          <label class="indicator order-plan-chart-toggle"><input type="checkbox" id="plan-lines">畫出 SL/TP 線</label>
+        </div>
+        <div class="order-plan-metrics">
+          <span>現價 <b id="plan-entry">—</b></span>
+          <span>建議手數 <b id="plan-lots">—</b></span>
+          <span>停損 SL <b id="plan-sl" data-tone="bad">—</b></span>
+          <span>停利 TP <b id="plan-tp" data-tone="good">—</b></span>
+          <span>約需押金 <b id="plan-margin">—</b></span>
+        </div>
       </div>
       <div id="strategy-bar" class="strategy-bar" aria-label="策略訊號與即時回測">
         <div class="strategy-head">
