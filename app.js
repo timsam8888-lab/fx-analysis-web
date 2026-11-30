@@ -12,6 +12,12 @@ const $ = (id) => document.getElementById(id);
 const pairInput = $('pair');
 const sourceInput = $('source');
 const intervalInputs = [...document.querySelectorAll('[name="interval"]')];
+const rsiModeInputs = [...document.querySelectorAll('[name="rsi-mode"]')];
+const bbToggle = $('bb');
+const oscToggle = $('osc');
+const signalsToggle = $('signals');
+const strategyBar = $('strategy-bar');
+const chartEl = $('chart');
 const apiKeyToggle = $('api-key-toggle');
 const apiKeyPanel = $('api-key-panel');
 const apiKeyLabel = $('api-key-label');
@@ -21,6 +27,7 @@ const apiKeyHint = $('api-key-hint');
 const oandaEnvInput = $('oanda-env');
 
 const quoteDigits = { 'EUR/USD': 5, 'USD/JPY': 3, 'GBP/USD': 5 };
+const backtestSpreads = { 'EUR/USD': 0.00008, 'USD/JPY': 0.010, 'GBP/USD': 0.00010 };
 const krakenPairs = { 'EUR/USD': 'EURUSD', 'GBP/USD': 'GBPUSD' };
 const oandaInstruments = { 'EUR/USD': 'EUR_USD', 'USD/JPY': 'USD_JPY', 'GBP/USD': 'GBP_USD' };
 const oandaHosts = {
@@ -93,11 +100,21 @@ function isFxBarClosed(time, interval) {
 }
 
 const library = window.LightweightCharts;
-const chart = library.createChart($('chart'), {
+const chart = library.createChart(chartEl, {
   autoSize: true,
-  layout: { background: { color: '#fff' }, textColor: '#596a80', fontSize: 13, attributionLogo: true },
+  layout: {
+    background: { color: '#fff' },
+    textColor: '#596a80',
+    fontSize: 13,
+    attributionLogo: true,
+    panes: {
+      enableResize: true,
+      separatorColor: '#dde5ee',
+      separatorHoverColor: '#3c73d526',
+    },
+  },
   grid: { vertLines: { color: '#eef2f7' }, horzLines: { color: '#eef2f7' } },
-  rightPriceScale: { borderColor: '#e0e7ef', scaleMargins: { top: 0.08, bottom: 0.12 } },
+  rightPriceScale: { borderColor: '#e0e7ef', scaleMargins: { top: 0.08, bottom: 0.1 } },
   timeScale: {
     borderColor: '#e0e7ef',
     rightOffset: 3,
@@ -118,10 +135,13 @@ const chart = library.createChart($('chart'), {
     timeFormatter: (time) => formatBarTime(time),
   },
 });
+
 const candles = chart.addSeries(library.CandlestickSeries, {
   upColor: '#0a8c76', downColor: '#c54759', wickUpColor: '#0a8c76', wickDownColor: '#c54759',
   borderVisible: false,
 });
+const candleMarkers = library.createSeriesMarkers(candles, []);
+
 const means = [
   { window: 20, toggle: $('sma20'), color: '#2665d5' },
   { window: 50, toggle: $('sma50'), color: '#a8681c' },
@@ -132,12 +152,27 @@ const means = [
   }),
 }));
 
+const bbSeries = {
+  upper: chart.addSeries(library.LineSeries, {
+    color: '#6366f1aa', lineWidth: 1.5, lineStyle: library.LineStyle.Dashed,
+    priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+  }),
+  lower: chart.addSeries(library.LineSeries, {
+    color: '#6366f1aa', lineWidth: 1.5, lineStyle: library.LineStyle.Dashed,
+    priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+  }),
+};
+
+let rsiSeries;
+let adxSeries;
 let selection;
 let activeRequest;
 let refreshTimer;
 let currentRefreshMs = 10_000;
 let hoveredTime;
 let bars = [];
+let analysis = null;
+let lastMarkerSignature = '';
 let krakenSocket;
 let krakenTickTimer;
 let krakenReconnectTimer;
@@ -169,8 +204,55 @@ function getOandaEnv() {
   return readStorage(storageKeys.oandaEnv, 'practice') === 'live' ? 'live' : 'practice';
 }
 
+function getRsiThreshold() {
+  return Number(rsiModeInputs.find((input) => input.checked)?.value || 30);
+}
+
 function usesKrakenPrimary(sel = selection) {
   return sel?.source === 'live' && Boolean(krakenPairs[sel.pair]);
+}
+
+function syncOscillatorPane() {
+  const show = oscToggle.checked;
+  chartEl.classList.toggle('has-oscillator', show);
+  if (show && !rsiSeries) {
+    rsiSeries = chart.addSeries(library.LineSeries, {
+      color: '#7c3aed',
+      lineWidth: 1.8,
+      priceLineVisible: false,
+      lastValueVisible: true,
+      crosshairMarkerVisible: false,
+      priceFormat: { type: 'price', precision: 1, minMove: 0.1 },
+      autoscaleInfoProvider: () => ({ priceRange: { minValue: 0, maxValue: 100 } }),
+    }, 1);
+    rsiSeries.createPriceLine({ price: 70, color: '#c5475977', lineWidth: 1, lineStyle: library.LineStyle.Dashed, axisLabelVisible: false, title: '70' });
+    rsiSeries.createPriceLine({ price: 30, color: '#0a8c7677', lineWidth: 1, lineStyle: library.LineStyle.Dashed, axisLabelVisible: false, title: '30' });
+    rsiSeries.createPriceLine({ price: 25, color: '#d9770688', lineWidth: 1, lineStyle: library.LineStyle.Dotted, axisLabelVisible: false, title: 'ADX 25' });
+    adxSeries = chart.addSeries(library.LineSeries, {
+      color: '#d97706',
+      lineWidth: 1.5,
+      priceLineVisible: false,
+      lastValueVisible: true,
+      crosshairMarkerVisible: false,
+      priceFormat: { type: 'price', precision: 1, minMove: 0.1 },
+    }, 1);
+    const panes = chart.panes();
+    if (panes.length >= 2) {
+      panes[0].setStretchFactor(0.72);
+      panes[1].setStretchFactor(0.28);
+    }
+    if (analysis) {
+      rsiSeries.setData(analysis.rsiPoints);
+      adxSeries.setData(analysis.adxPoints);
+    }
+  } else if (!show && rsiSeries) {
+    chart.removeSeries(rsiSeries);
+    if (adxSeries) chart.removeSeries(adxSeries);
+    if (chart.panes().length > 1) chart.removePane(1);
+    chart.panes()[0]?.setStretchFactor(1);
+    rsiSeries = undefined;
+    adxSeries = undefined;
+  }
 }
 
 function syncApiKeyUi(needsAttention = false) {
@@ -228,6 +310,11 @@ function displayCandle(candle, time) {
   for (const field of ['open', 'high', 'low', 'close']) {
     $(field).textContent = valueText(candle?.[field]);
   }
+  const key = time != null ? formatBarTime(time) : '';
+  const rsiVal = key ? analysis?.rsiByTime.get(key) : undefined;
+  const adxVal = key ? analysis?.adxByTime.get(key) : undefined;
+  $('rsi-val').textContent = Number.isFinite(rsiVal) ? rsiVal.toFixed(1) : '—';
+  $('adx-val').textContent = Number.isFinite(adxVal) ? adxVal.toFixed(1) : '—';
 }
 
 function movingAverage(data, size) {
@@ -239,6 +326,295 @@ function movingAverage(data, size) {
     if (index >= size - 1) result.push({ time: bar.time, value: sum / size });
   });
   return result;
+}
+
+function computeTechnicalAnalysis(data, pair, rsiLo) {
+  const n = data.length;
+  const sma20 = new Float64Array(n).fill(NaN);
+  const upper = new Float64Array(n).fill(NaN);
+  const lower = new Float64Array(n).fill(NaN);
+  const rsi = new Float64Array(n).fill(NaN);
+  const atr = new Float64Array(n).fill(NaN);
+  const adx = new Float64Array(n).fill(NaN);
+
+  const upperPoints = [];
+  const lowerPoints = [];
+  const rsiPoints = [];
+  const adxPoints = [];
+  const rsiByTime = new Map();
+  const adxByTime = new Map();
+
+  for (let i = 19; i < n; i++) {
+    let sum = 0;
+    for (let j = i - 19; j <= i; j++) sum += data[j].close;
+    const mean = sum / 20;
+    let variance = 0;
+    for (let j = i - 19; j <= i; j++) variance += (data[j].close - mean) ** 2;
+    const sd = Math.sqrt(variance / 20);
+    sma20[i] = mean;
+    upper[i] = mean + 2 * sd;
+    lower[i] = mean - 2 * sd;
+    upperPoints.push({ time: data[i].time, value: upper[i] });
+    lowerPoints.push({ time: data[i].time, value: lower[i] });
+  }
+
+  let avgGain = 0;
+  let avgLoss = 0;
+  for (let i = 1; i < n; i++) {
+    const change = data[i].close - data[i - 1].close;
+    const gain = change > 0 ? change : 0;
+    const loss = change < 0 ? -change : 0;
+    if (i <= 14) {
+      avgGain += gain;
+      avgLoss += loss;
+      if (i === 14) {
+        avgGain /= 14;
+        avgLoss /= 14;
+        rsi[i] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+      }
+    } else {
+      avgGain = (avgGain * 13 + gain) / 14;
+      avgLoss = (avgLoss * 13 + loss) / 14;
+      rsi[i] = avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+    }
+    if (Number.isFinite(rsi[i])) {
+      rsiPoints.push({ time: data[i].time, value: rsi[i] });
+      rsiByTime.set(formatBarTime(data[i].time), rsi[i]);
+    }
+  }
+
+  const tr = new Float64Array(n);
+  const pdm = new Float64Array(n);
+  const mdm = new Float64Array(n);
+  const dx = new Float64Array(n).fill(NaN);
+  for (let i = 1; i < n; i++) {
+    tr[i] = Math.max(
+      data[i].high - data[i].low,
+      Math.abs(data[i].high - data[i - 1].close),
+      Math.abs(data[i].low - data[i - 1].close),
+    );
+    const upMove = data[i].high - data[i - 1].high;
+    const downMove = data[i - 1].low - data[i].low;
+    pdm[i] = upMove > downMove && upMove > 0 ? upMove : 0;
+    mdm[i] = downMove > upMove && downMove > 0 ? downMove : 0;
+  }
+
+  let smoothTR = 0;
+  let smoothP = 0;
+  let smoothM = 0;
+  for (let i = 1; i < n; i++) {
+    if (i <= 14) {
+      smoothTR += tr[i];
+      smoothP += pdm[i];
+      smoothM += mdm[i];
+      if (i === 14) {
+        atr[i] = smoothTR / 14;
+        const pdi = smoothTR ? (100 * smoothP) / smoothTR : 0;
+        const mdi = smoothTR ? (100 * smoothM) / smoothTR : 0;
+        dx[i] = pdi + mdi ? (100 * Math.abs(pdi - mdi)) / (pdi + mdi) : 0;
+      }
+    } else {
+      smoothTR = smoothTR - smoothTR / 14 + tr[i];
+      smoothP = smoothP - smoothP / 14 + pdm[i];
+      smoothM = smoothM - smoothM / 14 + mdm[i];
+      atr[i] = smoothTR / 14;
+      const pdi = smoothTR ? (100 * smoothP) / smoothTR : 0;
+      const mdi = smoothTR ? (100 * smoothM) / smoothTR : 0;
+      dx[i] = pdi + mdi ? (100 * Math.abs(pdi - mdi)) / (pdi + mdi) : 0;
+    }
+  }
+
+  let adxVal = 0;
+  for (let i = 14; i < n; i++) {
+    if (i < 28) {
+      adxVal += dx[i];
+      if (i === 27) {
+        adxVal /= 14;
+        adx[i] = adxVal;
+      }
+    } else {
+      adxVal = (adxVal * 13 + dx[i]) / 14;
+      adx[i] = adxVal;
+    }
+    if (Number.isFinite(adx[i])) {
+      adxPoints.push({ time: data[i].time, value: adx[i] });
+      adxByTime.set(formatBarTime(data[i].time), adx[i]);
+    }
+  }
+
+  // Mean Reversion Backtest: BB(20, 2) + RSI(14) extreme + ADX(14) < 25, TP = SMA20, SL = 1.5*ATR
+  const spread = backtestSpreads[pair] ?? 0.0001;
+  const rsiHi = 100 - rsiLo;
+  const markers = [];
+  let wins = 0;
+  let losses = 0;
+  let grossWin = 0;
+  let grossLoss = 0;
+  let pos = null;
+
+  for (let i = 30; i < n; i++) {
+    const bar = data[i];
+    if (pos) {
+      if (pos.dir === 1) {
+        if (bar.low <= pos.sl) {
+          losses++;
+          grossLoss += Math.abs(pos.sl - pos.entry - spread);
+          pos = null;
+          continue;
+        }
+        if (bar.high >= pos.tp) {
+          const pnl = pos.tp - pos.entry - spread;
+          if (pnl > 0) { wins++; grossWin += pnl; }
+          else { losses++; grossLoss += Math.abs(pnl); }
+          pos = null;
+          continue;
+        }
+      } else {
+        if (bar.high >= pos.sl) {
+          losses++;
+          grossLoss += Math.abs(pos.entry - pos.sl - spread);
+          pos = null;
+          continue;
+        }
+        if (bar.low <= pos.tp) {
+          const pnl = pos.entry - pos.tp - spread;
+          if (pnl > 0) { wins++; grossWin += pnl; }
+          else { losses++; grossLoss += Math.abs(pnl); }
+          pos = null;
+          continue;
+        }
+      }
+      continue;
+    }
+
+    if (!Number.isFinite(adx[i]) || adx[i] >= 25 || !Number.isFinite(atr[i]) || atr[i] <= 0) continue;
+    const prev = data[i - 1];
+    if ((prev.low < lower[i - 1] || prev.close < lower[i - 1]) && rsi[i - 1] < rsiLo && bar.close > lower[i] && bar.close < sma20[i]) {
+      pos = { dir: 1, entry: bar.close, tp: sma20[i], sl: Math.min(prev.low, bar.low) - 1.5 * atr[i] };
+      markers.push({ time: bar.time, position: 'belowBar', color: '#087a67', shape: 'arrowUp', text: '多' });
+    } else if ((prev.high > upper[i - 1] || prev.close > upper[i - 1]) && rsi[i - 1] > rsiHi && bar.close < upper[i] && bar.close > sma20[i]) {
+      pos = { dir: -1, entry: bar.close, tp: sma20[i], sl: Math.max(prev.high, bar.high) + 1.5 * atr[i] };
+      markers.push({ time: bar.time, position: 'aboveBar', color: '#b53247', shape: 'arrowDown', text: '空' });
+    }
+  }
+
+  const trades = wins + losses;
+  const winRate = trades ? (wins / trades) * 100 : null;
+  const pf = grossLoss > 0 ? grossWin / grossLoss : (grossWin > 0 ? Infinity : null);
+  const latestAdx = n > 0 ? adx[n - 1] : NaN;
+  const latestRsi = n > 0 ? rsi[n - 1] : NaN;
+
+  return {
+    upperPoints,
+    lowerPoints,
+    rsiPoints,
+    adxPoints,
+    rsiByTime,
+    adxByTime,
+    markers,
+    stats: { trades, wins, losses, winRate, pf, openPos: pos, latestAdx, latestRsi },
+  };
+}
+
+function updateStrategyPanel() {
+  strategyBar.hidden = !signalsToggle.checked;
+  if (!analysis || !bars.length) {
+    $('regime-badge').textContent = '載入中…';
+    $('regime-badge').dataset.tone = 'neutral';
+    $('bt-trades').textContent = '—';
+    $('bt-winrate').textContent = '—';
+    $('bt-winrate').removeAttribute('data-tone');
+    $('bt-pf').textContent = '—';
+    $('bt-pf').removeAttribute('data-tone');
+    return;
+  }
+
+  const { trades, wins, losses, winRate, pf, openPos, latestAdx } = analysis.stats;
+  const badge = $('regime-badge');
+  if (Number.isFinite(latestAdx)) {
+    if (latestAdx < 25) {
+      badge.textContent = `ADX ${latestAdx.toFixed(1)} · 盤整區（適用均值回歸）`;
+      badge.dataset.tone = 'good';
+    } else {
+      badge.textContent = `ADX ${latestAdx.toFixed(1)} · 趨勢盤（宜觀望）`;
+      badge.dataset.tone = 'warn';
+    }
+  } else {
+    badge.textContent = '資料不足';
+    badge.dataset.tone = 'neutral';
+  }
+
+  $('bt-trades').textContent = `${trades} 筆已結算${openPos ? '（+1 進行中）' : ''}`;
+  const wrEl = $('bt-winrate');
+  if (winRate != null) {
+    wrEl.textContent = `${winRate.toFixed(1)}%（${wins}勝/${losses}負）`;
+    wrEl.dataset.tone = winRate >= 55 ? 'good' : (winRate < 45 ? 'bad' : '');
+  } else {
+    wrEl.textContent = '無已結算訊號';
+    wrEl.removeAttribute('data-tone');
+  }
+
+  const pfEl = $('bt-pf');
+  if (pf === Infinity) {
+    pfEl.textContent = '∞';
+    pfEl.dataset.tone = 'good';
+  } else if (pf != null) {
+    pfEl.textContent = pf.toFixed(2);
+    pfEl.dataset.tone = pf >= 1.2 ? 'good' : (pf < 1.0 ? 'bad' : '');
+  } else {
+    pfEl.textContent = '—';
+    pfEl.removeAttribute('data-tone');
+  }
+
+  const noteEl = $('bt-note');
+  if (openPos) {
+    const dirText = openPos.dir === 1 ? '做多' : '做空';
+    noteEl.textContent = `進行中：${dirText} @ ${valueText(openPos.entry)} · 目標 ${valueText(openPos.tp)} · 止損 ${valueText(openPos.sl)}`;
+  } else {
+    noteEl.textContent = '進場：刺穿布林＋RSI 極端後收盤站回 · 止盈：SMA 20 · 止損：1.5×ATR（已計入點差）';
+  }
+}
+
+function applyAnalysisToChart(incremental = false) {
+  if (!bars.length) {
+    bbSeries.upper.setData([]);
+    bbSeries.lower.setData([]);
+    rsiSeries?.setData([]);
+    adxSeries?.setData([]);
+    candleMarkers.setMarkers([]);
+    lastMarkerSignature = '';
+    updateStrategyPanel();
+    return;
+  }
+
+  const precision = quoteDigits[selection.pair];
+  const priceFormat = { type: 'price', precision, minMove: 10 ** -precision };
+  bbSeries.upper.applyOptions({ priceFormat, visible: bbToggle.checked });
+  bbSeries.lower.applyOptions({ priceFormat, visible: bbToggle.checked });
+
+  if (incremental) {
+    const uLast = analysis.upperPoints.at(-1);
+    const lLast = analysis.lowerPoints.at(-1);
+    const rLast = analysis.rsiPoints.at(-1);
+    const aLast = analysis.adxPoints.at(-1);
+    if (uLast) bbSeries.upper.update(uLast);
+    if (lLast) bbSeries.lower.update(lLast);
+    if (rLast && rsiSeries) rsiSeries.update(rLast);
+    if (aLast && adxSeries) adxSeries.update(aLast);
+  } else {
+    bbSeries.upper.setData(analysis.upperPoints);
+    bbSeries.lower.setData(analysis.lowerPoints);
+    rsiSeries?.setData(analysis.rsiPoints);
+    adxSeries?.setData(analysis.adxPoints);
+  }
+
+  const activeMarkers = signalsToggle.checked ? analysis.markers : [];
+  const sig = `${activeMarkers.length}:${activeMarkers.at(-1)?.time ?? ''}:${activeMarkers.at(-1)?.text ?? ''}`;
+  if (sig !== lastMarkerSignature) {
+    candleMarkers.setMarkers(activeMarkers);
+    lastMarkerSignature = sig;
+  }
+  updateStrategyPanel();
 }
 
 function resetView() {
@@ -281,6 +657,8 @@ function renderBars(data) {
     mean.series.applyOptions({ priceFormat, visible: mean.toggle.checked });
     mean.series.setData(movingAverage(bars, mean.window));
   }
+  analysis = computeTechnicalAnalysis(bars, selection.pair, getRsiThreshold());
+  applyAnalysisToChart(false);
   if (firstDraw) resetView();
   updateSummaryHeader();
   $('reset').disabled = false;
@@ -292,6 +670,7 @@ function applyIncrementalBars(incomingBars) {
     return;
   }
   let changed = false;
+  let appended = false;
   for (const bar of incomingBars) {
     const last = bars.at(-1);
     const cmp = compareTime(bar.time, last.time);
@@ -300,6 +679,7 @@ function applyIncrementalBars(incomingBars) {
       bars[bars.length - 1] = bar;
     } else {
       bars.push(bar);
+      appended = true;
     }
     candles.update(bar);
     for (const mean of means) {
@@ -311,7 +691,11 @@ function applyIncrementalBars(incomingBars) {
     }
     changed = true;
   }
-  if (changed) updateSummaryHeader();
+  if (changed) {
+    analysis = computeTechnicalAnalysis(bars, selection.pair, getRsiThreshold());
+    applyAnalysisToChart(!appended);
+    updateSummaryHeader();
+  }
 }
 
 function message(text, canRetry = false) {
@@ -341,8 +725,7 @@ function demoBars(pair, interval) {
     let cursor = Math.floor(Date.now() / 1_000 / step) * step;
     const times = [];
     while (times.length < 260) {
-      const day = new Date(cursor * 1_000).getUTCDay();
-      if (day !== 0 && day !== 6) times.push(cursor);
+      if (!isFxBarClosed(cursor, interval)) times.push(cursor);
       cursor -= step;
     }
     return times.reverse().map((time) => {
@@ -702,7 +1085,6 @@ async function fetchOanda(pair, interval, token, env, signal, countOverride) {
     const low = Number(mid?.l);
     const close = Number(mid?.c);
     if (![ts, open, high, low, close].every(Number.isFinite)) continue;
-    // OANDA D/W candles open at NY 17:00 (21:00 or 22:00 UTC); shift +3h to align to the trading calendar date.
     const time = meta.intraday ? ts : new Date((ts + 3 * 3600) * 1_000).toISOString().slice(0, 10);
     map.set(time, { time, open, high, low, close });
   }
@@ -853,9 +1235,12 @@ function changeSelection() {
   const meta = intervalMeta[selection.interval];
   hoveredTime = undefined;
   bars = [];
+  analysis = null;
+  lastMarkerSignature = '';
   chart.applyOptions({ timeScale: { timeVisible: meta.intraday, secondsVisible: false } });
   candles.setData([]);
   for (const mean of means) mean.series.setData([]);
+  applyAnalysisToChart(false);
   $('instrument').textContent = selection.pair;
   $('interval-label').textContent = meta.label;
   $('price').textContent = '—';
@@ -919,12 +1304,29 @@ apiKeyClear.addEventListener('click', () => {
 
 for (const input of [pairInput, sourceInput, ...intervalInputs]) input.addEventListener('change', changeSelection);
 for (const mean of means) mean.toggle.addEventListener('change', () => mean.series.applyOptions({ visible: mean.toggle.checked }));
-chart.subscribeCrosshairMove(({ time, seriesData }) => {
+bbToggle.addEventListener('change', () => {
+  bbSeries.upper.applyOptions({ visible: bbToggle.checked });
+  bbSeries.lower.applyOptions({ visible: bbToggle.checked });
+});
+oscToggle.addEventListener('change', syncOscillatorPane);
+signalsToggle.addEventListener('change', () => applyAnalysisToChart(false));
+for (const input of rsiModeInputs) {
+  input.addEventListener('change', () => {
+    if (!bars.length) return;
+    analysis = computeTechnicalAnalysis(bars, selection.pair, getRsiThreshold());
+    lastMarkerSignature = '';
+    applyAnalysisToChart(false);
+  });
+}
+
+chart.subscribeCrosshairMove(({ time, seriesData, paneIndex }) => {
   const hovered = seriesData.get(candles);
   if (hovered && time != null) {
     hoveredTime = time;
     displayCandle(hovered, time);
-    if (Number.isFinite(hovered.close)) chart.setCrosshairPosition(hovered.close, time, candles);
+    if (paneIndex === 0 && Number.isFinite(hovered.close)) {
+      chart.setCrosshairPosition(hovered.close, time, candles);
+    }
   } else {
     hoveredTime = undefined;
     displayCandle(bars.at(-1), bars.at(-1)?.time);
@@ -935,4 +1337,5 @@ $('retry').addEventListener('click', () => void refresh(true));
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && selection.source !== 'demo') void refresh(true);
 });
+syncOscillatorPane();
 changeSelection();

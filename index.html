@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="瀏覽主要外匯貨幣對的多週期 K 線與移動平均線。">
+  <meta name="description" content="瀏覽主要外匯貨幣對的多週期 K 線、布林通道、RSI、ADX 與均值回歸即時回測。">
   <title>FX-analysis</title>
   <link rel="stylesheet" href="./style.css">
   <script defer src="./lightweight-charts.js"></script>
@@ -45,13 +45,6 @@
             <label><input type="radio" name="interval" value="1wk"><span>週線</span></label>
           </div>
         </fieldset>
-        <fieldset class="control indicator-control">
-          <legend>移動平均線</legend>
-          <div class="indicators">
-            <label class="indicator"><input id="sma20" type="checkbox" checked><span class="indicator-line blue"></span>SMA 20</label>
-            <label class="indicator"><input id="sma50" type="checkbox" checked><span class="indicator-line amber"></span>SMA 50</label>
-          </div>
-        </fieldset>
         <div class="control source-control">
           <label for="source">資料來源</label>
           <div class="select-wrap">
@@ -63,6 +56,16 @@
             </select>
           </div>
         </div>
+        <fieldset class="control indicator-control">
+          <legend>技術指標與策略</legend>
+          <div class="indicators">
+            <label class="indicator"><input id="sma20" type="checkbox" checked><span class="indicator-line blue"></span>SMA 20</label>
+            <label class="indicator"><input id="sma50" type="checkbox" checked><span class="indicator-line amber"></span>SMA 50</label>
+            <label class="indicator"><input id="bb" type="checkbox" checked><span class="indicator-line indigo dashed"></span>布林通道 (20, 2σ)</label>
+            <label class="indicator"><input id="osc" type="checkbox" checked><span class="indicator-line violet"></span>RSI 14 / <span class="indicator-line orange"></span>ADX 14</label>
+            <label class="indicator"><input id="signals" type="checkbox" checked><span class="indicator-dot"></span>均值回歸訊號與回測</label>
+          </div>
+        </fieldset>
       </div>
       <div class="market-header">
         <div>
@@ -87,13 +90,32 @@
         </div>
         <p id="api-key-hint" class="api-key-hint"></p>
       </form>
-      <div class="ohlc" aria-label="K 線價格">
+      <div class="ohlc" aria-label="K 線與指標數值">
         <span id="candle-date">—</span>
         <span>開 <b id="open">—</b></span><span>高 <b id="high">—</b></span>
         <span>低 <b id="low">—</b></span><span>收 <b id="close">—</b></span>
+        <span class="ohlc-sep" aria-hidden="true">|</span>
+        <span>RSI(14) <b id="rsi-val" class="violet-text">—</b></span>
+        <span>ADX(14) <b id="adx-val" class="orange-text">—</b></span>
+      </div>
+      <div id="strategy-bar" class="strategy-bar" aria-label="均值回歸策略即時回測">
+        <div class="strategy-head">
+          <span class="strategy-title">均值回歸策略（BB 20,2σ + RSI + ADX &lt; 25）</span>
+          <span id="regime-badge" class="badge" data-tone="neutral">判讀中…</span>
+          <div class="threshold-toggle" role="group" aria-label="RSI 觸發門檻">
+            <label><input type="radio" name="rsi-mode" value="30" checked><span>嚴格 30/70</span></label>
+            <label><input type="radio" name="rsi-mode" value="35"><span>寬鬆 35/65</span></label>
+          </div>
+        </div>
+        <div class="strategy-metrics">
+          <span>回測樣本 <b id="bt-trades">—</b></span>
+          <span>勝率 <b id="bt-winrate">—</b></span>
+          <span>獲利因子 PF <b id="bt-pf">—</b></span>
+          <span id="bt-note" class="bt-note">進場：刺穿布林＋RSI 極端後收盤站回 · 止盈：SMA 20 · 止損：1.5×ATR（已計入點差）</span>
+        </div>
       </div>
       <div class="chart-frame">
-        <div id="chart" role="img" aria-label="外匯 K 線與所選移動平均線圖表"></div>
+        <div id="chart" class="has-oscillator" role="img" aria-label="外匯 K 線、布林通道與 RSI/ADX 副圖"></div>
         <div id="chart-message" class="chart-message" aria-live="polite"><span id="message-text">正在載入行情…</span><button type="button" id="retry" class="button" hidden>重試載入</button></div>
       </div>
       <footer class="chart-footer">
