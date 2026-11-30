@@ -48,12 +48,12 @@ const quoteDigits = {
   'EUR/USD': 5, 'USD/JPY': 3,
   'GBP/USD': 5, 'USD/CAD': 5, 'AUD/USD': 5,
   'USD/CHF': 5, 'USD/HKD': 5, 'USD/SGD': 5,
-  'USD/INR': 4, 'EUR/GBP': 5, 'USD/KRW': 3,
+  'EUR/GBP': 5, 'USD/KRW': 3,
   'USD/MXN': 5, 'NZD/USD': 5, 'USD/SEK': 5,
   'XAU/USD': 2, 'XAG/USD': 3,
 };
 const pipSizes = {
-  'USD/JPY': 0.01, 'USD/INR': 0.01, 'USD/KRW': 0.01,
+  'USD/JPY': 0.01, 'USD/KRW': 0.01,
   'XAU/USD': 0.01, 'XAG/USD': 0.001,
 };
 const backtestSpreads = { 'EUR/USD': 0.00008, 'USD/JPY': 0.010, 'GBP/USD': 0.00010 };
@@ -72,7 +72,7 @@ const demoPrices = {
   'EUR/USD': 1.08, 'USD/JPY': 145,
   'GBP/USD': 1.27, 'USD/CAD': 1.36, 'AUD/USD': 0.66,
   'USD/CHF': 0.88, 'USD/HKD': 7.8, 'USD/SGD': 1.32,
-  'USD/INR': 89, 'EUR/GBP': 0.86, 'USD/KRW': 1420,
+  'EUR/GBP': 0.86, 'USD/KRW': 1420,
   'USD/MXN': 18.5, 'NZD/USD': 0.59, 'USD/SEK': 10.3,
   'XAU/USD': 4000, 'XAG/USD': 47,
 };
