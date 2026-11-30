@@ -615,13 +615,12 @@ function computeTechnicalAnalysis(data, pair) {
     }
 
     if (!hasVolume || !Number.isFinite(adx[i]) || adx[i] >= 25 || !Number.isFinite(atr[i]) || atr[i] <= 0) continue;
-    if (!hasVolSpike(i - 1) && !hasVolSpike(i)) continue;
-    const prev = data[i - 1];
-    if ((prev.low < lower[i - 1] || prev.close < lower[i - 1]) && bar.close > lower[i] && bar.close < sma20[i]) {
-      pos = { dir: 1, entry: bar.close, entryTime: bar.time, tp: sma20[i], sl: Math.min(prev.low, bar.low) - 1.5 * atr[i] };
+    if (!hasVolSpike(i)) continue;
+    if (bar.close <= lower[i] && bar.close < sma20[i]) {
+      pos = { dir: 1, entry: bar.close, entryTime: bar.time, tp: sma20[i], sl: bar.low - 1.5 * atr[i] };
       markers.push({ time: bar.time, position: 'belowBar', color: '#087a67', shape: 'arrowUp', text: '多' });
-    } else if ((prev.high > upper[i - 1] || prev.close > upper[i - 1]) && bar.close < upper[i] && bar.close > sma20[i]) {
-      pos = { dir: -1, entry: bar.close, entryTime: bar.time, tp: sma20[i], sl: Math.max(prev.high, bar.high) + 1.5 * atr[i] };
+    } else if (bar.close >= upper[i] && bar.close > sma20[i]) {
+      pos = { dir: -1, entry: bar.close, entryTime: bar.time, tp: sma20[i], sl: bar.high + 1.5 * atr[i] };
       markers.push({ time: bar.time, position: 'aboveBar', color: '#b53247', shape: 'arrowDown', text: '空' });
     }
   }
@@ -868,7 +867,7 @@ function updateStrategyPanel() {
     const dirText = openPos.dir === 1 ? '做多' : '做空';
     noteEl.textContent = `進行中：${dirText} @ ${valueText(openPos.entry)} · 目標 ${valueText(openPos.tp)} · 止損 ${valueText(openPos.sl)}`;
   } else {
-    noteEl.textContent = `進場：刺穿布林＋成交量 ≥ ${analysis.volMultiplier.toFixed(1)}×均量後收盤站回 · 止盈：SMA 20 · 止損：1.5×ATR（已計入點差）`;
+    noteEl.textContent = `進場：收盤觸及或超出布林上下軌＋當根成交量 ≥ ${analysis.volMultiplier.toFixed(1)}×均量 · 止盈：SMA 20 · 止損：1.5×ATR（已計入點差）`;
   }
 
   renderBacktestDrawer();
