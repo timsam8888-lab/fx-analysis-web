@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、布林通道、RSI、ADX、均值回歸即時回測。">
+  <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、SMA 20、布林通道、RSI、ADX、型態掃描與下單 SL/TP 試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261130n">
+  <link rel="stylesheet" href="./style.css?v=20261130o">
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261130w"></script>
-  <script defer src="./app.js?v=20261130aj"></script>
+  <script defer src="./app.js?v=20261130ak"></script>
 </head>
 <body>
   <header class="site-header">
@@ -105,14 +105,11 @@
           </div>
         </div>
         <fieldset class="control indicator-control">
-          <legend>技術指標與策略</legend>
+          <legend>技術指標</legend>
           <div class="indicators">
-            <label class="indicator"><input id="sma5" type="checkbox" checked><span class="indicator-line magenta"></span>SMA 5</label>
             <label class="indicator"><input id="sma20" type="checkbox" checked><span class="indicator-line blue"></span>SMA 20</label>
-            <label class="indicator"><input id="sma50" type="checkbox" checked><span class="indicator-line amber"></span>SMA 50</label>
             <label class="indicator"><input id="bb" type="checkbox" checked><span class="indicator-line indigo dashed"></span>布林通道 (20, 2σ)</label>
             <label class="indicator"><input id="osc" type="checkbox" checked><span class="indicator-line violet"></span>RSI 14 / <span class="indicator-line orange"></span>ADX 14</label>
-            <label class="indicator"><input id="signals" type="checkbox" checked><span class="indicator-dot"></span>策略訊號與回測</label>
           </div>
         </fieldset>
       </div>
@@ -178,7 +175,7 @@
         <span>RSI(14) <b id="rsi-val" class="violet-text">—</b></span>
         <span>ADX(14) <b id="adx-val" class="orange-text">—</b></span>
       </div>
-      <div id="order-plan-bar" class="order-plan-bar" aria-label="即時浮動下單參考">
+      <div id="order-plan-bar" class="order-plan-bar" aria-label="下單參考與 SL/TP 試算">
         <div class="order-plan-head">
           <strong>下單參考（100u · 1:500 · 5% / 15%）</strong>
           <div class="threshold-toggle" role="group" aria-label="下單方向">
@@ -192,42 +189,20 @@
             <label><input type="radio" name="plan-preset" value="50"><span>-50/+150</span></label>
             <label><input type="radio" name="plan-preset" value="100"><span>-100/+300</span></label>
           </div>
-          <label class="indicator order-plan-chart-toggle"><input type="checkbox" id="plan-lines">畫出 SL/TP 線</label>
+          <label class="indicator order-plan-chart-toggle"><input type="checkbox" id="plan-lines" checked>畫出 SL/TP 線</label>
         </div>
         <div class="order-plan-metrics">
+          <span class="plan-entry-control">
+            <label for="plan-entry-input">基準價</label>
+            <input id="plan-entry-input" class="plan-entry-input" type="number" step="any" inputmode="decimal" placeholder="跟隨現價" aria-label="自訂進場基準價">
+            <button type="button" id="plan-lock" class="button button-sm" title="帶入目前現價並鎖定，方便切換方案比對">鎖定現價</button>
+            <button type="button" id="plan-live" class="button button-sm" hidden title="清除自訂價，恢復跟隨即時行情">恢復即時</button>
+          </span>
           <span>現價 <b id="plan-entry">—</b></span>
           <span>建議手數 <b id="plan-lots">—</b></span>
           <span>停損 SL <b id="plan-sl" data-tone="bad">—</b></span>
           <span>停利 TP <b id="plan-tp" data-tone="good">—</b></span>
           <span>約需押金 <b id="plan-margin">—</b></span>
-        </div>
-      </div>
-      <div id="strategy-bar" class="strategy-bar" aria-label="策略訊號與即時回測">
-        <div class="strategy-head">
-          <div class="threshold-toggle strategy-switch" role="group" aria-label="策略切換">
-            <label><input type="radio" name="strategy-mode" value="mean-reversion" checked><span>均值回歸（BB+RSI+ADX+爆量）</span></label>
-            <label><input type="radio" name="strategy-mode" value="pullback-buy"><span>回後買上漲</span></label>
-          </div>
-          <span id="regime-badge" class="badge" data-tone="neutral">判讀中…</span>
-          <div id="mr-controls" class="strategy-controls">
-            <div class="threshold-toggle" role="group" aria-label="RSI 觸發門檻">
-              <label><input type="radio" name="rsi-mode" value="30" checked><span>嚴格 30/70</span></label>
-              <label><input type="radio" name="rsi-mode" value="35"><span>寬鬆 35/65</span></label>
-            </div>
-            <div class="threshold-toggle" role="group" aria-label="爆量觸發門檻">
-              <label><input type="radio" name="vol-mode" value="1.5" checked><span>爆量 1.5×</span></label>
-              <label><input type="radio" name="vol-mode" value="2.0"><span>爆量 2.0×</span></label>
-              <label><input type="radio" name="vol-mode" value="0"><span>不限</span></label>
-            </div>
-          </div>
-        </div>
-        <div class="strategy-metrics">
-          <span>回測樣本 <b id="bt-trades">—</b></span>
-          <span>勝率 <b id="bt-winrate">—</b></span>
-          <span>獲利因子 PF <b id="bt-pf">—</b></span>
-          <span>淨損益 <b id="bt-netpips">—</b></span>
-          <button type="button" id="bt-details-toggle" class="button button-sm bt-details-btn">展開明細與資金曲線</button>
-          <span id="bt-note" class="bt-note">進場：刺穿布林＋RSI 極端＋成交量爆量後收盤站回 · 止盈：SMA 20 · 止損：1.5×ATR（已計入點差）</span>
         </div>
       </div>
       <div class="chart-frame">
@@ -238,39 +213,6 @@
         <span class="osc-legend-item"><span class="indicator-line violet"></span><b class="violet-text">紫線：RSI(14)</b> 相對強弱指標（&gt;70 超買、&lt;30 超賣）</span>
         <span class="osc-legend-item"><span class="indicator-line orange"></span><b class="orange-text">橘線：ADX(14)</b> 趨勢強度指標（&lt;25 盤整、≥25 趨勢）</span>
       </div>
-      <section id="backtest-drawer" class="backtest-drawer" aria-label="歷史回測明細與資金曲線" hidden>
-        <div class="bt-drawer-head">
-          <div>
-            <h3 id="bt-drawer-title">歷史回測明細與資金曲線</h3>
-            <p class="bt-drawer-sub">已扣除點差估算；點擊交易列可將圖表快速定位至該筆進出場位置</p>
-          </div>
-          <div class="bt-kpis">
-            <span>總淨損益 <b id="bt-kpi-net">—</b></span>
-            <span>最大回撤 <b id="bt-kpi-dd">—</b></span>
-            <span>平均獲利 <b id="bt-kpi-avgwin">—</b></span>
-            <span>平均虧損 <b id="bt-kpi-avgloss">—</b></span>
-          </div>
-        </div>
-        <div id="equity-curve-wrap" class="equity-curve-wrap" aria-label="累計點數資金曲線"></div>
-        <div class="trade-table-wrap">
-          <table class="trade-table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>方向</th>
-                <th>進場時間</th>
-                <th>進場價</th>
-                <th>出場時間</th>
-                <th>出場價</th>
-                <th>結果</th>
-                <th>單筆 (pips)</th>
-                <th>累計 (pips)</th>
-              </tr>
-            </thead>
-            <tbody id="trade-tbody"></tbody>
-          </table>
-        </div>
-      </section>
       <footer class="chart-footer">
         <span id="date-range"></span>
         <span id="freshness" role="status"></span>
