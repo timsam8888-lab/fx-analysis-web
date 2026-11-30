@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、SMA 20、布林通道、RSI、ADX、型態掃描與下單 SL/TP 試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261130q">
+  <link rel="stylesheet" href="./style.css?v=20261130r">
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261130w"></script>
-  <script defer src="./app.js?v=20261130ao"></script>
+  <script defer src="./app.js?v=20261130ap"></script>
 </head>
 <body>
   <header class="site-header">
@@ -127,15 +127,16 @@
           <button type="button" id="reset" class="button" disabled>重設視圖</button>
         </div>
       </div>
-      <div id="replay-bar" class="replay-bar" aria-label="歷史 K 線重播與模擬覆盤" hidden>
+      <div id="replay-bar" class="replay-bar" aria-label="歷史 K 線重播與 100u 1:500 模擬覆盤" hidden>
         <div class="replay-row">
           <span class="replay-tag">覆盤模式</span>
           <button type="button" id="replay-pick" class="button button-sm">點圖選起點</button>
           <div class="replay-transport">
-            <button type="button" id="replay-prev" class="button button-sm" title="上一根 K 線 (←)">◀ 上一根</button>
+            <button type="button" id="replay-prev" class="button button-sm" title="上一根 K 線，同時左側補進更早 K 線 (←)">◀ 上一根</button>
             <button type="button" id="replay-play" class="button button-sm button-primary" title="自動播放 / 暫停 (空白鍵)">▶ 播放</button>
             <button type="button" id="replay-next" class="button button-sm" title="下一根 K 線 (→)">下一根 ▶</button>
           </div>
+          <button type="button" id="replay-more" class="button button-sm" title="向資料來源抓取更早的歷史 K 線">＋抓更早 K 棒</button>
           <select id="replay-speed" class="replay-speed" aria-label="重播速度">
             <option value="1200">0.5x 慢速</option>
             <option value="600" selected>1x 正常</option>
@@ -147,13 +148,23 @@
           <button type="button" id="replay-exit" class="button button-sm">結束覆盤</button>
         </div>
         <div class="replay-row replay-trade-row">
-          <span class="replay-sub">模擬下單</span>
+          <span class="replay-sub">模擬帳戶（起始 100u · 1:500）</span>
+          <label class="sim-lots-wrap">手數 <input id="sim-lots" class="sim-lots-input" type="number" min="0.01" max="50" step="0.01" value="0.05" aria-label="模擬下單手數"></label>
+          <button type="button" id="sim-lots-auto" class="button button-sm" title="依目前餘額 5% 風險與上方 SL 方案自動算手數">套用 5% 手數</button>
+          <label class="indicator sim-sltp-toggle"><input type="checkbox" id="sim-auto-sltp" checked>帶入上方 SL/TP</label>
           <button type="button" id="sim-buy" class="button button-sm button-buy">模擬做多</button>
           <button type="button" id="sim-sell" class="button button-sm button-sell">模擬做空</button>
           <button type="button" id="sim-close" class="button button-sm" disabled>平倉</button>
-          <button type="button" id="sim-reset" class="button button-sm">重置模擬</button>
+          <button type="button" id="sim-reset" class="button button-sm">重置 100u</button>
+        </div>
+        <div class="replay-row replay-account-row">
+          <span class="replay-stat">淨值 <b id="replay-equity">100.00u</b> <span id="replay-ret" class="replay-ret">(+0.0%)</span></span>
+          <span class="replay-stat">餘額 <b id="replay-balance">100.00u</b></span>
+          <span class="replay-stat">已用押金 <b id="replay-margin">0.00u</b></span>
+          <span class="replay-stat">可用 <b id="replay-free">100.00u</b></span>
           <span id="replay-pos" class="replay-stat">空手</span>
-          <span id="replay-pnl" class="replay-stat">覆盤累計 <b>0.0 pips</b>（0 筆）</span>
+          <span id="replay-pnl" class="replay-stat">累計 <b>0 筆</b></span>
+          <span id="replay-notice" class="replay-notice" hidden></span>
         </div>
       </div>
       <form id="api-key-panel" class="api-key-panel" hidden>

@@ -54,9 +54,13 @@ const replayPickBtn = $('replay-pick');
 const replayPrevBtn = $('replay-prev');
 const replayPlayBtn = $('replay-play');
 const replayNextBtn = $('replay-next');
+const replayMoreBtn = $('replay-more');
 const replaySpeedInput = $('replay-speed');
 const replaySlider = $('replay-slider');
 const replayExitBtn = $('replay-exit');
+const simLotsInput = $('sim-lots');
+const simLotsAutoBtn = $('sim-lots-auto');
+const simAutoSltpToggle = $('sim-auto-sltp');
 const simBuyBtn = $('sim-buy');
 const simSellBtn = $('sim-sell');
 const simCloseBtn = $('sim-close');
@@ -241,15 +245,22 @@ let lastMarkerSignature = '';
 let selectedRange;
 const rangePriceLines = [];
 const slopedChannelSeries = [];
+const replayPosLines = [];
 const replay = {
   active: false,
   playing: false,
   pickStart: false,
   index: 0,
   timer: null,
+  initialEquity: 100,
+  leverage: 500,
+  balance: 100,
   position: null,
   trades: [],
   markers: [],
+  notice: '',
+  loadingOlder: false,
+  noMoreOlder: false,
 };
 let krakenSocket;
 let krakenTickTimer;
@@ -880,6 +891,68 @@ function stopReplayPlay() {
   replayPlayBtn.textContent = '▶ 播放';
 }
 
+function clearReplayPosLines() {
+  for (const line of replayPosLines.splice(0)) candles.removePriceLine(line);
+}
+
+function syncReplayPosLines() {
+  clearReplayPosLines();
+  if (!replay.active || !replay.position || !bars.length) return;
+  const pos = replay.position;
+  replayPosLines.push(
+    candles.createPriceLine({
+      price: pos.entry,
+      title: `模擬${pos.dir === 1 ? '多' : '空'} ${pos.lots.toFixed(2)}手`,
+      color: '#245bc0',
+      lineWidth: 1,
+      lineStyle: library.LineStyle.Dashed,
+    }),
+  );
+  if (Number.isFinite(pos.slPrice)) {
+    replayPosLines.push(
+      candles.createPriceLine({
+        price: pos.slPrice,
+        title: `持倉SL`,
+        color: '#b53247',
+        lineWidth: 2,
+        lineStyle: library.LineStyle.Dotted,
+      }),
+    );
+  }
+  if (Number.isFinite(pos.tpPrice)) {
+    replayPosLines.push(
+      candles.createPriceLine({
+        price: pos.tpPrice,
+        title: `持倉TP`,
+        color: '#087a67',
+        lineWidth: 2,
+        lineStyle: library.LineStyle.Dotted,
+      }),
+    );
+  }
+}
+
+function calcSuggestedReplayLots() {
+  const bar = bars.at(-1);
+  if (!bar || !selection || replay.balance <= 0) return 0.01;
+  const slPips = Number(planPresetInputs.find((input) => input.checked)?.value || 10);
+  const pipVal = pipValuePerLotUsd(selection.pair, bar.close);
+  const targetRisk = replay.balance * 0.05;
+  const maxByMargin = Math.floor((replay.balance / marginPerLotUsd(selection.pair, bar.close, replay.leverage)) * 100) / 100;
+  const ideal = Math.max(0.01, Math.round((targetRisk / (slPips * pipVal)) * 100) / 100);
+  return maxByMargin >= 0.01 ? Math.min(ideal, maxByMargin) : 0.01;
+}
+
+function applySuggestedReplayLots() {
+  simLotsInput.value = calcSuggestedReplayLots().toFixed(2);
+}
+
+function formatUsdSigned(value) {
+  if (!Number.isFinite(value)) return '—';
+  const sign = value > 0 ? '+' : (value < 0 ? '−' : '');
+  return `${sign}$${Math.abs(value).toFixed(2)}`;
+}
+
 function updateReplayUi() {
   replayBar.hidden = !replay.active;
   replayToggle.dataset.active = String(replay.active);
@@ -895,42 +968,270 @@ function updateReplayUi() {
   $('replay-progress').textContent = currentBar
     ? `${formatBarTime(currentBar.time)} · 第 ${replay.index} / ${maxIdx} 根`
     : '—';
-  replayPrevBtn.disabled = replay.index <= minIdx;
+  replayPrevBtn.disabled = replay.index <= minIdx && (replay.noMoreOlder || replay.loadingOlder);
   replayNextBtn.disabled = replay.index >= maxIdx;
   replayPlayBtn.disabled = replay.index >= maxIdx && !replay.playing;
   replayPlayBtn.textContent = replay.playing ? '⏸ 暫停' : '▶ 播放';
   replayPickBtn.dataset.active = String(replay.pickStart);
   replayPickBtn.textContent = replay.pickStart ? '請點擊圖上任一 K 線…' : '點圖選起點';
+  replayMoreBtn.disabled = replay.loadingOlder || replay.noMoreOlder;
+  replayMoreBtn.textContent = replay.loadingOlder ? '抓取中…' : (replay.noMoreOlder ? '已達最早資料' : '＋抓更早 K 棒');
 
   const pipSize = pipSizes[selection.pair] ?? 0.0001;
   const spread = backtestSpreads[selection.pair] ?? pipSize;
   const posEl = $('replay-pos');
+  let floatUsd = 0;
+  let usedMargin = 0;
   if (replay.position && currentBar) {
-    const raw = replay.position.dir === 1
-      ? currentBar.close - replay.position.entry
-      : replay.position.entry - currentBar.close;
+    const pos = replay.position;
+    const raw = pos.dir === 1 ? currentBar.close - pos.entry : pos.entry - currentBar.close;
     const floatPips = (raw - spread) / pipSize;
-    const sideText = replay.position.dir === 1 ? '多單' : '空單';
-    posEl.innerHTML = `持倉 ${sideText} @ ${valueText(replay.position.entry)} · 浮動 <b data-tone="${floatPips >= 0 ? 'good' : 'bad'}">${formatPips(floatPips)}</b>`;
+    floatUsd = floatPips * pipValuePerLotUsd(selection.pair, currentBar.close) * pos.lots;
+    usedMargin = pos.marginUsd;
+    const sideText = pos.dir === 1 ? '多單' : '空單';
+    const sltpText = Number.isFinite(pos.slPrice) && Number.isFinite(pos.tpPrice)
+      ? ` · SL ${valueText(pos.slPrice)} / TP ${valueText(pos.tpPrice)}`
+      : '';
+    posEl.innerHTML = `持倉 ${pos.lots.toFixed(2)}手 ${sideText} @ ${valueText(pos.entry)}${sltpText} · 浮動 <b data-tone="${floatUsd >= 0 ? 'good' : 'bad'}">${formatUsdSigned(floatUsd)}</b>（${formatPips(floatPips)}）`;
     simCloseBtn.disabled = false;
   } else {
     posEl.textContent = '空手';
     simCloseBtn.disabled = true;
   }
-  simBuyBtn.disabled = !currentBar || replay.position?.dir === 1;
-  simSellBtn.disabled = !currentBar || replay.position?.dir === -1;
 
-  const totalPips = replay.trades.reduce((acc, t) => acc + t.pips, 0);
-  const wins = replay.trades.filter((t) => t.pips > 0).length;
+  const equity = Math.max(0, replay.balance + floatUsd);
+  const freeMargin = Math.max(0, equity - usedMargin);
+  const retPct = ((equity - replay.initialEquity) / replay.initialEquity) * 100;
+  const eqTone = equity > replay.initialEquity + 0.005 ? 'good' : (equity < replay.initialEquity - 0.005 ? 'bad' : '');
+
+  const eqEl = $('replay-equity');
+  eqEl.textContent = `${equity.toFixed(2)}u`;
+  if (eqTone) eqEl.dataset.tone = eqTone;
+  else eqEl.removeAttribute('data-tone');
+
+  const retEl = $('replay-ret');
+  retEl.textContent = `(${retPct >= 0 ? '+' : ''}${retPct.toFixed(1)}%)`;
+  if (eqTone) retEl.dataset.tone = eqTone;
+  else retEl.removeAttribute('data-tone');
+
+  $('replay-balance').textContent = `${replay.balance.toFixed(2)}u`;
+  $('replay-margin').textContent = `${usedMargin.toFixed(2)}u`;
+  $('replay-free').textContent = `${freeMargin.toFixed(2)}u`;
+
+  simBuyBtn.disabled = !currentBar || replay.position?.dir === 1 || replay.balance <= 0;
+  simSellBtn.disabled = !currentBar || replay.position?.dir === -1 || replay.balance <= 0;
+
+  const totalUsd = replay.trades.reduce((acc, t) => acc + t.pnlUsd, 0);
+  const wins = replay.trades.filter((t) => t.pnlUsd > 0).length;
   const wrText = replay.trades.length ? ` · 勝率 ${((wins / replay.trades.length) * 100).toFixed(0)}%` : '';
-  const tone = replay.trades.length ? (totalPips >= 0 ? 'good' : 'bad') : '';
-  $('replay-pnl').innerHTML = `覆盤累計 <b${tone ? ` data-tone="${tone}"` : ''}>${formatPips(totalPips)}</b>（${replay.trades.length} 筆${wrText}）`;
+  const tone = replay.trades.length ? (totalUsd >= 0 ? 'good' : 'bad') : '';
+  $('replay-pnl').innerHTML = `累計 <b${tone ? ` data-tone="${tone}"` : ''}>${formatUsdSigned(totalUsd)}</b>（${replay.trades.length} 筆${wrText}）`;
+
+  const noticeEl = $('replay-notice');
+  noticeEl.hidden = !replay.notice;
+  noticeEl.textContent = replay.notice;
 }
 
-function setReplayIndex(nextIndex) {
+function settleReplayPosition(exitPrice, exitTime, reason) {
+  if (!replay.position) return;
+  const pos = replay.position;
+  const pipSize = pipSizes[selection.pair] ?? 0.0001;
+  const spread = backtestSpreads[selection.pair] ?? pipSize;
+  const raw = pos.dir === 1 ? exitPrice - pos.entry : pos.entry - exitPrice;
+  const pips = (raw - spread) / pipSize;
+  const pnlUsd = pips * pipValuePerLotUsd(selection.pair, exitPrice) * pos.lots;
+  replay.balance = Math.max(0, replay.balance + pnlUsd);
+  replay.trades.push({
+    dir: pos.dir,
+    entryTime: pos.entryTime,
+    entry: pos.entry,
+    exitTime,
+    exit: exitPrice,
+    lots: pos.lots,
+    pips,
+    pnlUsd,
+    reason,
+  });
+  const labelPrefix = reason === '手動平倉' ? '平' : reason;
+  replay.markers.push({
+    time: exitTime,
+    position: pos.dir === 1 ? 'aboveBar' : 'belowBar',
+    color: pnlUsd >= 0 ? '#087a67' : '#b53247',
+    shape: 'square',
+    text: `${labelPrefix}${pnlUsd >= 0 ? '+' : '-'}$${Math.abs(pnlUsd).toFixed(1)}`,
+  });
+  replay.position = null;
+  clearReplayPosLines();
+  if (reason === '爆倉') {
+    replay.notice = '已達 1:500 保證金強平（20%），帳戶爆倉！可按「重置 100u」重新開始';
+    stopReplayPlay();
+  } else if (reason === '止盈' || reason === '止損') {
+    replay.notice = `觸發${reason} @ ${valueText(exitPrice)}（${formatUsdSigned(pnlUsd)}）`;
+  }
+}
+
+function evaluateReplayBarPosition(bar) {
+  if (!replay.position || !bar) return false;
+  const pos = replay.position;
+  const pipSize = pipSizes[selection.pair] ?? 0.0001;
+  const spread = backtestSpreads[selection.pair] ?? pipSize;
+  const pipVal = pipValuePerLotUsd(selection.pair, bar.close);
+
+  // 1:500 Stop-out check at 20% margin level
+  const worstPrice = pos.dir === 1 ? bar.low : bar.high;
+  const worstRaw = pos.dir === 1 ? worstPrice - pos.entry : pos.entry - worstPrice;
+  const worstUsd = ((worstRaw - spread) / pipSize) * pipVal * pos.lots;
+  const stopOutLevel = pos.marginUsd * 0.2;
+  if (replay.balance + worstUsd <= stopOutLevel) {
+    const maxLossUsd = Math.max(0, replay.balance - stopOutLevel);
+    const maxLossPriceMove = (maxLossUsd / (pipVal * pos.lots)) * pipSize + spread;
+    const liqPrice = pos.dir === 1
+      ? Math.max(bar.low, pos.entry - maxLossPriceMove)
+      : Math.min(bar.high, pos.entry + maxLossPriceMove);
+    settleReplayPosition(liqPrice, bar.time, '爆倉');
+    return true;
+  }
+
+  if (Number.isFinite(pos.slPrice) && Number.isFinite(pos.tpPrice)) {
+    if (pos.dir === 1) {
+      if (bar.low <= pos.slPrice) { settleReplayPosition(pos.slPrice, bar.time, '止損'); return true; }
+      if (bar.high >= pos.tpPrice) { settleReplayPosition(pos.tpPrice, bar.time, '止盈'); return true; }
+    } else {
+      if (bar.high >= pos.slPrice) { settleReplayPosition(pos.slPrice, bar.time, '止損'); return true; }
+      if (bar.low <= pos.tpPrice) { settleReplayPosition(pos.tpPrice, bar.time, '止盈'); return true; }
+    }
+  }
+  return false;
+}
+
+function generateEarlierDemoBars(pair, interval, oldestBar, count = 200) {
+  const meta = intervalMeta[interval];
+  let close = oldestBar.open;
+  let seed = Math.abs(Math.round(close * 10_000) + (typeof oldestBar.time === 'number' ? oldestBar.time : Date.parse(oldestBar.time) / 1_000)) % 2_147_483_646 || 1;
+  const next = () => {
+    seed = (seed * 16_807) % 2_147_483_647;
+    return seed / 2_147_483_647;
+  };
+  const older = [];
+  if (meta.intraday) {
+    const step = meta.stepSec;
+    const scale = Math.sqrt(step / 86_400);
+    let cursor = oldestBar.time - step;
+    while (older.length < count) {
+      if (!isFxBarClosed(cursor, interval)) {
+        const barClose = close;
+        const barOpen = barClose / (1 + (next() - 0.5) * 0.018 * scale);
+        const high = Math.max(barOpen, barClose) * (1 + next() * 0.003 * scale);
+        const low = Math.min(barOpen, barClose) * (1 - next() * 0.003 * scale);
+        const volume = Math.round(220 + next() * 240 + (next() > 0.84 ? 420 + next() * 360 : 0));
+        older.push({ time: cursor, open: barOpen, high, low, close: barClose, volume });
+        close = barOpen;
+      }
+      cursor -= step;
+    }
+  } else {
+    const cursor = new Date(`${oldestBar.time}T00:00:00Z`);
+    while (older.length < count) {
+      cursor.setUTCDate(cursor.getUTCDate() - 1);
+      if (cursor.getUTCDay() !== 0 && cursor.getUTCDay() !== 6) {
+        const time = cursor.toISOString().slice(0, 10);
+        const barClose = close;
+        const barOpen = barClose / (1 + (next() - 0.5) * 0.018);
+        const high = Math.max(barOpen, barClose) * (1 + next() * 0.003);
+        const low = Math.min(barOpen, barClose) * (1 - next() * 0.003);
+        const volume = Math.round(220 + next() * 240 + (next() > 0.84 ? 420 + next() * 360 : 0));
+        older.push({ time, open: barOpen, high, low, close: barClose, volume });
+        close = barOpen;
+      }
+    }
+  }
+  return older.reverse();
+}
+
+async function fetchOlderBarsBefore(pair, interval, source, oldestBar) {
+  if (source === 'demo') {
+    return generateEarlierDemoBars(pair, interval, oldestBar, 200);
+  }
+  const meta = intervalMeta[interval];
+  const oldestSec = typeof oldestBar.time === 'number'
+    ? oldestBar.time
+    : Math.floor(Date.parse(`${oldestBar.time}T00:00:00Z`) / 1_000);
+
+  if (source === 'oanda') {
+    const res = await fetchOanda(pair, interval, getOandaToken(), getOandaEnv(), undefined, undefined, oldestSec - 1);
+    return res.candles;
+  }
+
+  const tdKey = getTwelveDataKey();
+  const canUseTd = source === 'twelvedata' || Boolean(tdKey) || twelveDataTrialPairs.has(pair);
+  if (canUseTd) {
+    try {
+      const endDate = meta.intraday
+        ? new Date((oldestSec - 1) * 1_000).toISOString().replace('T', ' ').slice(0, 19)
+        : new Date((oldestSec - 86_400) * 1_000).toISOString().slice(0, 10);
+      const res = await fetchTwelveData(pair, interval, tdKey || 'demo', undefined, endDate);
+      const strictlyOlder = res.candles.filter((b) => compareTime(b.time, oldestBar.time) < 0);
+      if (strictlyOlder.length) return strictlyOlder;
+    } catch { /* fall back to biquote */ }
+  }
+
+  try {
+    const toIso = new Date((oldestSec - 1) * 1_000).toISOString();
+    const res = await fetchBiquote(pair, interval, undefined, { toIso });
+    return res.candles.filter((b) => compareTime(b.time, oldestBar.time) < 0);
+  } catch {
+    return [];
+  }
+}
+
+async function loadOlderHistory({ silent = false } = {}) {
+  if (replay.loadingOlder || replay.noMoreOlder || !fullBars.length || !selection) return 0;
+  const targetSelection = { ...selection };
+  const oldestBar = fullBars[0];
+  replay.loadingOlder = true;
+  if (!silent) replay.notice = '正在抓取更早的歷史 K 棒…';
+  updateReplayUi();
+
+  try {
+    const fetched = await fetchOlderBarsBefore(targetSelection.pair, targetSelection.interval, targetSelection.source, oldestBar);
+    if (selection.pair !== targetSelection.pair || selection.interval !== targetSelection.interval) return 0;
+    const strictlyOlder = fetched.filter((b) => compareTime(b.time, fullBars[0].time) < 0);
+    if (!strictlyOlder.length) {
+      replay.noMoreOlder = true;
+      replay.notice = '此資料源已無更早的歷史 K 棒（可切換 Twelve Data 或 OANDA 取得更長歷史）';
+      return 0;
+    }
+    const prevRange = chart.timeScale().getVisibleLogicalRange();
+    const added = strictlyOlder.length;
+    fullBars = [...strictlyOlder, ...fullBars];
+    replay.index += added;
+    drawVisibleBars(fullBars.slice(0, replay.index), true);
+    if (prevRange) {
+      chart.timeScale().setVisibleLogicalRange({
+        from: prevRange.from + added,
+        to: prevRange.to + added,
+      });
+    }
+    syncReplayPosLines();
+    replay.notice = `已往前補載 ${added} 根更早 K 棒（總計 ${fullBars.length} 根）`;
+    return added;
+  } catch {
+    if (!silent) replay.notice = '暫時無法抓取更早 K 棒，請稍後再試';
+    return 0;
+  } finally {
+    replay.loadingOlder = false;
+    updateReplayUi();
+  }
+}
+
+function setReplayIndex(nextIndex, { slideWindow = true } = {}) {
   if (!replay.active || !fullBars.length) return;
-  const clamped = Math.min(Math.max(Math.round(nextIndex), replayMinIndex()), fullBars.length);
-  const steppingForwardByOne = clamped === replay.index + 1 && bars.length === replay.index;
+  const prevIndex = replay.index;
+  const prevRange = chart.timeScale().getVisibleLogicalRange();
+  const minIdx = replayMinIndex();
+  const clamped = Math.min(Math.max(Math.round(nextIndex), minIdx), fullBars.length);
+  const delta = clamped - prevIndex;
+  const steppingForwardByOne = delta === 1 && bars.length === prevIndex;
   replay.index = clamped;
 
   if (steppingForwardByOne) {
@@ -944,6 +1245,9 @@ function setReplayIndex(nextIndex) {
         mean.series.update({ time: nextBar.time, value: sum / mean.window });
       }
     }
+    if (evaluateReplayBarPosition(nextBar)) {
+      lastMarkerSignature = '';
+    }
     analysis = computeTechnicalAnalysis(bars);
     applyAnalysisToChart(false);
     updateSummaryHeader();
@@ -952,13 +1256,30 @@ function setReplayIndex(nextIndex) {
     drawVisibleBars(fullBars.slice(0, clamped), true);
   }
 
+  if (slideWindow && delta !== 0) {
+    const span = prevRange ? Math.max(15, prevRange.to - prevRange.from) : defaultVisibleBars + 8;
+    const rightPad = prevRange && prevRange.to > prevIndex ? Math.min(18, Math.max(2, prevRange.to - prevIndex)) : 8;
+    const newTo = clamped + rightPad;
+    const newFrom = Math.max(0, newTo - span);
+    chart.timeScale().setVisibleLogicalRange({ from: newFrom, to: newTo });
+    if (delta < 0 && newFrom <= 15 && !replay.loadingOlder && !replay.noMoreOlder) {
+      void loadOlderHistory({ silent: true });
+    }
+  }
+
   if (replay.index >= fullBars.length) stopReplayPlay();
   updateReplayUi();
 }
 
 function stepReplay(delta) {
   if (!replay.active) return;
-  setReplayIndex(replay.index + delta);
+  if (delta < 0 && replay.index <= replayMinIndex() && !replay.noMoreOlder) {
+    void loadOlderHistory().then((added) => {
+      if (added > 0 && replay.active) setReplayIndex(replay.index + delta, { slideWindow: true });
+    });
+    return;
+  }
+  setReplayIndex(replay.index + delta, { slideWindow: true });
 }
 
 function toggleReplayPlay() {
@@ -969,7 +1290,7 @@ function toggleReplayPlay() {
     return;
   }
   if (replay.index >= fullBars.length) {
-    setReplayIndex(replayMinIndex());
+    setReplayIndex(replayMinIndex(), { slideWindow: true });
   }
   replay.playing = true;
   replay.timer = setInterval(() => {
@@ -984,10 +1305,14 @@ function toggleReplayPlay() {
 }
 
 function resetReplayAccount() {
+  replay.balance = replay.initialEquity;
   replay.position = null;
   replay.trades = [];
   replay.markers = [];
+  replay.notice = '';
+  clearReplayPosLines();
   if (replay.active && bars.length) {
+    applySuggestedReplayLots();
     lastMarkerSignature = '';
     applyAnalysisToChart(false);
   }
@@ -999,13 +1324,17 @@ function startReplay() {
   replay.active = true;
   replay.pickStart = false;
   stopReplayPlay();
+  replay.balance = replay.initialEquity;
   replay.position = null;
   replay.trades = [];
   replay.markers = [];
+  replay.notice = '';
+  clearReplayPosLines();
   const defaultIdx = Math.max(replayMinIndex(), Math.floor(fullBars.length * 0.65));
   replay.index = defaultIdx;
   hoveredTime = undefined;
   drawVisibleBars(fullBars.slice(0, replay.index), true);
+  applySuggestedReplayLots();
   chart.timeScale().setVisibleLogicalRange({
     from: Math.max(0, replay.index - Math.min(defaultVisibleBars, replay.index)),
     to: replay.index + 8,
@@ -1017,9 +1346,13 @@ function exitReplay(redrawFull = true) {
   stopReplayPlay();
   replay.active = false;
   replay.pickStart = false;
+  replay.balance = replay.initialEquity;
   replay.position = null;
   replay.trades = [];
   replay.markers = [];
+  replay.notice = '';
+  replay.loadingOlder = false;
+  clearReplayPosLines();
   replayBar.hidden = true;
   replayToggle.dataset.active = 'false';
   replayToggle.textContent = '歷史覆盤';
@@ -1033,28 +1366,8 @@ function exitReplay(redrawFull = true) {
 function simClose() {
   if (!replay.active || !replay.position || !bars.length) return;
   const bar = bars.at(-1);
-  const pipSize = pipSizes[selection.pair] ?? 0.0001;
-  const spread = backtestSpreads[selection.pair] ?? pipSize;
-  const raw = replay.position.dir === 1
-    ? bar.close - replay.position.entry
-    : replay.position.entry - bar.close;
-  const pips = (raw - spread) / pipSize;
-  replay.trades.push({
-    dir: replay.position.dir,
-    entryTime: replay.position.entryTime,
-    entry: replay.position.entry,
-    exitTime: bar.time,
-    exit: bar.close,
-    pips,
-  });
-  replay.markers.push({
-    time: bar.time,
-    position: replay.position.dir === 1 ? 'aboveBar' : 'belowBar',
-    color: pips >= 0 ? '#087a67' : '#b53247',
-    shape: 'square',
-    text: `平${pips >= 0 ? '+' : ''}${pips.toFixed(0)}`,
-  });
-  replay.position = null;
+  replay.notice = '';
+  settleReplayPosition(bar.close, bar.time, '手動平倉');
   lastMarkerSignature = '';
   applyAnalysisToChart(false);
   updateReplayUi();
@@ -1062,19 +1375,52 @@ function simClose() {
 
 function simOpen(dir) {
   if (!replay.active || !bars.length) return;
+  if (replay.balance <= 0) {
+    replay.notice = '帳戶已爆倉，請先按「重置 100u」';
+    updateReplayUi();
+    return;
+  }
   if (replay.position) {
     if (replay.position.dir === dir) return;
     simClose();
   }
   const bar = bars.at(-1);
-  replay.position = { dir, entry: bar.close, entryTime: bar.time };
+  const lots = Math.max(0.01, Math.round((Number(simLotsInput.value) || 0.01) * 100) / 100);
+  simLotsInput.value = lots.toFixed(2);
+  const marginUsd = lots * marginPerLotUsd(selection.pair, bar.close, replay.leverage);
+  if (marginUsd > replay.balance) {
+    replay.notice = `押金不足：${lots.toFixed(2)} 手需 $${marginUsd.toFixed(2)}（目前餘額 $${replay.balance.toFixed(2)}，1:500）`;
+    updateReplayUi();
+    return;
+  }
+
+  let slPrice = null;
+  let tpPrice = null;
+  if (simAutoSltpToggle.checked) {
+    const slPips = Number(planPresetInputs.find((input) => input.checked)?.value || 10);
+    const pip = pipSizes[selection.pair] ?? 0.0001;
+    slPrice = dir === 1 ? bar.close - slPips * pip : bar.close + slPips * pip;
+    tpPrice = dir === 1 ? bar.close + slPips * 3 * pip : bar.close - slPips * 3 * pip;
+  }
+
+  replay.notice = '';
+  replay.position = {
+    dir,
+    entry: bar.close,
+    entryTime: bar.time,
+    lots,
+    marginUsd,
+    slPrice,
+    tpPrice,
+  };
   replay.markers.push({
     time: bar.time,
     position: dir === 1 ? 'belowBar' : 'aboveBar',
     color: dir === 1 ? '#245bc0' : '#d97706',
     shape: dir === 1 ? 'arrowUp' : 'arrowDown',
-    text: dir === 1 ? '模擬多' : '模擬空',
+    text: `${dir === 1 ? '多' : '空'}${lots.toFixed(2)}`,
   });
+  syncReplayPosLines();
   lastMarkerSignature = '';
   applyAnalysisToChart(false);
   updateReplayUi();
@@ -1446,16 +1792,18 @@ function normalizeTwelveData(payload, interval) {
   return [...map.values()].sort((a, b) => a.time.localeCompare(b.time));
 }
 
-async function fetchTwelveData(pair, interval, apiKey, signal) {
+async function fetchTwelveData(pair, interval, apiKey, signal, endDate) {
   const meta = intervalMeta[interval];
   const url = new URL('https://api.twelvedata.com/time_series');
-  url.search = new URLSearchParams({
+  const params = {
     symbol: pair,
     interval: meta.td,
-    outputsize: meta.tdSize,
+    outputsize: endDate && meta.intraday ? '1200' : meta.tdSize,
     timezone: 'UTC',
     apikey: apiKey,
-  });
+  };
+  if (endDate) params.end_date = endDate;
+  url.search = new URLSearchParams(params);
   const response = await fetch(url, { signal });
   const payload = await response.json().catch(() => null);
   const code = payload?.code ?? response.status;
@@ -1467,7 +1815,7 @@ async function fetchTwelveData(pair, interval, apiKey, signal) {
   return { candles: normalizeTwelveData(payload, interval), providerLabel: 'Twelve Data' };
 }
 
-async function fetchOanda(pair, interval, token, env, signal, countOverride) {
+async function fetchOanda(pair, interval, token, env, signal, countOverride, toUnix) {
   const instrument = oandaInstruments[pair];
   if (!instrument) {
     const error = new Error(`${pair} 無對應的 OANDA 商品代碼`);
@@ -1482,11 +1830,13 @@ async function fetchOanda(pair, interval, token, env, signal, countOverride) {
   const meta = intervalMeta[interval];
   const effectiveCount = countOverride ? (meta.aggregateFrom ? '12' : countOverride) : meta.oandaCount;
   const url = new URL(`/v3/instruments/${instrument}/candles`, oandaHosts[env]);
-  url.search = new URLSearchParams({
+  const params = {
     granularity: meta.oanda,
     count: effectiveCount,
     price: 'M',
-  });
+  };
+  if (Number.isFinite(toUnix)) params.to = String(toUnix);
+  url.search = new URLSearchParams(params);
   const response = await fetch(url, {
     signal,
     headers: {
@@ -1534,7 +1884,7 @@ async function fetchOanda(pair, interval, token, env, signal, countOverride) {
   };
 }
 
-async function fetchBiquote(pair, interval, signal, { closedOnly = false, limitOverride } = {}) {
+async function fetchBiquote(pair, interval, signal, { closedOnly = false, limitOverride, toIso } = {}) {
   const symbol = pair.replace('/', '');
   const meta = intervalMeta[interval];
   const providerInterval = meta.aggregateFrom ?? interval;
@@ -1542,7 +1892,9 @@ async function fetchBiquote(pair, interval, signal, { closedOnly = false, limitO
   const limit = limitOverride
     ? (meta.aggregateFrom ? '12' : limitOverride)
     : (closedOnly ? (meta.aggregateFrom ? '360' : '120') : '500');
-  url.search = new URLSearchParams({ interval: providerInterval, limit });
+  const params = { interval: providerInterval, limit };
+  if (toIso) params.to = toIso;
+  url.search = new URLSearchParams(params);
   const response = await fetch(url, { signal });
   if (!response.ok) {
     const error = new Error(`biquote HTTP ${response.status}`);
@@ -1745,6 +2097,7 @@ function changeSelection() {
   activeRequest = undefined;
   stopKrakenStream();
   exitReplay(false);
+  replay.noMoreOlder = false;
   selectedRange = undefined;
   syncRangeLines();
   const prevPair = selection?.pair;
@@ -2180,7 +2533,10 @@ bbToggle.addEventListener('change', () => {
 });
 oscToggle.addEventListener('change', syncOscillatorPane);
 for (const input of [...planDirInputs, ...planPresetInputs, planLinesToggle]) {
-  input.addEventListener('change', updateOrderPlan);
+  input.addEventListener('change', () => {
+    updateOrderPlan();
+    if (replay.active && planPresetInputs.includes(input)) applySuggestedReplayLots();
+  });
 }
 planEntryInput.addEventListener('input', updateOrderPlan);
 planLockBtn.addEventListener('click', () => {
@@ -2199,6 +2555,8 @@ replayToggle.addEventListener('click', () => {
   else startReplay();
 });
 replayExitBtn.addEventListener('click', () => exitReplay(true));
+replayMoreBtn.addEventListener('click', () => void loadOlderHistory());
+simLotsAutoBtn.addEventListener('click', applySuggestedReplayLots);
 replayPrevBtn.addEventListener('click', () => {
   stopReplayPlay();
   stepReplay(-1);

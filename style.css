@@ -127,17 +127,22 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 .button[data-active="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .replay-bar { margin: 0 22px 10px; padding: 10px 14px; border: 1px solid #c9d8ec; border-radius: 10px; background: #f2f7ff; display: grid; gap: 8px; font-size: .8125rem; }
 .replay-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.replay-trade-row { padding-top: 7px; border-top: 1px solid #dce6f5; }
+.replay-trade-row, .replay-account-row { padding-top: 7px; border-top: 1px solid #dce6f5; }
 .replay-tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; background: #245bc0; color: #fff; font-size: .75rem; font-weight: 700; }
 .replay-sub { color: #364a63; font-weight: 700; font-size: .78rem; }
+.sim-lots-wrap { display: inline-flex; align-items: center; gap: 5px; color: #364a63; font-weight: 650; font-size: .78rem; }
+.sim-lots-input { width: 68px; height: 27px; padding: 0 6px; border: 1px solid #c5d4e6; border-radius: 6px; background: #fff; color: #182435; font-size: .8rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.sim-sltp-toggle { font-size: .78rem; }
 .replay-transport { display: inline-flex; align-items: center; gap: 4px; }
 .replay-speed { width: auto; height: 29px; padding: 0 24px 0 8px; font-size: .78rem; border-radius: 6px; }
 .replay-slider { flex: 1 1 160px; min-width: 120px; accent-color: var(--accent); cursor: pointer; }
 .replay-progress { color: #24364d; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .replay-stat { color: var(--muted); font-variant-numeric: tabular-nums; }
 .replay-stat b { color: #1f3046; font-weight: 700; }
-.replay-stat b[data-tone="good"] { color: var(--up); }
-.replay-stat b[data-tone="bad"] { color: var(--down); }
+.replay-stat b[data-tone="good"], .replay-ret[data-tone="good"] { color: var(--up); }
+.replay-stat b[data-tone="bad"], .replay-ret[data-tone="bad"] { color: var(--down); }
+.replay-ret { font-weight: 650; }
+.replay-notice { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; background: #fef3e2; color: #9a5b13; font-size: .75rem; font-weight: 650; }
 .osc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; padding: 8px 22px 4px; font-size: .8125rem; color: var(--muted); }
 .osc-legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .osc-legend-item b { font-weight: 700; }
