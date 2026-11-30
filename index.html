@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="瀏覽主要外匯貨幣對的多週期 K 線、布林通道、RSI、ADX、均值回歸與道氏回後買上漲即時回測。">
+  <meta name="description" content="瀏覽主要外匯貨幣對的多週期 K 線、布林通道、RSI、ADX、均值回歸與道氏結構多空雙向即時回測。">
   <title>FX-analysis</title>
   <link rel="stylesheet" href="./style.css?v=20261130c">
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./app.js?v=20261130c"></script>
+  <script defer src="./app.js?v=20261130d"></script>
 </head>
 <body>
   <header class="site-header">
@@ -132,16 +132,12 @@
         <div class="strategy-head">
           <div class="strategy-tabs" role="group" aria-label="選擇分析策略">
             <label><input type="radio" name="strategy-mode" value="meanrev" checked><span>均值回歸 (BB+RSI+ADX)</span></label>
-            <label><input type="radio" name="strategy-mode" value="dow"><span>道氏回後買上漲 (頭頭高・底底高)</span></label>
+            <label><input type="radio" name="strategy-mode" value="dow"><span>道氏結構（多空雙向）</span></label>
           </div>
           <span id="regime-badge" class="badge" data-tone="neutral">判讀中…</span>
           <div id="meanrev-options" class="threshold-toggle" role="group" aria-label="RSI 觸發門檻">
             <label><input type="radio" name="rsi-mode" value="30" checked><span>嚴格 30/70</span></label>
             <label><input type="radio" name="rsi-mode" value="35"><span>寬鬆 35/65</span></label>
-          </div>
-          <div id="dow-options" class="threshold-toggle" role="group" aria-label="道氏方向模式" hidden>
-            <label><input type="radio" name="dow-side" value="long" checked><span>僅做多（回後買上漲）</span></label>
-            <label><input type="radio" name="dow-side" value="both"><span>多空雙向（＋彈後空下跌）</span></label>
           </div>
         </div>
         <div class="strategy-metrics">

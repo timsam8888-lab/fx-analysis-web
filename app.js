@@ -14,7 +14,6 @@ const sourceInput = $('source');
 const intervalInputs = [...document.querySelectorAll('[name="interval"]')];
 const strategyModeInputs = [...document.querySelectorAll('[name="strategy-mode"]')];
 const rsiModeInputs = [...document.querySelectorAll('[name="rsi-mode"]')];
-const dowSideInputs = [...document.querySelectorAll('[name="dow-side"]')];
 const bbToggle = $('bb');
 const oscToggle = $('osc');
 const signalsToggle = $('signals');
@@ -241,10 +240,6 @@ function getRsiThreshold() {
   return Number(rsiModeInputs.find((input) => input.checked)?.value || 30);
 }
 
-function getDowBothSides() {
-  return dowSideInputs.find((input) => input.checked)?.value === 'both';
-}
-
 function usesKrakenPrimary(sel = selection) {
   return sel?.source === 'live' && Boolean(krakenPairs[sel.pair]);
 }
@@ -372,7 +367,6 @@ function computeTechnicalAnalysis(data, pair) {
   const n = data.length;
   const mode = getStrategyMode();
   const rsiLo = getRsiThreshold();
-  const bothSides = getDowBothSides();
   const sma20 = new Float64Array(n).fill(NaN);
   const sma50 = new Float64Array(n).fill(NaN);
   const upper = new Float64Array(n).fill(NaN);
@@ -565,7 +559,7 @@ function computeTechnicalAnalysis(data, pair) {
       }
     }
   } else {
-    // Causal Dow Theory: 頭頭高 (HH) + 底底高 (HL) + SMA20 > SMA50 -> 回後買上漲 (and optional symmetric short)
+    // Dow structure: HH + HL for longs, LH + LL for shorts, with SMA alignment.
     const swingLen = 4;
     const rr = 1.5;
     const highs = [];
@@ -601,7 +595,7 @@ function computeTechnicalAnalysis(data, pair) {
         const prevH = highs.at(-1);
         const label = prevH ? (data[p].high > prevH.price ? 'HH' : 'LH') : '';
         highs.push({ idx: p, time: data[p].time, price: data[p].high, label });
-        if (label === 'HH' || (bothSides && label === 'LH')) {
+        if (label === 'HH' || label === 'LH') {
           markers.push({
             time: data[p].time,
             position: 'aboveBar',
@@ -617,7 +611,7 @@ function computeTechnicalAnalysis(data, pair) {
         const prevL = lows.at(-1);
         const label = prevL ? (data[p].low > prevL.price ? 'HL' : 'LL') : '';
         lows.push({ idx: p, time: data[p].time, price: data[p].low, label });
-        if (label === 'HL' || (bothSides && label === 'LL')) {
+        if (label === 'HL' || label === 'LL') {
           markers.push({
             time: data[p].time,
             position: 'belowBar',
@@ -665,7 +659,7 @@ function computeTechnicalAnalysis(data, pair) {
         }
       }
 
-      if (bothSides && !pos && isBearDow && l2.idx !== lastUsedLowIdx) {
+      if (!pos && isBearDow && l2.idx !== lastUsedLowIdx) {
         if (bar.high >= sma20[i] || prev.high >= sma20[i - 1]) pulledBackShort = true;
         if (pulledBackShort) pullbackHigh = Math.max(pullbackHigh, prev.high, bar.high);
         if (pulledBackShort && bar.close < bar.open && bar.close < prev.low && bar.close < sma20[i] && pullbackHigh < h2.price) {
@@ -693,7 +687,7 @@ function computeTechnicalAnalysis(data, pair) {
 
   return {
     mode,
-    option: mode === 'meanrev' ? String(rsiLo) : (bothSides ? 'both' : 'long'),
+    option: mode === 'meanrev' ? String(rsiLo) : 'both',
     upperPoints,
     lowerPoints,
     rsiPoints,
@@ -773,7 +767,7 @@ function renderEquitySvg(tradeList) {
 
 function renderBacktestDrawer() {
   if (backtestDrawer.hidden) return;
-  const strategyLabel = getStrategyMode() === 'meanrev' ? '均值回歸 (BB+RSI+ADX)' : '道氏回後買上漲 (頭頭高・底底高)';
+  const strategyLabel = getStrategyMode() === 'meanrev' ? '均值回歸 (BB+RSI+ADX)' : '道氏結構（多空雙向）';
   const intervalLabel = intervalMeta[selection?.interval]?.label ?? '';
   $('bt-drawer-title').textContent = `${selection?.pair ?? ''} ${intervalLabel} · ${strategyLabel}${replay.active ? '（覆盤至目前進度）' : ''}`;
 
@@ -855,7 +849,6 @@ function updateStrategyPanel() {
   const mode = getStrategyMode();
   strategyBar.hidden = !signalsToggle.checked;
   $('meanrev-options').hidden = mode !== 'meanrev';
-  $('dow-options').hidden = mode !== 'dow';
   if (!signalsToggle.checked) {
     backtestDrawer.hidden = true;
     btDetailsToggle.textContent = '展開明細與資金曲線';
@@ -943,10 +936,8 @@ function updateStrategyPanel() {
     noteEl.textContent = `進行中：${dirText} @ ${valueText(openPos.entry)} · 目標 ${valueText(openPos.tp)} · 止損 ${valueText(openPos.sl)}`;
   } else if (mode === 'meanrev') {
     noteEl.textContent = '進場：刺穿布林＋RSI 極端後收盤站回 · 止盈：SMA 20 · 止損：1.5×ATR（已計入點差）';
-  } else if (getDowBothSides()) {
-    noteEl.textContent = '純道氏結構（不看 RSI/ADX）· 多：HH+HL 回測 SMA20 守前低收漲過前高｜空：LH+LL 反彈守前高收跌破前低 · 止損前低/高±0.25ATR · 止盈 1.5R';
   } else {
-    noteEl.textContent = '純道氏多頭（不看 RSI/ADX）· HH+HL＋SMA20>50，回測 SMA20 守前低且陽線收過前高 · 止損前低 HL−0.25ATR · 止盈 1.5R';
+    noteEl.textContent = '純道氏結構（不看 RSI/ADX）· 多：HH+HL 回測 SMA20 守前低收漲過前高｜空：LH+LL 反彈守前高收跌破前低 · 止損前低/高±0.25ATR · 止盈 1.5R';
   }
 
   renderBacktestDrawer();
@@ -1935,7 +1926,7 @@ function recomputeStrategy() {
   lastMarkerSignature = '';
   applyAnalysisToChart(false);
 }
-for (const input of [...strategyModeInputs, ...rsiModeInputs, ...dowSideInputs]) {
+for (const input of [...strategyModeInputs, ...rsiModeInputs]) {
   input.addEventListener('change', recomputeStrategy);
 }
 
