@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="分區瀏覽外匯與貴金屬・能源（黃金、白銀、布蘭特原油、WTI 原油、天然氣）的多週期 K 線、SMA 20、布林通道、RSI、ADX、型態掃描與下單 SL/TP 試算。">
+  <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、SMA 20、布林通道、RSI、ADX、型態掃描與下單 SL/TP 試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261130p">
+  <link rel="stylesheet" href="./style.css?v=20261130q">
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261130w"></script>
-  <script defer src="./app.js?v=20261130am"></script>
+  <script defer src="./app.js?v=20261130an"></script>
 </head>
 <body>
   <header class="site-header">
@@ -19,16 +19,12 @@
   </header>
   <main class="shell">
     <div class="page-heading">
-      <h1 id="page-title">外匯技術分析</h1>
+      <h1>外匯技術分析</h1>
       <p id="refresh-note">每 1 秒自動更新（即時串流）</p>
-    </div>
-    <div class="market-tabs" role="tablist" aria-label="市場分類">
-      <button type="button" class="market-tab" role="tab" data-market="fx" aria-selected="true">外匯市場 <span>12 檔</span></button>
-      <button type="button" class="market-tab" role="tab" data-market="commodities" aria-selected="false">貴金屬・能源 <span>5 檔</span></button>
     </div>
     <section class="range-scan" aria-labelledby="range-scan-heading">
       <div class="range-scan-head">
-        <h2 id="range-scan-heading">型態掃描 · 外匯（12 檔）</h2>
+        <h2 id="range-scan-heading">型態掃描</h2>
         <fieldset class="range-scan-periods">
           <legend>掃描週期</legend>
           <label class="indicator"><input type="radio" name="scan-interval" value="1m" checked>1 分</label>
@@ -57,24 +53,30 @@
       <p id="range-scan-status" class="range-scan-status" role="status">使用已收盤的 K 線掃描剛成形的型態（單選週期，可開啟自動持續掃描）。</p>
       <ul id="range-scan-results" class="range-scan-results" aria-label="型態掃描結果" hidden></ul>
     </section>
-    <section class="workspace" aria-label="行情圖表">
+    <section class="workspace" aria-label="外匯行情圖表">
       <div class="toolbar">
         <div class="control pair-control">
           <label for="pair">商品</label>
           <div class="select-wrap">
             <select id="pair">
-              <option value="EUR/USD">EUR/USD · 歐元 / 美元</option>
-              <option value="USD/JPY">USD/JPY · 美元 / 日圓</option>
-              <option value="GBP/USD">GBP/USD · 英鎊 / 美元</option>
-              <option value="USD/CAD">USD/CAD · 美元 / 加幣</option>
-              <option value="AUD/USD">AUD/USD · 澳幣 / 美元</option>
-              <option value="USD/CHF">USD/CHF · 美元 / 瑞郎</option>
-              <option value="USD/HKD">USD/HKD · 美元 / 港幣</option>
-              <option value="USD/SGD">USD/SGD · 美元 / 新加坡幣</option>
-              <option value="EUR/GBP">EUR/GBP · 歐元 / 英鎊</option>
-              <option value="USD/MXN">USD/MXN · 美元 / 墨西哥披索</option>
-              <option value="NZD/USD">NZD/USD · 紐幣 / 美元</option>
-              <option value="USD/SEK">USD/SEK · 美元 / 瑞典克朗</option>
+              <optgroup label="外匯">
+                <option value="EUR/USD">EUR/USD · 歐元 / 美元</option>
+                <option value="USD/JPY">USD/JPY · 美元 / 日圓</option>
+                <option value="GBP/USD">GBP/USD · 英鎊 / 美元</option>
+                <option value="USD/CAD">USD/CAD · 美元 / 加幣</option>
+                <option value="AUD/USD">AUD/USD · 澳幣 / 美元</option>
+                <option value="USD/CHF">USD/CHF · 美元 / 瑞郎</option>
+                <option value="USD/HKD">USD/HKD · 美元 / 港幣</option>
+                <option value="USD/SGD">USD/SGD · 美元 / 新加坡幣</option>
+                <option value="EUR/GBP">EUR/GBP · 歐元 / 英鎊</option>
+                <option value="USD/MXN">USD/MXN · 美元 / 墨西哥披索</option>
+                <option value="NZD/USD">NZD/USD · 紐幣 / 美元</option>
+                <option value="USD/SEK">USD/SEK · 美元 / 瑞典克朗</option>
+              </optgroup>
+              <optgroup label="貴金屬">
+                <option value="XAU/USD">XAU/USD · 黃金 / 美元</option>
+                <option value="XAG/USD">XAG/USD · 白銀 / 美元</option>
+              </optgroup>
             </select>
           </div>
         </div>
