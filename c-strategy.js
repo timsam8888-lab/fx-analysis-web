@@ -13,9 +13,9 @@ function collectCSignals(data, stepSeconds, nowSeconds, isClosedSlot) {
     if (!Number.isFinite(bar.time) || closedAt > nowSeconds) break;
 
     if (setup) {
-      const { upper, lower, target, breakoutAt } = setup;
+      const { upper, lower, breakoutAt } = setup;
       const deadline = (breakoutAt ?? setup.formedAt) + cWaitBars * stepSeconds;
-      if (closedAt > deadline || bar.high >= target || bar.close < lower) {
+      if (closedAt > deadline || bar.close < lower) {
         setup = undefined;
       } else if (breakoutAt == null) {
         if (bar.close > upper && bar.close > bar.open) setup.breakoutAt = closedAt;
@@ -24,7 +24,7 @@ function collectCSignals(data, stepSeconds, nowSeconds, isClosedSlot) {
       } else {
         const tolerance = (upper - lower) * 0.15;
         if (bar.low >= upper - tolerance && bar.low <= upper + tolerance) {
-          signals.push({ upper, lower, target, retestLow: bar.low, confirmedAt: closedAt, index: i });
+          signals.push({ upper, lower, retestLow: bar.low, confirmedAt: closedAt, index: i });
           setup = undefined;
         }
       }
@@ -35,7 +35,7 @@ function collectCSignals(data, stepSeconds, nowSeconds, isClosedSlot) {
       const { match } = scanFreshConsolidation(recent, stepSeconds, closedAt, isClosedSlot);
       if (match && match.formedAt > lastFormation) {
         lastFormation = match.formedAt;
-        setup = { ...match, target: match.upper + (match.upper - match.lower) };
+        setup = { ...match };
       }
     }
   }

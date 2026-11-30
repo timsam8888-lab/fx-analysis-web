@@ -568,8 +568,11 @@ function computeTechnicalAnalysis(data, pair) {
         const hadPosition = Boolean(pos);
         if (!pos && pending?.nextTime === bar.time) {
           const entry = Math.max(bar.open, pending.trigger);
-          if (bar.high >= entry && entry < pending.tp) {
-            pos = { dir: 1, entry, entryTime: bar.time, tp: pending.tp, sl: pending.sl };
+          if (bar.high >= entry) {
+            const sl = pending.sl;
+            const risk = entry - sl;
+            const tp = Number((entry + 3 * risk).toFixed(quoteDigits[pair]));
+            pos = { dir: 1, entry, entryTime: bar.time, tp, sl };
             markers.push({ time: bar.time, position: 'belowBar', color: '#087a67', shape: 'arrowUp', text: 'C 多' });
           }
         }
@@ -578,18 +581,16 @@ function computeTechnicalAnalysis(data, pair) {
         if (bar.time + step > now) continue;
         if (pos) {
           if (hadPosition && bar.open <= pos.sl) settlePosition(bar.open, bar.time, '止損');
-          else if (hadPosition && bar.open >= pos.tp) settlePosition(pos.tp, bar.time, '滿足點');
+          else if (hadPosition && bar.open >= pos.tp) settlePosition(pos.tp, bar.time, '停利');
           else if (bar.low <= pos.sl) settlePosition(pos.sl, bar.time, '止損');
-          else if (bar.high >= pos.tp) settlePosition(pos.tp, bar.time, '滿足點');
+          else if (bar.high >= pos.tp) settlePosition(pos.tp, bar.time, '停利');
         }
 
         const signal = references.get(i);
         if (!hadPosition && !pos && signal && bar.time === signal.confirmedAt && bar.open >= signal.upper) {
           const trigger = cBreakoutPrice(bar.high, quoteDigits[pair]);
-          if (trigger < signal.target) {
-            pending = { nextTime: bar.time + step, trigger, tp: signal.target, sl: cStopPrice(signal, pipSize) };
-            markers.push({ time: bar.time, position: 'belowBar', color: '#64748b', shape: 'circle', text: 'C 參考' });
-          }
+          pending = { nextTime: bar.time + step, trigger, sl: cStopPrice(signal, pipSize) };
+          markers.push({ time: bar.time, position: 'belowBar', color: '#64748b', shape: 'circle', text: 'C 參考' });
         }
       }
     }
@@ -863,9 +864,10 @@ function updateStrategyPanel() {
   const noteEl = $('bt-note');
   if (openPos) {
     const dirText = openPos.dir === 1 ? '做多' : '做空';
-    noteEl.textContent = `進行中：${dirText} @ ${valueText(openPos.entry)} · 目標 ${valueText(openPos.tp)} · 止損 ${valueText(openPos.sl)}`;
+    const targetLabel = isRetest ? '停利（1:3）' : '目標';
+    noteEl.textContent = `進行中：${dirText} @ ${valueText(openPos.entry)} · ${targetLabel} ${valueText(openPos.tp)} · 止損 ${valueText(openPos.sl)}`;
   } else if (isRetest) {
-    noteEl.textContent = '回踩確認後的下一根標為 C 參考 · 再下一根盤中突破參考 K 線最高價才做多 · 止損：回踩低點與頸線較低者下方 1 pip · 目標：頸線＋箱高';
+    noteEl.textContent = '回踩確認後的下一根標為 C 參考 · 再下一根盤中突破參考 K 線最高價才做多 · 止損在回踩低點與頸線較低者下方 1 pip · 停利距離為止損的 3 倍（1:3）';
   } else {
     noteEl.textContent = '進場：刺穿布林＋RSI 極端後收盤站回 · 止盈：SMA 20 · 止損：1.5×ATR（已計入點差）';
   }
@@ -976,7 +978,7 @@ function syncRangeLines() {
 
   const edges = [[selectedRange.upper, '盤整上緣'], [selectedRange.lower, '盤整下緣']];
   if (selectedRange.kind === 'retest') {
-    edges.push([selectedRange.stop, 'C 止損', '#b53247'], [selectedRange.target, 'C 滿足點', '#245bc0']);
+    edges.push([selectedRange.stop, 'C 止損', '#b53247']);
   }
   for (const [price, title, color = '#0f766e'] of edges) {
     rangePriceLines.push(candles.createPriceLine({
@@ -1940,7 +1942,7 @@ function renderRangeMatches(matches, list) {
     instrument.textContent = `${result.pair} · ${intervalMeta[result.interval].label}`;
     const digits = quoteDigits[result.pair];
     if (result.kind === 'retest') {
-      bounds.textContent = `頸線 ${result.upper.toFixed(digits)} · 止損 ${result.stop.toFixed(digits)} · 目標 ${result.target.toFixed(digits)}`;
+      bounds.textContent = `頸線 ${result.upper.toFixed(digits)} · 止損 ${result.stop.toFixed(digits)} · 停利於進場後按 1:3 計算`;
       time.textContent = `C 確認 ${formatter.format(result.confirmedAt * 1_000)}`;
     } else {
       bounds.textContent = `上緣 ${result.upper.toFixed(digits)} · 下緣 ${result.lower.toFixed(digits)}`;
