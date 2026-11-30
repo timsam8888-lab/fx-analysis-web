@@ -16,19 +16,11 @@ const scanIntervalInputs = [...document.querySelectorAll('[name="scan-interval"]
 const scanPatternInput = $('range-scan-pattern');
 const scanPatternLabels = {
   box: '橫盤箱型',
-  'down-flag': '下飄旗',
-  'up-flag': '上飄旗',
-  'falling-wedge': '下降楔型',
-  'rising-wedge': '上升楔型',
   'ascending-triangle': '上升三角形',
   'false-breakdown': '破底翻',
 };
 const patternScanners = {
   box: (data, step, asOf, isClosed) => scanFreshConsolidation(data, step, asOf, isClosed),
-  'down-flag': (data, step, asOf) => scanFreshFlag(data, step, asOf, 'down-flag'),
-  'up-flag': (data, step, asOf) => scanFreshFlag(data, step, asOf, 'up-flag'),
-  'falling-wedge': (data, step, asOf) => scanFreshWedge(data, step, asOf, 'falling-wedge'),
-  'rising-wedge': (data, step, asOf) => scanFreshWedge(data, step, asOf, 'rising-wedge'),
   'ascending-triangle': (data, step, asOf) => scanFreshAscendingTriangle(data, step, asOf),
   'false-breakdown': (data, step, asOf, isClosed) => scanFreshFalseBreakdown(data, step, asOf, isClosed),
 };
