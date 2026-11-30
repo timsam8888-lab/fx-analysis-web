@@ -1960,11 +1960,8 @@ function playScanAlert() {
   } catch {}
 }
 
-function nextCandleCloseMs(stepSec, nowMs = Date.now()) {
-  const stepMs = stepSec * 1_000;
-  const bufferMs = 4_000;
-  const nextBoundary = (Math.floor(nowMs / stepMs) + 1) * stepMs + bufferMs;
-  return Math.max(nextBoundary, nowMs + 5_000);
+function autoScanIntervalMs(stepSec) {
+  return Math.max(10_000, Math.round((stepSec * 1_000) / 6));
 }
 
 function formatScanCountdown(ms) {
@@ -2028,9 +2025,9 @@ function scheduleNextAutoScan(delayOverrideMs = 0) {
   const stepSec = intervalMeta[interval].stepSec;
   const nowMs = Date.now();
   autoScan.backoff = delayOverrideMs > 0;
-  autoScan.nextAt = delayOverrideMs > 0 ? nowMs + delayOverrideMs : nextCandleCloseMs(stepSec, nowMs);
+  const waitMs = delayOverrideMs > 0 ? delayOverrideMs : autoScanIntervalMs(stepSec);
+  autoScan.nextAt = nowMs + waitMs;
   const epoch = autoScan.epoch;
-  const waitMs = Math.max(1_000, autoScan.nextAt - nowMs);
   updateAutoScanCountdown();
   autoScan.countdownTimer = setInterval(updateAutoScanCountdown, 1_000);
   autoScan.timer = setTimeout(() => {
