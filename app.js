@@ -100,8 +100,8 @@ const intervalMeta = {
   '30m': { label: '30分線', intraday: true, stepSec: 1800, initialBars: 120, td: '30min', tdSize: '500', kraken: '30', oanda: 'M30', oandaCount: '1000', maxWick: 0.012 },
   '1h': { label: '1小時線', intraday: true, stepSec: 3600, initialBars: 140, td: '1h', tdSize: '500', kraken: '60', oanda: 'H1', oandaCount: '1000', maxWick: 0.015 },
   '4h': { label: '4小時線', intraday: true, stepSec: 14400, initialBars: 140, td: '4h', tdSize: '500', kraken: '240', oanda: 'H4', oandaCount: '800', maxWick: 0.02 },
-  '1d': { label: '日線', intraday: false, td: '1day', tdSize: '365', kraken: '1440', oanda: 'D', oandaCount: '500', maxWick: 0.03 },
-  '1wk': { label: '週線', intraday: false, td: '1week', tdSize: '260', kraken: '10080', oanda: 'W', oandaCount: '300', maxWick: 0.05 },
+  '1d': { label: '日線', intraday: false, td: '1day', tdSize: '500', kraken: '1440', oanda: 'D', oandaCount: '500', maxWick: 0.03 },
+  '1wk': { label: '週線', intraday: false, td: '1week', tdSize: '500', kraken: '10080', oanda: 'W', oandaCount: '500', maxWick: 0.05 },
 };
 const clock = new Intl.DateTimeFormat('zh-TW', { timeStyle: 'medium', hourCycle: 'h23' });
 const pad2 = (value) => String(value).padStart(2, '0');
@@ -908,7 +908,7 @@ function updateSummaryHeader() {
   }
   const displayed = hoveredTime != null ? bars.find((bar) => sameTime(bar.time, hoveredTime)) ?? current : current;
   displayCandle(displayed, displayed.time);
-  $('date-range').textContent = `${formatBarTime(bars[0].time)} 至 ${formatBarTime(current.time)}`;
+  $('date-range').textContent = `${formatBarTime(bars[0].time)} 至 ${formatBarTime(current.time)}（共 ${bars.length} 根）`;
 }
 
 function drawVisibleBars(visibleData, keepView = false) {
@@ -1260,7 +1260,7 @@ function demoBars(pair, interval) {
     const scale = Math.sqrt(step / 86_400);
     let cursor = Math.floor(Date.now() / 1_000 / step) * step;
     const times = [];
-    while (times.length < 260) {
+    while (times.length < 500) {
       if (!isFxBarClosed(cursor, interval)) times.push(cursor);
       cursor -= step;
     }
@@ -1280,7 +1280,7 @@ function demoBars(pair, interval) {
   else if (currentDay === 0 || currentDay === 6) end.setUTCDate(end.getUTCDate() - (currentDay === 0 ? 2 : 1));
   const dates = [];
   const cursor = new Date(end);
-  while (dates.length < 260) {
+  while (dates.length < 500) {
     if (cursor.getUTCDay() !== 0 && cursor.getUTCDay() !== 6) dates.push(cursor.toISOString().slice(0, 10));
     cursor.setUTCDate(cursor.getUTCDate() - (interval === '1wk' ? 7 : 1));
   }
@@ -1644,7 +1644,7 @@ async function fetchBiquote(pair, interval, signal, { closedOnly = false } = {})
   const symbol = pair.replace('/', '');
   const providerInterval = interval === '1wk' ? '1d' : interval;
   const url = new URL(`https://biquote.io/api/${symbol}/ohlc`);
-  const limit = closedOnly ? '80' : interval === '1wk' ? '500' : '365';
+  const limit = closedOnly ? '80' : '500';
   url.search = new URLSearchParams({ interval: providerInterval, limit });
   const response = await fetch(url, { signal });
   if (!response.ok) {
