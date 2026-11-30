@@ -1,6 +1,6 @@
 'use strict';
 
-const refreshBySource = { oanda: 1_000, twelvedata: 10_000, biquote: 30_000 };
+const refreshBySource = { oanda: 1_000, twelvedata: 10_000, biquote: 10_000 };
 const krakenUiTickMs = 1_000;
 const backoffRefreshMs = 30_000;
 const storageKeys = {
@@ -1642,11 +1642,11 @@ async function fetchOanda(pair, interval, token, env, signal, countOverride) {
   };
 }
 
-async function fetchBiquote(pair, interval, signal, { closedOnly = false } = {}) {
+async function fetchBiquote(pair, interval, signal, { closedOnly = false, limitOverride } = {}) {
   const symbol = pair.replace('/', '');
   const providerInterval = interval === '1wk' ? '1d' : interval;
   const url = new URL(`https://biquote.io/api/${symbol}/ohlc`);
-  const limit = closedOnly ? '80' : '500';
+  const limit = limitOverride ?? (closedOnly ? '80' : '500');
   url.search = new URLSearchParams({ interval: providerInterval, limit });
   const response = await fetch(url, { signal });
   if (!response.ok) {
@@ -1678,7 +1678,12 @@ async function fetchBiquote(pair, interval, signal, { closedOnly = false } = {})
   if (!byTime.size) throw new Error('biquote 無可用的 K 線資料');
 
   const candles = [...byTime.values()].sort((a, b) => compareTime(a.time, b.time));
-  const result = { candles, providerLabel: 'biquote', refreshMs: refreshBySource.biquote };
+  const result = {
+    candles,
+    providerLabel: 'biquote',
+    refreshMs: refreshBySource.biquote,
+    incremental: Boolean(limitOverride),
+  };
   if (interval !== '1wk') return result;
 
   const weeks = new Map();
@@ -1715,7 +1720,8 @@ function scheduleRefresh(ms) {
 }
 
 async function loadCandles(pair, interval, source, signal, fullReload) {
-  if (source === 'biquote') return fetchBiquote(pair, interval, signal);
+  const biquoteLimit = !fullReload && bars.length > 0 && interval !== '1wk' ? '5' : undefined;
+  if (source === 'biquote') return fetchBiquote(pair, interval, signal, { limitOverride: biquoteLimit });
   if (source === 'oanda') {
     const countOverride = !fullReload && bars.length > 0 ? '2' : undefined;
     return fetchOanda(pair, interval, getOandaToken(), getOandaEnv(), signal, countOverride);
@@ -1734,7 +1740,7 @@ async function loadCandles(pair, interval, source, signal, fullReload) {
         if (signal?.aborted || error.name === 'AbortError') throw error;
       }
     }
-    return fetchBiquote(pair, interval, signal);
+    return fetchBiquote(pair, interval, signal, { limitOverride: biquoteLimit });
   }
 
   if (!tdKey && !krakenPairs[pair] && !twelveDataTrialPairs.has(pair)) {
