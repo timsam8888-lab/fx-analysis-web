@@ -1005,11 +1005,12 @@ function applyAnalysisToChart(incremental = false) {
   updateStrategyPanel();
 }
 
+const defaultVisibleBars = 50;
+
 function resetView() {
-  const meta = intervalMeta[selection?.interval];
-  if (meta?.intraday && bars.length > meta.initialBars) {
+  if (bars.length > defaultVisibleBars) {
     chart.timeScale().setVisibleLogicalRange({
-      from: bars.length - meta.initialBars,
+      from: bars.length - defaultVisibleBars,
       to: bars.length + 3,
     });
   } else {
@@ -1389,7 +1390,7 @@ function startReplay() {
   hoveredTime = undefined;
   drawVisibleBars(fullBars.slice(0, replay.index), true);
   chart.timeScale().setVisibleLogicalRange({
-    from: Math.max(0, replay.index - Math.min(90, replay.index)),
+    from: Math.max(0, replay.index - Math.min(defaultVisibleBars, replay.index)),
     to: replay.index + 8,
   });
   updateReplayUi();
@@ -2602,7 +2603,7 @@ chart.subscribeClick(({ time }) => {
   replay.pickStart = false;
   setReplayIndex(idx + 1);
   chart.timeScale().setVisibleLogicalRange({
-    from: Math.max(0, replay.index - Math.min(90, replay.index)),
+    from: Math.max(0, replay.index - Math.min(defaultVisibleBars, replay.index)),
     to: replay.index + 8,
   });
 });
