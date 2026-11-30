@@ -12,9 +12,7 @@ const $ = (id) => document.getElementById(id);
 const pairInput = $('pair');
 const sourceInput = $('source');
 const intervalInputs = [...document.querySelectorAll('[name="interval"]')];
-const strategyModeInputs = [...document.querySelectorAll('[name="strategy-mode"]')];
 const rsiModeInputs = [...document.querySelectorAll('[name="rsi-mode"]')];
-const dowSideInputs = [...document.querySelectorAll('[name="dow-side"]')];
 const bbToggle = $('bb');
 const oscToggle = $('osc');
 const signalsToggle = $('signals');
@@ -206,16 +204,8 @@ function getOandaEnv() {
   return readStorage(storageKeys.oandaEnv, 'practice') === 'live' ? 'live' : 'practice';
 }
 
-function getStrategyMode() {
-  return strategyModeInputs.find((input) => input.checked)?.value || 'meanrev';
-}
-
 function getRsiThreshold() {
   return Number(rsiModeInputs.find((input) => input.checked)?.value || 30);
-}
-
-function getDowBothSides() {
-  return dowSideInputs.find((input) => input.checked)?.value === 'both';
 }
 
 function usesKrakenPrimary(sel = selection) {
@@ -341,13 +331,9 @@ function movingAverage(data, size) {
   return result;
 }
 
-function computeTechnicalAnalysis(data, pair) {
+function computeTechnicalAnalysis(data, pair, rsiLo) {
   const n = data.length;
-  const mode = getStrategyMode();
-  const rsiLo = getRsiThreshold();
-  const bothSides = getDowBothSides();
   const sma20 = new Float64Array(n).fill(NaN);
-  const sma50 = new Float64Array(n).fill(NaN);
   const upper = new Float64Array(n).fill(NaN);
   const lower = new Float64Array(n).fill(NaN);
   const rsi = new Float64Array(n).fill(NaN);
@@ -373,12 +359,6 @@ function computeTechnicalAnalysis(data, pair) {
     lower[i] = mean - 2 * sd;
     upperPoints.push({ time: data[i].time, value: upper[i] });
     lowerPoints.push({ time: data[i].time, value: lower[i] });
-  }
-  let sum50 = 0;
-  for (let i = 0; i < n; i++) {
-    sum50 += data[i].close;
-    if (i >= 50) sum50 -= data[i - 50].close;
-    if (i >= 49) sma50[i] = sum50 / 50;
   }
 
   let avgGain = 0;
@@ -465,195 +445,60 @@ function computeTechnicalAnalysis(data, pair) {
     }
   }
 
+  // Mean Reversion Backtest: BB(20, 2) + RSI(14) extreme + ADX(14) < 25, TP = SMA20, SL = 1.5*ATR
   const spread = backtestSpreads[pair] ?? 0.0001;
+  const rsiHi = 100 - rsiLo;
   const markers = [];
   let wins = 0;
   let losses = 0;
   let grossWin = 0;
   let grossLoss = 0;
   let pos = null;
-  let dowRegime = null;
 
-  if (mode === 'meanrev') {
-    const rsiHi = 100 - rsiLo;
-    for (let i = 30; i < n; i++) {
-      const bar = data[i];
-      if (pos) {
-        if (pos.dir === 1) {
-          if (bar.low <= pos.sl) {
-            losses++;
-            grossLoss += Math.abs(pos.sl - pos.entry - spread);
-            pos = null;
-            continue;
-          }
-          if (bar.high >= pos.tp) {
-            const pnl = pos.tp - pos.entry - spread;
-            if (pnl > 0) { wins++; grossWin += pnl; }
-            else { losses++; grossLoss += Math.abs(pnl); }
-            pos = null;
-            continue;
-          }
-        } else {
-          if (bar.high >= pos.sl) {
-            losses++;
-            grossLoss += Math.abs(pos.entry - pos.sl - spread);
-            pos = null;
-            continue;
-          }
-          if (bar.low <= pos.tp) {
-            const pnl = pos.entry - pos.tp - spread;
-            if (pnl > 0) { wins++; grossWin += pnl; }
-            else { losses++; grossLoss += Math.abs(pnl); }
-            pos = null;
-            continue;
-          }
+  for (let i = 30; i < n; i++) {
+    const bar = data[i];
+    if (pos) {
+      if (pos.dir === 1) {
+        if (bar.low <= pos.sl) {
+          losses++;
+          grossLoss += Math.abs(pos.sl - pos.entry - spread);
+          pos = null;
+          continue;
         }
-        continue;
+        if (bar.high >= pos.tp) {
+          const pnl = pos.tp - pos.entry - spread;
+          if (pnl > 0) { wins++; grossWin += pnl; }
+          else { losses++; grossLoss += Math.abs(pnl); }
+          pos = null;
+          continue;
+        }
+      } else {
+        if (bar.high >= pos.sl) {
+          losses++;
+          grossLoss += Math.abs(pos.entry - pos.sl - spread);
+          pos = null;
+          continue;
+        }
+        if (bar.low <= pos.tp) {
+          const pnl = pos.entry - pos.tp - spread;
+          if (pnl > 0) { wins++; grossWin += pnl; }
+          else { losses++; grossLoss += Math.abs(pnl); }
+          pos = null;
+          continue;
+        }
       }
-
-      if (!Number.isFinite(adx[i]) || adx[i] >= 25 || !Number.isFinite(atr[i]) || atr[i] <= 0) continue;
-      const prev = data[i - 1];
-      if ((prev.low < lower[i - 1] || prev.close < lower[i - 1]) && rsi[i - 1] < rsiLo && bar.close > lower[i] && bar.close < sma20[i]) {
-        pos = { dir: 1, entry: bar.close, tp: sma20[i], sl: Math.min(prev.low, bar.low) - 1.5 * atr[i] };
-        markers.push({ time: bar.time, position: 'belowBar', color: '#087a67', shape: 'arrowUp', text: '多' });
-      } else if ((prev.high > upper[i - 1] || prev.close > upper[i - 1]) && rsi[i - 1] > rsiHi && bar.close < upper[i] && bar.close > sma20[i]) {
-        pos = { dir: -1, entry: bar.close, tp: sma20[i], sl: Math.max(prev.high, bar.high) + 1.5 * atr[i] };
-        markers.push({ time: bar.time, position: 'aboveBar', color: '#b53247', shape: 'arrowDown', text: '空' });
-      }
+      continue;
     }
-  } else {
-    // Causal Dow Theory: 頭頭高 (HH) + 底底高 (HL) + SMA20 > SMA50 -> 回後買上漲 (and optional symmetric short)
-    const swingLen = 4;
-    const rr = 1.5;
-    const highs = [];
-    const lows = [];
-    let pulledBackLong = false;
-    let pullbackLow = Infinity;
-    let lastUsedHighIdx = -1;
-    let pulledBackShort = false;
-    let pullbackHigh = -Infinity;
-    let lastUsedLowIdx = -1;
 
-    for (let i = swingLen * 2 + 1; i < n; i++) {
-      const bar = data[i];
-      if (pos) {
-        if (pos.dir === 1) {
-          if (bar.low <= pos.sl) {
-            losses++;
-            grossLoss += Math.abs(pos.sl - pos.entry - spread);
-            pos = null;
-          } else if (bar.high >= pos.tp) {
-            const pnl = pos.tp - pos.entry - spread;
-            if (pnl > 0) { wins++; grossWin += pnl; }
-            else { losses++; grossLoss += Math.abs(pnl); }
-            pos = null;
-          }
-        } else {
-          if (bar.high >= pos.sl) {
-            losses++;
-            grossLoss += Math.abs(pos.entry - pos.sl - spread);
-            pos = null;
-          } else if (bar.low <= pos.tp) {
-            const pnl = pos.entry - pos.tp - spread;
-            if (pnl > 0) { wins++; grossWin += pnl; }
-            else { losses++; grossLoss += Math.abs(pnl); }
-            pos = null;
-          }
-        }
-      }
-
-      const p = i - swingLen;
-      let isPH = true;
-      let isPL = true;
-      for (let k = p - swingLen; k <= p + swingLen; k++) {
-        if (k === p) continue;
-        if (data[k].high >= data[p].high) isPH = false;
-        if (data[k].low <= data[p].low) isPL = false;
-      }
-      if (isPH) {
-        const prevH = highs.at(-1);
-        const label = prevH ? (data[p].high > prevH.price ? 'HH' : 'LH') : '';
-        highs.push({ idx: p, time: data[p].time, price: data[p].high, label });
-        if (label === 'HH' || (bothSides && label === 'LH')) {
-          markers.push({
-            time: data[p].time,
-            position: 'aboveBar',
-            color: label === 'HH' ? '#2665d5' : '#94a3b8',
-            shape: 'circle',
-            text: label,
-          });
-        }
-        pulledBackLong = false;
-        pullbackLow = Infinity;
-      }
-      if (isPL) {
-        const prevL = lows.at(-1);
-        const label = prevL ? (data[p].low > prevL.price ? 'HL' : 'LL') : '';
-        lows.push({ idx: p, time: data[p].time, price: data[p].low, label });
-        if (label === 'HL' || (bothSides && label === 'LL')) {
-          markers.push({
-            time: data[p].time,
-            position: 'belowBar',
-            color: label === 'HL' ? '#0a8c76' : '#94a3b8',
-            shape: 'circle',
-            text: label,
-          });
-        }
-        pulledBackShort = false;
-        pullbackHigh = -Infinity;
-      }
-
-      if (i < 50 || !Number.isFinite(sma50[i]) || !Number.isFinite(atr[i]) || atr[i] <= 0) continue;
-      if (highs.length < 2 || lows.length < 2) continue;
-
-      const h2 = highs.at(-1);
-      const h1 = highs.at(-2);
-      const l2 = lows.at(-1);
-      const l1 = lows.at(-2);
-      const prev = data[i - 1];
-
-      const isBullDow = h2.price > h1.price && l2.price > l1.price && sma20[i] > sma50[i] && bar.low > l2.price;
-      const isBearDow = h2.price < h1.price && l2.price < l1.price && sma20[i] < sma50[i] && bar.high < h2.price;
-      if (i === n - 1) {
-        dowRegime = isBullDow ? 'bull' : (isBearDow ? 'bear' : 'range');
-      }
-
-      if (pulledBackLong) pullbackLow = Math.min(pullbackLow, bar.low);
-      if (pulledBackShort) pullbackHigh = Math.max(pullbackHigh, bar.high);
-
-      if (pos) continue;
-
-      if (isBullDow && h2.idx !== lastUsedHighIdx) {
-        if (bar.low <= sma20[i] || prev.low <= sma20[i - 1]) pulledBackLong = true;
-        if (pulledBackLong) pullbackLow = Math.min(pullbackLow, prev.low, bar.low);
-        if (pulledBackLong && bar.close > bar.open && bar.close > prev.high && bar.close > sma20[i] && pullbackLow > l2.price) {
-          const sl = l2.price - 0.25 * atr[i];
-          const risk = bar.close - sl;
-          if (risk > spread * 3) {
-            pos = { dir: 1, entry: bar.close, sl, tp: bar.close + risk * rr };
-            lastUsedHighIdx = h2.idx;
-            pulledBackLong = false;
-            markers.push({ time: bar.time, position: 'belowBar', color: '#087a67', shape: 'arrowUp', text: '回買' });
-          }
-        }
-      }
-
-      if (bothSides && !pos && isBearDow && l2.idx !== lastUsedLowIdx) {
-        if (bar.high >= sma20[i] || prev.high >= sma20[i - 1]) pulledBackShort = true;
-        if (pulledBackShort) pullbackHigh = Math.max(pullbackHigh, prev.high, bar.high);
-        if (pulledBackShort && bar.close < bar.open && bar.close < prev.low && bar.close < sma20[i] && pullbackHigh < h2.price) {
-          const sl = h2.price + 0.25 * atr[i];
-          const risk = sl - bar.close;
-          if (risk > spread * 3) {
-            pos = { dir: -1, entry: bar.close, sl, tp: bar.close - risk * rr };
-            lastUsedLowIdx = l2.idx;
-            pulledBackShort = false;
-            markers.push({ time: bar.time, position: 'aboveBar', color: '#b53247', shape: 'arrowDown', text: '彈空' });
-          }
-        }
-      }
+    if (!Number.isFinite(adx[i]) || adx[i] >= 25 || !Number.isFinite(atr[i]) || atr[i] <= 0) continue;
+    const prev = data[i - 1];
+    if ((prev.low < lower[i - 1] || prev.close < lower[i - 1]) && rsi[i - 1] < rsiLo && bar.close > lower[i] && bar.close < sma20[i]) {
+      pos = { dir: 1, entry: bar.close, tp: sma20[i], sl: Math.min(prev.low, bar.low) - 1.5 * atr[i] };
+      markers.push({ time: bar.time, position: 'belowBar', color: '#087a67', shape: 'arrowUp', text: '多' });
+    } else if ((prev.high > upper[i - 1] || prev.close > upper[i - 1]) && rsi[i - 1] > rsiHi && bar.close < upper[i] && bar.close > sma20[i]) {
+      pos = { dir: -1, entry: bar.close, tp: sma20[i], sl: Math.max(prev.high, bar.high) + 1.5 * atr[i] };
+      markers.push({ time: bar.time, position: 'aboveBar', color: '#b53247', shape: 'arrowDown', text: '空' });
     }
-    markers.sort((a, b) => compareTime(a.time, b.time));
   }
 
   const trades = wins + losses;
@@ -663,8 +508,6 @@ function computeTechnicalAnalysis(data, pair) {
   const latestRsi = n > 0 ? rsi[n - 1] : NaN;
 
   return {
-    mode,
-    option: mode === 'meanrev' ? String(rsiLo) : (bothSides ? 'both' : 'long'),
     upperPoints,
     lowerPoints,
     rsiPoints,
@@ -672,16 +515,12 @@ function computeTechnicalAnalysis(data, pair) {
     rsiByTime,
     adxByTime,
     markers,
-    stats: { trades, wins, losses, winRate, pf, openPos: pos, latestAdx, latestRsi, dowRegime },
+    stats: { trades, wins, losses, winRate, pf, openPos: pos, latestAdx, latestRsi },
   };
 }
 
 function updateStrategyPanel() {
-  const mode = getStrategyMode();
   strategyBar.hidden = !signalsToggle.checked;
-  $('meanrev-options').hidden = mode !== 'meanrev';
-  $('dow-options').hidden = mode !== 'dow';
-
   if (!analysis || !bars.length) {
     $('regime-badge').textContent = '載入中…';
     $('regime-badge').dataset.tone = 'neutral';
@@ -693,30 +532,16 @@ function updateStrategyPanel() {
     return;
   }
 
-  const { trades, wins, losses, winRate, pf, openPos, latestAdx, dowRegime } = analysis.stats;
+  const { trades, wins, losses, winRate, pf, openPos, latestAdx } = analysis.stats;
   const badge = $('regime-badge');
-  if (mode === 'meanrev') {
-    if (Number.isFinite(latestAdx)) {
-      if (latestAdx < 25) {
-        badge.textContent = `ADX ${latestAdx.toFixed(1)} · 盤整區（適用均值回歸）`;
-        badge.dataset.tone = 'good';
-      } else {
-        badge.textContent = `ADX ${latestAdx.toFixed(1)} · 趨勢盤（宜觀望）`;
-        badge.dataset.tone = 'warn';
-      }
+  if (Number.isFinite(latestAdx)) {
+    if (latestAdx < 25) {
+      badge.textContent = `ADX ${latestAdx.toFixed(1)} · 盤整區（適用均值回歸）`;
+      badge.dataset.tone = 'good';
     } else {
-      badge.textContent = '資料不足';
-      badge.dataset.tone = 'neutral';
+      badge.textContent = `ADX ${latestAdx.toFixed(1)} · 趨勢盤（宜觀望）`;
+      badge.dataset.tone = 'warn';
     }
-  } else if (dowRegime === 'bull') {
-    badge.textContent = '頭頭高・底底高（多頭架構）';
-    badge.dataset.tone = 'good';
-  } else if (dowRegime === 'bear') {
-    badge.textContent = '頭頭低・底底低（空頭架構）';
-    badge.dataset.tone = 'bad';
-  } else if (dowRegime === 'range') {
-    badge.textContent = '震盪／道氏架構轉換中';
-    badge.dataset.tone = 'neutral';
   } else {
     badge.textContent = '資料不足';
     badge.dataset.tone = 'neutral';
@@ -724,11 +549,9 @@ function updateStrategyPanel() {
 
   $('bt-trades').textContent = `${trades} 筆已結算${openPos ? '（+1 進行中）' : ''}`;
   const wrEl = $('bt-winrate');
-  const goodWrCutoff = mode === 'dow' ? 45 : 55;
-  const badWrCutoff = mode === 'dow' ? 38 : 45;
   if (winRate != null) {
     wrEl.textContent = `${winRate.toFixed(1)}%（${wins}勝/${losses}負）`;
-    wrEl.dataset.tone = winRate >= goodWrCutoff ? 'good' : (winRate < badWrCutoff ? 'bad' : '');
+    wrEl.dataset.tone = winRate >= 55 ? 'good' : (winRate < 45 ? 'bad' : '');
   } else {
     wrEl.textContent = '無已結算訊號';
     wrEl.removeAttribute('data-tone');
@@ -750,12 +573,8 @@ function updateStrategyPanel() {
   if (openPos) {
     const dirText = openPos.dir === 1 ? '做多' : '做空';
     noteEl.textContent = `進行中：${dirText} @ ${valueText(openPos.entry)} · 目標 ${valueText(openPos.tp)} · 止損 ${valueText(openPos.sl)}`;
-  } else if (mode === 'meanrev') {
-    noteEl.textContent = '進場：刺穿布林＋RSI 極端後收盤站回 · 止盈：SMA 20 · 止損：1.5×ATR（已計入點差）';
-  } else if (getDowBothSides()) {
-    noteEl.textContent = '多：HH+HL 回測 SMA20 守前低收漲過前高｜空：LH+LL 反彈 SMA20 守前高收跌破前低 · 止損：前低/高±0.25×ATR · 止盈：1.5R（建議 1時／4時）';
   } else {
-    noteEl.textContent = '進場：HH+HL＋SMA20>50，回測 SMA20 守前低且陽線收過前高 · 止損：前低 HL−0.25×ATR · 止盈：1.5R（建議 1時／4時）';
+    noteEl.textContent = '進場：刺穿布林＋RSI 極端後收盤站回 · 止盈：SMA 20 · 止損：1.5×ATR（已計入點差）';
   }
 }
 
@@ -793,7 +612,7 @@ function applyAnalysisToChart(incremental = false) {
   }
 
   const activeMarkers = signalsToggle.checked ? analysis.markers : [];
-  const sig = `${analysis.mode}:${analysis.option}:${activeMarkers.length}:${activeMarkers.at(-1)?.time ?? ''}:${activeMarkers.at(-1)?.text ?? ''}`;
+  const sig = `${activeMarkers.length}:${activeMarkers.at(-1)?.time ?? ''}:${activeMarkers.at(-1)?.text ?? ''}`;
   if (sig !== lastMarkerSignature) {
     candleMarkers.setMarkers(activeMarkers);
     lastMarkerSignature = sig;
@@ -841,7 +660,7 @@ function renderBars(data) {
     mean.series.applyOptions({ priceFormat, visible: mean.toggle.checked });
     mean.series.setData(movingAverage(bars, mean.window));
   }
-  analysis = computeTechnicalAnalysis(bars, selection.pair);
+  analysis = computeTechnicalAnalysis(bars, selection.pair, getRsiThreshold());
   applyAnalysisToChart(false);
   if (firstDraw) resetView();
   updateSummaryHeader();
@@ -876,7 +695,7 @@ function applyIncrementalBars(incomingBars) {
     changed = true;
   }
   if (changed) {
-    analysis = computeTechnicalAnalysis(bars, selection.pair);
+    analysis = computeTechnicalAnalysis(bars, selection.pair, getRsiThreshold());
     applyAnalysisToChart(!appended);
     updateSummaryHeader();
   }
@@ -1494,17 +1313,13 @@ bbToggle.addEventListener('change', () => {
 });
 oscToggle.addEventListener('change', syncOscillatorPane);
 signalsToggle.addEventListener('change', () => applyAnalysisToChart(false));
-function recomputeStrategy() {
-  if (!bars.length) {
-    updateStrategyPanel();
-    return;
-  }
-  analysis = computeTechnicalAnalysis(bars, selection.pair);
-  lastMarkerSignature = '';
-  applyAnalysisToChart(false);
-}
-for (const input of [...strategyModeInputs, ...rsiModeInputs, ...dowSideInputs]) {
-  input.addEventListener('change', recomputeStrategy);
+for (const input of rsiModeInputs) {
+  input.addEventListener('change', () => {
+    if (!bars.length) return;
+    analysis = computeTechnicalAnalysis(bars, selection.pair, getRsiThreshold());
+    lastMarkerSignature = '';
+    applyAnalysisToChart(false);
+  });
 }
 
 chart.subscribeCrosshairMove(({ time, seriesData, paneIndex }) => {
