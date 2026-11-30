@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="瀏覽主要外匯貨幣對的多週期 K 線與移動平均線。">
+  <title>FX-analysis</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./lightweight-charts.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="shell site-header-inner">
+      <a class="wordmark" href="./" aria-label="FX-analysis 首頁"><span class="brand-icon" aria-hidden="true">FX</span> FX-analysis</a>
+      <div class="source-label"><span id="status-dot" class="status-dot" data-state="idle"></span><span id="source-label">即時外匯</span></div>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="page-heading">
+      <h1>外匯技術分析</h1>
+      <p id="refresh-note">每 10 秒自動查詢行情</p>
+    </div>
+    <section class="workspace" aria-label="外匯行情圖表">
+      <div class="toolbar">
+        <div class="control pair-control">
+          <label for="pair">貨幣對</label>
+          <div class="select-wrap">
+            <select id="pair">
+              <option value="EUR/USD">EUR/USD</option>
+              <option value="USD/JPY">USD/JPY</option>
+              <option value="GBP/USD">GBP/USD</option>
+            </select>
+          </div>
+        </div>
+        <fieldset class="control period-control">
+          <legend>週期</legend>
+          <div class="segments">
+            <label><input type="radio" name="interval" value="1m"><span>1分</span></label>
+            <label><input type="radio" name="interval" value="5m"><span>5分</span></label>
+            <label><input type="radio" name="interval" value="30m"><span>30分</span></label>
+            <label><input type="radio" name="interval" value="1h"><span>1時</span></label>
+            <label><input type="radio" name="interval" value="4h"><span>4時</span></label>
+            <label><input type="radio" name="interval" value="1d" checked><span>日線</span></label>
+            <label><input type="radio" name="interval" value="1wk"><span>週線</span></label>
+          </div>
+        </fieldset>
+        <fieldset class="control indicator-control">
+          <legend>移動平均線</legend>
+          <div class="indicators">
+            <label class="indicator"><input id="sma20" type="checkbox" checked><span class="indicator-line blue"></span>SMA 20</label>
+            <label class="indicator"><input id="sma50" type="checkbox" checked><span class="indicator-line amber"></span>SMA 50</label>
+          </div>
+        </fieldset>
+        <div class="control source-control">
+          <label for="source">資料來源</label>
+          <div class="select-wrap">
+            <select id="source">
+              <option value="live" selected>即時外匯（免金鑰）</option>
+              <option value="twelvedata">Twelve Data</option>
+              <option value="demo">示範資料</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="market-header">
+        <div>
+          <div class="instrument"><h2 id="instrument">EUR/USD</h2><span id="interval-label">日線</span></div>
+          <div class="quote"><strong id="price">—</strong><span id="change"></span></div>
+        </div>
+        <div class="header-actions">
+          <button type="button" id="api-key-toggle" class="button">API Key</button>
+          <button type="button" id="reset" class="button" disabled>重設視圖</button>
+        </div>
+      </div>
+      <form id="api-key-panel" class="api-key-panel" hidden>
+        <label for="api-key-input">Twelve Data API Key（選填，僅儲存在本機瀏覽器）</label>
+        <div class="api-key-row">
+          <input id="api-key-input" type="password" placeholder="貼上免費 API Key 以使用個人專屬額度與全貨幣對直連" autocomplete="off">
+          <button type="submit" class="button button-primary">套用</button>
+          <button type="button" id="api-key-clear" class="button">清除</button>
+        </div>
+        <p class="api-key-hint">免填即可直接使用（EUR/USD、USD/JPY 走 Twelve Data；GBP/USD 走 Kraken 即時現貨）。<a href="https://twelvedata.com/pricing" target="_blank" rel="noopener noreferrer">免費申請個人 API Key ↗</a></p>
+      </form>
+      <div class="ohlc" aria-label="K 線價格">
+        <span id="candle-date">—</span>
+        <span>開 <b id="open">—</b></span><span>高 <b id="high">—</b></span>
+        <span>低 <b id="low">—</b></span><span>收 <b id="close">—</b></span>
+      </div>
+      <div class="chart-frame">
+        <div id="chart" role="img" aria-label="外匯 K 線與所選移動平均線圖表"></div>
+        <div id="chart-message" class="chart-message" aria-live="polite"><span id="message-text">正在載入行情…</span><button type="button" id="retry" class="button" hidden>重試載入</button></div>
+      </div>
+      <footer class="chart-footer">
+        <span id="date-range"></span>
+        <span id="freshness" role="status"></span>
+      </footer>
+    </section>
+    <p class="attribution"><a href="https://www.tradingview.com/">TradingView Lightweight Charts™</a> · <a href="./chart-notice.txt">版權聲明</a></p>
+  </main>
+</body>
+</html>
