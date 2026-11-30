@@ -9,7 +9,7 @@
   - **完整技術指標套件**：SMA 5／20／50、布林通道（BB 20, 2σ）與下方同步縮放的 **RSI(14)／ADX(14) 副圖**（含 30/70 超買超賣線與 ADX 25 基準線）
   - **均值回歸訊號與即時歷史回測**：以布林通道、RSI 與 ADX < 25 觸發訊號，可切換 RSI 的 30/70 或 35/65 門檻，並展開逐筆交易明細與累計點數資金曲線（點擊交易列可定位圖表）
   - **歷史 K 線覆盤重播（Bar Replay）**：支援「點圖選起點」、進度滑桿、逐根推進／多倍速播放（支援空白鍵／左右方向鍵）與 **覆盤模擬下單（做多／做空／平倉即時算點數）**
-  - **自動行情（預設）**：EUR/USD、GBP/USD、USD/CAD、AUD/USD、USD/CHF、EUR/GBP 使用 Kraken 現貨；USD/JPY 可使用 Twelve Data 試用額度。其他商品需填寫 Twelve Data 個人 API Key。
+  - **自動行情（預設）**：支援的商品優先使用 Kraken 現貨，其次使用已設定的 Twelve Data 金鑰（EUR/USD、USD/JPY 可用試用額度）。無金鑰或前列來源暫時失敗時，向 biquote 每 30 秒查詢 K 線，涵蓋全部 17 項商品。biquote 的週線由最多 500 根日線彙整。[biquote API](https://biquote.io/docs/)
   - **OANDA v20**：可使用 Practice 或 Live Token 讀取帳號地區所支援的貨幣對及貴金屬。USD/CNY、USD/INR、USD/KRW 請使用 Twelve Data。USD/CNY 以人民幣在岸代碼查詢。
   - **Twelve Data 與示範資料**：17 種商品皆有對應代碼，實際可用的週期和額度依 Twelve Data 方案而定。全部商品皆可使用離線示範模式。
   - **回測點差**：新增商品使用固定 1 pip 作為點差估算。點數單位依商品換算。

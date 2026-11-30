@@ -2,6 +2,7 @@
 
 const refreshBySource = { oanda: 1_000, twelvedata: 10_000 };
 const krakenUiTickMs = 1_000;
+const biquoteRefreshMs = 30_000;
 const backoffRefreshMs = 30_000;
 const storageKeys = {
   td: 'fx_twelvedata_key',
@@ -349,7 +350,7 @@ function syncApiKeyUi(needsAttention = false) {
     apiKeyInput.placeholder = '貼上個人的 Twelve Data API Key';
     oandaEnvInput.hidden = true;
     apiKeyHint.replaceChildren(
-      '自動行情會優先使用支援的 Kraken 現貨。USD/JPY 可使用 Twelve Data 試用額度，其他非 Kraken 商品需使用個人 API Key。',
+      '自動行情依商品使用 Kraken、Twelve Data 或 biquote。需要使用 Twelve Data 個人額度時，可在此填入 API Key。',
       Object.assign(document.createElement('a'), {
         href: 'https://twelvedata.com/pricing',
         target: '_blank',
@@ -1582,18 +1583,71 @@ async function fetchOanda(pair, interval, token, env, signal, countOverride) {
   };
 }
 
+async function fetchBiquote(pair, interval, signal) {
+  const symbol = pair.replace('/', '');
+  const providerInterval = interval === '1wk' ? '1d' : interval;
+  const url = new URL(`https://biquote.io/api/${symbol}/ohlc`);
+  url.search = new URLSearchParams({ interval: providerInterval, limit: interval === '1wk' ? '500' : '365' });
+  const response = await fetch(url, { signal });
+  if (!response.ok) {
+    const error = new Error(`biquote HTTP ${response.status}`);
+    error.code = response.status;
+    if (response.status === 429) {
+      const retrySeconds = Number(response.headers.get('Retry-After'));
+      error.retryAfterMs = Number.isFinite(retrySeconds) && retrySeconds > 0 ? retrySeconds * 1_000 : 60_000;
+    }
+    throw error;
+  }
+
+  const payload = await response.json();
+  if (payload.symbol !== symbol || payload.interval !== providerInterval || !Array.isArray(payload.bars)) {
+    throw new Error('biquote 回傳的商品或週期不符');
+  }
+
+  const byTime = new Map();
+  const intraday = intervalMeta[providerInterval].intraday;
+  for (const row of payload.bars) {
+    const timestamp = Date.parse(row.openTime);
+    const { open, high, low, close } = row;
+    if (!Number.isFinite(timestamp) || ![open, high, low, close].every((value) => Number.isFinite(value) && value > 0) || high < low) continue;
+    const time = intraday ? Math.floor(timestamp / 1_000) : new Date(timestamp).toISOString().slice(0, 10);
+    if (isFxBarClosed(time, providerInterval) || byTime.has(time)) continue;
+    byTime.set(time, { time, open, high, low, close });
+  }
+  if (!byTime.size) throw new Error('biquote 無可用的 K 線資料');
+
+  const candles = [...byTime.values()].sort((a, b) => compareTime(a.time, b.time));
+  const result = { candles, providerLabel: 'biquote', refreshMs: biquoteRefreshMs };
+  if (interval !== '1wk') return result;
+
+  const weeks = new Map();
+  for (const bar of candles) {
+    const monday = new Date(`${bar.time}T00:00:00Z`);
+    monday.setUTCDate(monday.getUTCDate() - (monday.getUTCDay() + 6) % 7);
+    const time = monday.toISOString().slice(0, 10);
+    const week = weeks.get(time);
+    if (week) {
+      week.high = Math.max(week.high, bar.high);
+      week.low = Math.min(week.low, bar.low);
+      week.close = bar.close;
+    } else {
+      weeks.set(time, { ...bar, time });
+    }
+  }
+  return { ...result, candles: [...weeks.values()], details: '週線由日線彙整' };
+}
+
 function scheduleRefresh(ms) {
   clearInterval(refreshTimer);
   if (selection?.source === 'demo') return;
-  if (usesKrakenPrimary(selection)) {
+  if (ms == null && usesKrakenPrimary(selection)) {
     currentRefreshMs = krakenUiTickMs;
     $('refresh-note').textContent = '每 1 秒自動更新（即時串流）';
     return;
   }
   const intervalMs = ms ?? refreshBySource[selection?.source] ?? 10_000;
   currentRefreshMs = intervalMs;
-  const suffix = selection?.source === 'live' || selection?.source === 'twelvedata' ? '（Twelve Data 額度上限）' : '';
-  $('refresh-note').textContent = `每 ${Math.round(intervalMs / 1_000)} 秒自動查詢行情${suffix}`;
+  $('refresh-note').textContent = `每 ${Math.round(intervalMs / 1_000)} 秒自動查詢行情`;
   refreshTimer = setInterval(() => {
     if (!document.hidden) void refresh(false);
   }, intervalMs);
@@ -1606,25 +1660,25 @@ async function loadCandles(pair, interval, source, signal, fullReload) {
   }
 
   const tdKey = getTwelveDataKey();
+  const canUseTwelveData = tdKey || twelveDataTrialPairs.has(pair);
+  if (source === 'live') {
+    const preferred = [];
+    if (krakenPairs[pair]) preferred.push(() => fetchKraken(pair, interval, signal));
+    if (canUseTwelveData) preferred.push(() => fetchTwelveData(pair, interval, tdKey || 'demo', signal));
+    for (const fetchPreferred of preferred) {
+      try {
+        return await fetchPreferred();
+      } catch (error) {
+        if (signal?.aborted || error.name === 'AbortError') throw error;
+      }
+    }
+    return fetchBiquote(pair, interval, signal);
+  }
+
   if (!tdKey && !krakenPairs[pair] && !twelveDataTrialPairs.has(pair)) {
     const error = new Error(`${pair} 需要 Twelve Data API Key`);
     error.needsTwelveDataKey = true;
     throw error;
-  }
-  if (source === 'live') {
-    if (krakenPairs[pair]) {
-      try {
-        return await fetchKraken(pair, interval, signal);
-      } catch (error) {
-        if (error.name === 'AbortError' || error.weekendClosed) throw error;
-        if (twelveDataTrialPairs.has(pair) || tdKey) {
-          const fallback = await fetchTwelveData(pair, interval, tdKey || 'demo', signal);
-          return { ...fallback, note: 'Kraken 暫時異常，自動切換 Twelve Data 備援' };
-        }
-        throw error;
-      }
-    }
-    return fetchTwelveData(pair, interval, tdKey || 'demo', signal);
   }
 
   try {
@@ -1665,16 +1719,21 @@ async function refresh(fullReload = true) {
     message('');
     $('source-label').textContent = result.providerLabel;
     syncApiKeyUi(Boolean(result.needsApiKey));
-    if (usesKrakenPrimary(selection) && result.providerLabel === 'Kraken 現貨') {
+    const useStream = usesKrakenPrimary(selection) && result.providerLabel === 'Kraken 現貨';
+    if (useStream) {
+      if (currentRefreshMs !== krakenUiTickMs) scheduleRefresh();
       if (!krakenSocket) startKrakenStream(pair, interval);
-    } else if (currentRefreshMs !== defaultMs) {
-      scheduleRefresh(defaultMs);
+    } else {
+      if (usesKrakenPrimary(selection)) stopKrakenStream();
+      const refreshMs = result.refreshMs ?? defaultMs;
+      if (currentRefreshMs !== refreshMs) scheduleRefresh(refreshMs);
     }
     const nowText = clock.format(new Date());
     if (result.note) {
       status('stale', `${result.note} · ${nowText}`);
-    } else if (!usesKrakenPrimary(selection)) {
-      status('ready', `${result.providerLabel} · 最後抓取 ${nowText}`);
+    } else if (!useStream) {
+      const details = result.details ? ` · ${result.details}` : '';
+      status('ready', `${result.providerLabel} · 最後抓取 ${nowText}${details}`);
     }
   } catch (error) {
     if (activeRequest !== request || request.signal.aborted) return;
@@ -1710,10 +1769,14 @@ async function refresh(fullReload = true) {
       status('stale', 'Twelve Data API Key 無效，請檢查或清除');
       if (!bars.length) message('Twelve Data API Key 無效，請於上方修改或清除後重試。', true);
     } else if (error?.code === 429) {
-      if (currentRefreshMs !== backoffRefreshMs) scheduleRefresh(backoffRefreshMs);
-      status('stale', '查詢頻率暫達上限，自動降為每 30 秒更新');
-      if (!bars.length) message('行情查詢暫達頻率上限，請稍候重試或填入免費個人 API Key。', true);
+      const retryMs = error.retryAfterMs ?? backoffRefreshMs;
+      if (currentRefreshMs !== retryMs) scheduleRefresh(retryMs);
+      status('stale', `查詢頻率暫達上限，自動降為每 ${Math.round(retryMs / 1_000)} 秒更新`);
+      if (!bars.length) message('行情查詢暫達頻率上限，請稍候重試或切換資料來源。', true);
     } else {
+      if (usesKrakenPrimary(selection) && !krakenSocket && currentRefreshMs === krakenUiTickMs) {
+        scheduleRefresh(biquoteRefreshMs);
+      }
       status('stale', '即時行情暫時無法更新');
       if (!bars.length) message('目前無法取得行情，請重試或切換其他資料來源。', true);
     }
