@@ -13,6 +13,12 @@ const pairInput = $('pair');
 const sourceInput = $('source');
 const intervalInputs = [...document.querySelectorAll('[name="interval"]')];
 const scanIntervalInputs = [...document.querySelectorAll('[name="scan-interval"]')];
+const scanPatternInput = $('range-scan-pattern');
+const scanPatternLabels = {
+  box: '橫盤箱型',
+  'down-flag': '下飄旗',
+  'up-flag': '上飄旗',
+};
 const rsiModeInputs = [...document.querySelectorAll('[name="rsi-mode"]')];
 const bbToggle = $('bb');
 const oscToggle = $('osc');
@@ -222,6 +228,7 @@ let analysis = null;
 let lastMarkerSignature = '';
 let selectedRange;
 const rangePriceLines = [];
+const flagChannelSeries = [];
 const replay = {
   active: false,
   playing: false,
@@ -917,14 +924,30 @@ function drawVisibleBars(visibleData, keepView = false) {
 function syncRangeLines() {
   if (!selectedRange || replay.active) {
     for (const line of rangePriceLines.splice(0)) candles.removePriceLine(line);
+    for (const series of flagChannelSeries.splice(0)) chart.removeSeries(series);
     return;
   }
-  if (!bars.length || rangePriceLines.length) return;
+  if (!bars.length || rangePriceLines.length || flagChannelSeries.length) return;
 
-  const edges = [[selectedRange.upper, '盤整上緣'], [selectedRange.lower, '盤整下緣']];
-  for (const [price, title, color = '#0f766e'] of edges) {
+  const { channel } = selectedRange;
+  if (channel) {
+    for (const [edge, color] of [['upper', '#0f766e'], ['lower', '#a8681c']]) {
+      const series = chart.addSeries(library.LineSeries, {
+        color, lineWidth: 2, lineStyle: library.LineStyle.Dashed,
+        priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+      });
+      series.setData([
+        { time: channel.startTime, value: channel[edge] },
+        { time: channel.endTime, value: selectedRange[edge] },
+      ]);
+      flagChannelSeries.push(series);
+    }
+    return;
+  }
+
+  for (const [price, title] of [[selectedRange.upper, '盤整上緣'], [selectedRange.lower, '盤整下緣']]) {
     rangePriceLines.push(candles.createPriceLine({
-      price, title, color, lineWidth: 2, lineStyle: library.LineStyle.Dashed,
+      price, title, color: '#0f766e', lineWidth: 2, lineStyle: library.LineStyle.Dashed,
     }));
   }
 }
@@ -1877,7 +1900,7 @@ function renderRangeMatches(matches, list) {
     const time = document.createElement('span');
     button.type = 'button';
     button.className = 'button range-match';
-    instrument.textContent = `${result.pair} · ${intervalMeta[result.interval].label}`;
+    instrument.textContent = `${result.pair} · ${intervalMeta[result.interval].label} · ${scanPatternLabels[result.kind]}`;
     const digits = quoteDigits[result.pair];
     bounds.textContent = `上緣 ${result.upper.toFixed(digits)} · 下緣 ${result.lower.toFixed(digits)}`;
     time.textContent = `成形 ${formatter.format(result.formedAt * 1_000)}`;
@@ -1895,6 +1918,7 @@ async function runRangeScan() {
   const list = $('range-scan-results');
   const intervals = scanIntervalInputs.filter((input) => input.checked).map((input) => input.value);
   if (button.disabled) return;
+  const pattern = scanPatternInput.value;
   list.replaceChildren();
   list.hidden = true;
   if (!intervals.length) {
@@ -1904,6 +1928,7 @@ async function runRangeScan() {
 
   const jobs = [...pairInput.options].flatMap(({ value: pair }) => intervals.map((interval) => ({ pair, interval })));
   const asOf = Math.floor(Date.now() / 1_000);
+  const kinds = pattern === 'all' ? Object.keys(scanPatternLabels) : [pattern];
   const matches = [];
   let cursor = 0;
   let checked = 0;
@@ -1911,6 +1936,7 @@ async function runRangeScan() {
   let unavailable = 0;
   let rateLimited = false;
   button.disabled = true;
+  scanPatternInput.disabled = true;
   for (const input of scanIntervalInputs) input.disabled = true;
   status.textContent = `掃描中 · 0 / ${jobs.length}`;
 
@@ -1921,12 +1947,17 @@ async function runRangeScan() {
       const timeout = setTimeout(() => request.abort(), 8_000);
       try {
         const { candles: data } = await fetchBiquote(pair, interval, request.signal, { closedOnly: true });
-        const { match, ready } = scanFreshConsolidation(
-          data, intervalMeta[interval].stepSec, asOf, (time) => isFxBarClosed(time, interval),
-        );
+        const step = intervalMeta[interval].stepSec;
+        let ready = false;
+        for (const kind of kinds) {
+          const result = kind === 'box'
+            ? scanFreshConsolidation(data, step, asOf, (time) => isFxBarClosed(time, interval))
+            : scanFreshFlag(data, step, asOf, kind);
+          ready ||= result.ready;
+          if (result.match) matches.push({ ...result.match, pair, interval, kind });
+        }
         if (ready) checked++;
         else unavailable++;
-        if (match) matches.push({ ...match, pair, interval });
       } catch (error) {
         failed++;
         if (error.code === 429) rateLimited = true;
@@ -1945,7 +1976,7 @@ async function runRangeScan() {
     renderRangeMatches(matches, list);
     const summary = [
       `已判讀 ${checked} / ${jobs.length} 組`,
-      matches.length ? `找到 ${matches.length} 組剛成形的盤整` : '沒找到剛成形的盤整',
+      matches.length ? `找到 ${matches.length} 個剛成形的型態` : '沒找到剛成形的型態',
     ];
     if (unavailable) summary.push(`${unavailable} 組資料較舊或不足`);
     if (failed) summary.push(`${failed} 組載入失敗`);
@@ -1953,11 +1984,18 @@ async function runRangeScan() {
     status.textContent = summary.join(' · ');
   } finally {
     button.disabled = false;
+    scanPatternInput.disabled = false;
     for (const input of scanIntervalInputs) input.disabled = false;
   }
 }
 
 $('range-scan-run').addEventListener('click', runRangeScan);
+scanPatternInput.addEventListener('change', () => {
+  const list = $('range-scan-results');
+  list.replaceChildren();
+  list.hidden = true;
+  $('range-scan-status').textContent = '使用已收盤的 K 線掃描剛成形的型態。';
+});
 apiKeyToggle.addEventListener('click', () => {
   apiKeyPanel.hidden = !apiKeyPanel.hidden;
   if (!apiKeyPanel.hidden) {

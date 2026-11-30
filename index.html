@@ -7,8 +7,8 @@
   <title>FX-analysis</title>
   <link rel="stylesheet" href="./style.css?v=20261130k">
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261130j"></script>
-  <script defer src="./app.js?v=20261130q"></script>
+  <script defer src="./range-scan.js?v=20261130r"></script>
+  <script defer src="./app.js?v=20261130r"></script>
 </head>
 <body>
   <header class="site-header">
@@ -24,7 +24,7 @@
     </div>
     <section class="range-scan" aria-labelledby="range-scan-heading">
       <div class="range-scan-head">
-        <h2 id="range-scan-heading">橫盤盤整掃描</h2>
+        <h2 id="range-scan-heading">型態掃描</h2>
         <fieldset class="range-scan-periods">
           <legend>掃描週期</legend>
           <label class="indicator"><input type="checkbox" name="scan-interval" value="1m" checked>1 分</label>
@@ -33,10 +33,18 @@
           <label class="indicator"><input type="checkbox" name="scan-interval" value="1h" checked>1 小時</label>
           <label class="indicator"><input type="checkbox" name="scan-interval" value="4h" checked>4 小時</label>
         </fieldset>
+        <div class="select-wrap compact-select">
+          <select id="range-scan-pattern" aria-label="掃描型態">
+            <option value="all">全部型態</option>
+            <option value="box">橫盤箱型</option>
+            <option value="down-flag">下飄旗</option>
+            <option value="up-flag">上飄旗</option>
+          </select>
+        </div>
         <button type="button" class="button button-primary" id="range-scan-run">掃描剛成形</button>
       </div>
-      <p id="range-scan-status" class="range-scan-status" role="status">從已收盤的 K 線找出上下緣各碰觸兩次、尚未收盤突破的盤整。</p>
-      <ul id="range-scan-results" class="range-scan-results" aria-label="盤整掃描結果" hidden></ul>
+      <p id="range-scan-status" class="range-scan-status" role="status">使用已收盤的 K 線掃描剛成形的型態。</p>
+      <ul id="range-scan-results" class="range-scan-results" aria-label="型態掃描結果" hidden></ul>
     </section>
     <section class="workspace" aria-label="外匯行情圖表">
       <div class="toolbar">
