@@ -1056,15 +1056,15 @@ function syncOrderPlanLines(plan) {
       price: plan.slPrice,
       title: `SL (${dirLabel} −${plan.slPips}p)`,
       color: '#b53247',
-      lineWidth: 1,
-      lineStyle: library.LineStyle.Dashed,
+      lineWidth: 2,
+      lineStyle: library.LineStyle.Solid,
     }),
     candles.createPriceLine({
       price: plan.tpPrice,
       title: `TP (${dirLabel} +${plan.tpPips}p)`,
       color: '#087a67',
-      lineWidth: 1,
-      lineStyle: library.LineStyle.Dashed,
+      lineWidth: 2,
+      lineStyle: library.LineStyle.Solid,
     }),
   );
   lastOrderPlanLineSig = sig;
