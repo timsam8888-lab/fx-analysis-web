@@ -102,14 +102,14 @@ function slopedFormation(bars, start, stepSeconds, kind, channel) {
   };
 }
 
-function lowerConvexHull(points) {
+function convexHull(points, direction) {
   const hull = [];
   for (const point of points) {
     while (hull.length >= 2) {
       const a = hull.at(-2);
       const b = hull.at(-1);
       const cross = (b.index - a.index) * (point.price - a.price) - (b.price - a.price) * (point.index - a.index);
-      if (cross <= 0) hull.pop();
+      if (cross * direction <= 0) hull.pop();
       else break;
     }
     hull.push(point);
@@ -117,7 +117,7 @@ function lowerConvexHull(points) {
   return hull;
 }
 
-function findAscendingTriangle(bars, start) {
+function findRightTriangle(bars, start, direction) {
   const windowBars = bars.slice(start);
   const last = windowBars.length - 1;
   const peaks = [];
@@ -141,76 +141,91 @@ function findAscendingTriangle(bars, start) {
   const typicalRange = barRanges[Math.floor(barRanges.length / 2)];
   if (typicalRange <= 0 || height < 2 * typicalRange) return null;
 
-  const topPeaks = peaks.filter(({ price }) => price >= windowHigh - 0.15 * height);
-  if (topPeaks.length < 2) return null;
-  const topSpread = Math.max(...topPeaks.map(({ price }) => price)) - Math.min(...topPeaks.map(({ price }) => price));
-  const fittedTop = fitSlopedEdge(topPeaks);
-  if (topSpread > 0.12 * height || Math.abs(fittedTop.slope) * last > 0.08 * height) return null;
+  const flatSide = direction;
+  const slopedSide = -direction;
+  const flatSource = direction === 1 ? peaks : troughs;
+  const slopedSource = direction === 1 ? troughs : peaks;
+  const flatPivots = direction === 1
+    ? flatSource.filter(({ price }) => price >= windowHigh - 0.15 * height)
+    : flatSource.filter(({ price }) => price <= windowLow + 0.15 * height);
+  if (flatPivots.length < 2) return null;
 
-  const resistance = Math.max(...topPeaks.map(({ price }) => price));
-  const upper = { slope: 0, at: () => resistance };
+  const flatPrices = flatPivots.map(({ price }) => price);
+  const flatSpread = Math.max(...flatPrices) - Math.min(...flatPrices);
+  const fittedFlat = fitSlopedEdge(flatPivots);
+  if (flatSpread > 0.12 * height || Math.abs(fittedFlat.slope) * last > 0.08 * height) return null;
+
+  const flatLevel = direction === 1 ? Math.max(...flatPrices) : Math.min(...flatPrices);
+  const flatEdge = { slope: 0, at: () => flatLevel };
   const touches = [...peaks, ...troughs].sort((a, b) => a.index - b.index);
-  const hull = lowerConvexHull(troughs);
-  const supportCandidates = hull.length >= 2 && hull.length < troughs.length ? [troughs, hull] : [troughs];
+  const hull = convexHull(slopedSource, direction);
+  const slopedCandidates = hull.length >= 2 && hull.length < slopedSource.length
+    ? [slopedSource, hull]
+    : [slopedSource];
 
-  for (const supportPoints of supportCandidates) {
-    const lower = fitSlopedEdge(supportPoints);
-    if (lower.slope <= 0) continue;
-    const startWidth = resistance - lower.at(0);
-    const endWidth = resistance - lower.at(last);
+  for (const slopedPoints of slopedCandidates) {
+    const slopedEdge = fitSlopedEdge(slopedPoints);
+    if (slopedEdge.slope * direction <= 0) continue;
+    const upper = direction === 1 ? flatEdge : slopedEdge;
+    const lower = direction === 1 ? slopedEdge : flatEdge;
+    const startWidth = upper.at(0) - lower.at(0);
+    const endWidth = upper.at(last) - lower.at(last);
     if (startWidth < 2 * typicalRange || endWidth <= 0.08 * startWidth || endWidth > 0.65 * startWidth) continue;
 
     const epsilon = startWidth * 1e-8;
     const outside = windowBars.some((bar, index) => {
+      const top = upper.at(index);
       const bottom = lower.at(index);
-      const tolerance = Math.max(0.2 * (resistance - bottom), 0.05 * startWidth);
-      return bar.close > resistance + epsilon || bar.close < bottom - epsilon
-        || bar.high > resistance + tolerance || bar.low < bottom - tolerance;
+      const tolerance = Math.max(0.2 * (top - bottom), 0.05 * startWidth);
+      return bar.close > top + epsilon || bar.close < bottom - epsilon
+        || bar.high > top + tolerance || bar.low < bottom - tolerance;
     });
     if (outside) continue;
 
-    let previousLow;
+    let previousSloped;
     let lastSide;
     let alternating = 0;
     let formation;
     let invalid = false;
     for (const { index, price, side } of touches) {
+      const top = upper.at(index);
       const bottom = lower.at(index);
-      const edge = side === 1 ? resistance : bottom;
-      const touchTolerance = side === 1
+      const edge = side === 1 ? top : bottom;
+      const touchTolerance = side === flatSide
         ? 0.15 * startWidth
-        : Math.max(0.2 * (resistance - bottom), 0.05 * startWidth);
+        : Math.max(0.2 * (top - bottom), 0.05 * startWidth);
       if (Math.abs(price - edge) > touchTolerance) continue;
       if (!alternating && index > 2) {
         invalid = true;
         break;
       }
-      if (side === -1) {
-        if (previousLow !== undefined && price <= previousLow) {
+      if (side === slopedSide) {
+        if (previousSloped !== undefined && (price - previousSloped) * direction <= 0) {
           invalid = true;
           break;
         }
-        previousLow = price;
+        previousSloped = price;
       }
       if (side === lastSide) continue;
       lastSide = side;
       if (++alternating === 4) formation = index;
     }
     if (!invalid && formation !== undefined) {
-      return { upper, lower, formation, target: resistance + startWidth };
+      return { upper, lower, formation, target: flatLevel + direction * startWidth };
     }
   }
   return null;
 }
 
-function scanFreshAscendingTriangle(data, stepSeconds, nowSeconds) {
+function scanFreshTriangle(data, stepSeconds, nowSeconds, kind = 'ascending-triangle') {
   const bars = recentSlopedBars(data, stepSeconds, nowSeconds);
   if (bars.length < 9) return { match: null, ready: false };
+  const direction = kind === 'descending-triangle' ? -1 : 1;
 
   for (let start = Math.max(1, bars.length - 32); start <= bars.length - 8; start++) {
-    const channel = findAscendingTriangle(bars, start);
+    const channel = findRightTriangle(bars, start, direction);
     if (!channel) continue;
-    const result = slopedFormation(bars, start, stepSeconds, 'ascending-triangle', channel);
+    const result = slopedFormation(bars, start, stepSeconds, kind, channel);
     if (result.match) {
       result.match.target = channel.target;
       result.match.guideLines = [{ price: channel.target, title: '滿足點', color: '#2665d5' }];
@@ -218,6 +233,14 @@ function scanFreshAscendingTriangle(data, stepSeconds, nowSeconds) {
     return result;
   }
   return { match: null, ready: true };
+}
+
+function scanFreshAscendingTriangle(data, stepSeconds, nowSeconds) {
+  return scanFreshTriangle(data, stepSeconds, nowSeconds, 'ascending-triangle');
+}
+
+function scanFreshDescendingTriangle(data, stepSeconds, nowSeconds) {
+  return scanFreshTriangle(data, stepSeconds, nowSeconds, 'descending-triangle');
 }
 
 function findConsolidationBox(windowBars) {
@@ -250,7 +273,8 @@ function findConsolidationBox(windowBars) {
   return { upper, lower, width: upper - lower };
 }
 
-function scanFreshFalseBreakdown(data, stepSeconds, nowSeconds, isClosedSlot) {
+function scanFreshFalseBreak(data, stepSeconds, nowSeconds, isClosedSlot, kind = 'false-breakdown') {
+  const direction = kind === 'false-breakout' ? -1 : 1;
   const closed = data.filter(({ time }) => Number.isFinite(time) && time + stepSeconds <= nowSeconds).slice(-48);
   const latest = closed.at(-1);
   if (!latest || nowSeconds - latest.time > 4 * stepSeconds) return { match: null, ready: false };
@@ -270,50 +294,54 @@ function scanFreshFalseBreakdown(data, stepSeconds, nowSeconds, isClosedSlot) {
   if (bars.length < 10) return { match: null, ready: false };
 
   const last = bars.length - 1;
-  // Prefer the longest valid prior box before the breakdown and V-shaped reversal.
+  const extremeLabel = direction === 1 ? '破底低點' : '破頂高點';
+  // Prefer the longest valid prior box before the false break and sharp V-reversal.
   for (let boxStart = 0; boxStart <= bars.length - 10; boxStart++) {
     const maxBreak = Math.min(bars.length - 2, boxStart + 32);
     for (let breakIndex = maxBreak; breakIndex >= boxStart + 8; breakIndex--) {
       const box = findConsolidationBox(bars.slice(boxStart, breakIndex));
       if (!box) continue;
       const { upper, lower, width } = box;
-      if (bars[breakIndex].close >= lower) continue;
+      const breakEdge = direction === 1 ? lower : upper;
+      const oppositeEdge = direction === 1 ? upper : lower;
+      if ((bars[breakIndex].close - breakEdge) * direction >= 0) continue;
 
       let reclaimIndex = -1;
       for (let i = breakIndex + 1; i <= last; i++) {
-        if (bars[i].close >= lower) {
+        if ((bars[i].close - breakEdge) * direction >= 0) {
           reclaimIndex = i;
           break;
         }
       }
       if (reclaimIndex === -1) continue;
 
-      const belowCount = reclaimIndex - breakIndex;
-      if (belowCount < 1 || belowCount > 10) continue;
+      const outsideCount = reclaimIndex - breakIndex;
+      if (outsideCount < 1 || outsideCount > 10) continue;
 
       let vIndex = breakIndex;
-      let vLow = bars[breakIndex].low;
+      let vPrice = direction === 1 ? bars[breakIndex].low : bars[breakIndex].high;
       for (let i = breakIndex + 1; i <= reclaimIndex; i++) {
-        if (bars[i].low < vLow) {
-          vLow = bars[i].low;
+        const candidate = direction === 1 ? bars[i].low : bars[i].high;
+        if ((candidate - vPrice) * direction < 0) {
+          vPrice = candidate;
           vIndex = i;
         }
       }
-      const breakdownDepth = lower - vLow;
-      if (breakdownDepth < 0.25 * width || breakdownDepth > 2.5 * width) continue;
+      const depth = (breakEdge - vPrice) * direction;
+      if (depth < 0.25 * width || depth > 2.5 * width) continue;
       if (vIndex - breakIndex + 1 > 6 || reclaimIndex - vIndex > 6) continue;
 
-      let bottomCloses = 0;
+      let extremeCloses = 0;
       for (let i = breakIndex; i < reclaimIndex; i++) {
-        if (bars[i].close <= vLow + 0.25 * breakdownDepth) bottomCloses++;
+        if ((bars[i].close - vPrice) * direction <= 0.25 * depth) extremeCloses++;
       }
-      if (bottomCloses > 2) continue;
+      if (extremeCloses > 2) continue;
 
-      if (bars.slice(reclaimIndex).some(({ close }) => close < lower)) continue;
+      if (bars.slice(reclaimIndex).some(({ close }) => (close - breakEdge) * direction < 0)) continue;
 
       let breakoutIndex = -1;
       for (let i = reclaimIndex; i <= last; i++) {
-        if (bars[i].close > upper) {
+        if ((bars[i].close - oppositeEdge) * direction > 0) {
           breakoutIndex = i;
           break;
         }
@@ -324,13 +352,13 @@ function scanFreshFalseBreakdown(data, stepSeconds, nowSeconds, isClosedSlot) {
         return {
           ready: true,
           match: {
-            kind: 'false-breakdown',
+            kind,
             stage: 'A1',
-            stageLabel: 'A1 站回箱底',
+            stageLabel: direction === 1 ? 'A1 站回箱底' : 'A1 跌回箱頂',
             upper,
             lower,
-            vLow,
-            target: upper,
+            extreme: vPrice,
+            target: oppositeEdge,
             formedAt: bars[reclaimIndex].time + stepSeconds,
             channel: {
               startTime: bars[boxStart].time,
@@ -339,8 +367,8 @@ function scanFreshFalseBreakdown(data, stepSeconds, nowSeconds, isClosedSlot) {
               lower,
             },
             guideLines: [
-              { price: vLow, title: '破底低點', color: '#b53247' },
-              { price: upper, title: 'A1 滿足點', color: '#2665d5' },
+              { price: vPrice, title: extremeLabel, color: '#b53247' },
+              { price: oppositeEdge, title: 'A1 滿足點', color: '#2665d5' },
             ],
           },
         };
@@ -348,19 +376,20 @@ function scanFreshFalseBreakdown(data, stepSeconds, nowSeconds, isClosedSlot) {
 
       if (breakoutIndex - reclaimIndex > 12) continue;
       if (last - breakoutIndex > 2 || latest.time - bars[breakoutIndex].time > 3 * stepSeconds) continue;
-      if (bars.slice(breakoutIndex).some(({ close }) => close <= upper)) continue;
-      if (latest.close >= upper + width) continue;
+      if (bars.slice(breakoutIndex).some(({ close }) => (close - oppositeEdge) * direction <= 0)) continue;
+      const a2Target = oppositeEdge + direction * width;
+      if ((latest.close - a2Target) * direction >= 0) continue;
 
       return {
         ready: true,
         match: {
-          kind: 'false-breakdown',
+          kind,
           stage: 'A2',
-          stageLabel: 'A2 突破箱頂',
+          stageLabel: direction === 1 ? 'A2 突破箱頂' : 'A2 跌破箱底',
           upper,
           lower,
-          vLow,
-          target: upper + width,
+          extreme: vPrice,
+          target: a2Target,
           formedAt: bars[breakoutIndex].time + stepSeconds,
           channel: {
             startTime: bars[boxStart].time,
@@ -369,12 +398,20 @@ function scanFreshFalseBreakdown(data, stepSeconds, nowSeconds, isClosedSlot) {
             lower,
           },
           guideLines: [
-            { price: vLow, title: '破底低點', color: '#b53247' },
-            { price: upper + width, title: 'A2 滿足點', color: '#2665d5' },
+            { price: vPrice, title: extremeLabel, color: '#b53247' },
+            { price: a2Target, title: 'A2 滿足點', color: '#2665d5' },
           ],
         },
       };
     }
   }
   return { match: null, ready: true };
+}
+
+function scanFreshFalseBreakdown(data, stepSeconds, nowSeconds, isClosedSlot) {
+  return scanFreshFalseBreak(data, stepSeconds, nowSeconds, isClosedSlot, 'false-breakdown');
+}
+
+function scanFreshFalseBreakout(data, stepSeconds, nowSeconds, isClosedSlot) {
+  return scanFreshFalseBreak(data, stepSeconds, nowSeconds, isClosedSlot, 'false-breakout');
 }

@@ -17,12 +17,16 @@ const scanPatternInput = $('range-scan-pattern');
 const scanPatternLabels = {
   box: '橫盤箱型',
   'ascending-triangle': '上升三角形',
+  'descending-triangle': '下降三角形',
   'false-breakdown': '破底翻',
+  'false-breakout': '破頂翻',
 };
 const patternScanners = {
   box: (data, step, asOf, isClosed) => scanFreshConsolidation(data, step, asOf, isClosed),
   'ascending-triangle': (data, step, asOf) => scanFreshAscendingTriangle(data, step, asOf),
+  'descending-triangle': (data, step, asOf) => scanFreshDescendingTriangle(data, step, asOf),
   'false-breakdown': (data, step, asOf, isClosed) => scanFreshFalseBreakdown(data, step, asOf, isClosed),
+  'false-breakout': (data, step, asOf, isClosed) => scanFreshFalseBreakout(data, step, asOf, isClosed),
 };
 const rsiModeInputs = [...document.querySelectorAll('[name="rsi-mode"]')];
 const bbToggle = $('bb');
@@ -1915,9 +1919,10 @@ function renderRangeMatches(matches, list) {
     const stageSuffix = result.stageLabel ? `（${result.stageLabel}）` : '';
     instrument.textContent = `${result.pair} · ${intervalMeta[result.interval].label} · ${scanPatternLabels[result.kind]}${stageSuffix}`;
     const digits = quoteDigits[result.pair];
-    if (result.kind === 'false-breakdown') {
-      bounds.textContent = `壓力 ${result.upper.toFixed(digits)} · 支撐 ${result.lower.toFixed(digits)} · 破底 ${result.vLow.toFixed(digits)} · 滿足點 ${result.target.toFixed(digits)}`;
-    } else if (result.kind === 'ascending-triangle') {
+    if (result.kind === 'false-breakdown' || result.kind === 'false-breakout') {
+      const extremeTag = result.kind === 'false-breakdown' ? '破底' : '破頂';
+      bounds.textContent = `壓力 ${result.upper.toFixed(digits)} · 支撐 ${result.lower.toFixed(digits)} · ${extremeTag} ${result.extreme.toFixed(digits)} · 滿足點 ${result.target.toFixed(digits)}`;
+    } else if (result.kind === 'ascending-triangle' || result.kind === 'descending-triangle') {
       bounds.textContent = `壓力 ${result.upper.toFixed(digits)} · 支撐 ${result.lower.toFixed(digits)} · 滿足點 ${result.target.toFixed(digits)}`;
     } else {
       bounds.textContent = `上緣 ${result.upper.toFixed(digits)} · 下緣 ${result.lower.toFixed(digits)}`;
