@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽主要外匯貨幣對的多週期 K 線、布林通道、RSI、ADX、均值回歸與道氏回後買上漲即時回測。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261130b">
+  <link rel="stylesheet" href="./style.css?v=20261130c">
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./app.js?v=20261130b"></script>
+  <script defer src="./app.js?v=20261130c"></script>
 </head>
 <body>
   <header class="site-header">
@@ -73,8 +73,38 @@
           <div class="quote"><strong id="price">—</strong><span id="change"></span></div>
         </div>
         <div class="header-actions">
+          <button type="button" id="replay-toggle" class="button" disabled>歷史覆盤</button>
           <button type="button" id="api-key-toggle" class="button">API 設定</button>
           <button type="button" id="reset" class="button" disabled>重設視圖</button>
+        </div>
+      </div>
+      <div id="replay-bar" class="replay-bar" aria-label="歷史 K 線重播與模擬覆盤" hidden>
+        <div class="replay-row">
+          <span class="replay-tag">覆盤模式</span>
+          <button type="button" id="replay-pick" class="button button-sm">點圖選起點</button>
+          <div class="replay-transport">
+            <button type="button" id="replay-prev" class="button button-sm" title="上一根 K 線 (←)">◀ 上一根</button>
+            <button type="button" id="replay-play" class="button button-sm button-primary" title="自動播放 / 暫停 (空白鍵)">▶ 播放</button>
+            <button type="button" id="replay-next" class="button button-sm" title="下一根 K 線 (→)">下一根 ▶</button>
+          </div>
+          <select id="replay-speed" class="replay-speed" aria-label="重播速度">
+            <option value="1200">0.5x 慢速</option>
+            <option value="600" selected>1x 正常</option>
+            <option value="300">2x 快速</option>
+            <option value="140">4x 極速</option>
+          </select>
+          <input id="replay-slider" class="replay-slider" type="range" min="30" max="100" value="30" aria-label="歷史重播進度">
+          <span id="replay-progress" class="replay-progress">—</span>
+          <button type="button" id="replay-exit" class="button button-sm">結束覆盤</button>
+        </div>
+        <div class="replay-row replay-trade-row">
+          <span class="replay-sub">模擬下單</span>
+          <button type="button" id="sim-buy" class="button button-sm button-buy">模擬做多</button>
+          <button type="button" id="sim-sell" class="button button-sm button-sell">模擬做空</button>
+          <button type="button" id="sim-close" class="button button-sm" disabled>平倉</button>
+          <button type="button" id="sim-reset" class="button button-sm">重置模擬</button>
+          <span id="replay-pos" class="replay-stat">空手</span>
+          <span id="replay-pnl" class="replay-stat">覆盤累計 <b>0.0 pips</b>（0 筆）</span>
         </div>
       </div>
       <form id="api-key-panel" class="api-key-panel" hidden>
@@ -118,6 +148,8 @@
           <span>回測樣本 <b id="bt-trades">—</b></span>
           <span>勝率 <b id="bt-winrate">—</b></span>
           <span>獲利因子 PF <b id="bt-pf">—</b></span>
+          <span>淨損益 <b id="bt-netpips">—</b></span>
+          <button type="button" id="bt-details-toggle" class="button button-sm bt-details-btn">展開明細與資金曲線</button>
           <span id="bt-note" class="bt-note">進場：刺穿布林＋RSI 極端後收盤站回 · 止盈：SMA 20 · 止損：1.5×ATR（已計入點差）</span>
         </div>
       </div>
@@ -129,6 +161,39 @@
         <span class="osc-legend-item"><span class="indicator-line violet"></span><b class="violet-text">紫線：RSI(14)</b> 相對強弱指標（&gt;70 超買、&lt;30 超賣）</span>
         <span class="osc-legend-item"><span class="indicator-line orange"></span><b class="orange-text">橘線：ADX(14)</b> 趨勢強度指標（&lt;25 盤整、≥25 趨勢）</span>
       </div>
+      <section id="backtest-drawer" class="backtest-drawer" aria-label="歷史回測明細與資金曲線" hidden>
+        <div class="bt-drawer-head">
+          <div>
+            <h3 id="bt-drawer-title">歷史回測明細與資金曲線</h3>
+            <p class="bt-drawer-sub">已扣除點差估算；點擊交易列可將圖表快速定位至該筆進出場位置</p>
+          </div>
+          <div class="bt-kpis">
+            <span>總淨損益 <b id="bt-kpi-net">—</b></span>
+            <span>最大回撤 <b id="bt-kpi-dd">—</b></span>
+            <span>平均獲利 <b id="bt-kpi-avgwin">—</b></span>
+            <span>平均虧損 <b id="bt-kpi-avgloss">—</b></span>
+          </div>
+        </div>
+        <div id="equity-curve-wrap" class="equity-curve-wrap" aria-label="累計點數資金曲線"></div>
+        <div class="trade-table-wrap">
+          <table class="trade-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>方向</th>
+                <th>進場時間</th>
+                <th>進場價</th>
+                <th>出場時間</th>
+                <th>出場價</th>
+                <th>結果</th>
+                <th>單筆 (pips)</th>
+                <th>累計 (pips)</th>
+              </tr>
+            </thead>
+            <tbody id="trade-tbody"></tbody>
+          </table>
+        </div>
+      </section>
       <footer class="chart-footer">
         <span id="date-range"></span>
         <span id="freshness" role="status"></span>

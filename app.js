@@ -27,8 +27,24 @@ const apiKeyInput = $('api-key-input');
 const apiKeyClear = $('api-key-clear');
 const apiKeyHint = $('api-key-hint');
 const oandaEnvInput = $('oanda-env');
+const replayToggle = $('replay-toggle');
+const replayBar = $('replay-bar');
+const replayPickBtn = $('replay-pick');
+const replayPrevBtn = $('replay-prev');
+const replayPlayBtn = $('replay-play');
+const replayNextBtn = $('replay-next');
+const replaySpeedInput = $('replay-speed');
+const replaySlider = $('replay-slider');
+const replayExitBtn = $('replay-exit');
+const simBuyBtn = $('sim-buy');
+const simSellBtn = $('sim-sell');
+const simCloseBtn = $('sim-close');
+const simResetBtn = $('sim-reset');
+const btDetailsToggle = $('bt-details-toggle');
+const backtestDrawer = $('backtest-drawer');
 
 const quoteDigits = { 'EUR/USD': 5, 'USD/JPY': 3, 'GBP/USD': 5 };
+const pipSizes = { 'EUR/USD': 0.0001, 'USD/JPY': 0.01, 'GBP/USD': 0.0001 };
 const backtestSpreads = { 'EUR/USD': 0.00008, 'USD/JPY': 0.010, 'GBP/USD': 0.00010 };
 const krakenPairs = { 'EUR/USD': 'EURUSD', 'GBP/USD': 'GBPUSD' };
 const oandaInstruments = { 'EUR/USD': 'EUR_USD', 'USD/JPY': 'USD_JPY', 'GBP/USD': 'GBP_USD' };
@@ -172,9 +188,20 @@ let activeRequest;
 let refreshTimer;
 let currentRefreshMs = 10_000;
 let hoveredTime;
+let fullBars = [];
 let bars = [];
 let analysis = null;
 let lastMarkerSignature = '';
+const replay = {
+  active: false,
+  playing: false,
+  pickStart: false,
+  index: 0,
+  timer: null,
+  position: null,
+  trades: [],
+  markers: [],
+};
 let krakenSocket;
 let krakenTickTimer;
 let krakenReconnectTimer;
@@ -466,13 +493,51 @@ function computeTechnicalAnalysis(data, pair) {
   }
 
   const spread = backtestSpreads[pair] ?? 0.0001;
+  const pipSize = pipSizes[pair] ?? 0.0001;
   const markers = [];
+  const tradeList = [];
   let wins = 0;
   let losses = 0;
   let grossWin = 0;
   let grossLoss = 0;
+  let cumPips = 0;
+  let peakPips = 0;
+  let maxDdPips = 0;
+  let winPipsSum = 0;
+  let lossPipsSum = 0;
   let pos = null;
   let dowRegime = null;
+
+  function settlePosition(exitPrice, exitTime, reason) {
+    const rawPnl = pos.dir === 1 ? exitPrice - pos.entry : pos.entry - exitPrice;
+    const netPnl = rawPnl - spread;
+    const pips = netPnl / pipSize;
+    if (netPnl > 0) {
+      wins++;
+      grossWin += netPnl;
+      winPipsSum += pips;
+    } else {
+      losses++;
+      grossLoss += Math.abs(netPnl);
+      lossPipsSum += Math.abs(pips);
+    }
+    cumPips += pips;
+    if (cumPips > peakPips) peakPips = cumPips;
+    const dd = peakPips - cumPips;
+    if (dd > maxDdPips) maxDdPips = dd;
+    tradeList.push({
+      id: tradeList.length + 1,
+      dir: pos.dir,
+      entryTime: pos.entryTime,
+      entry: pos.entry,
+      exitTime,
+      exit: exitPrice,
+      reason,
+      pips,
+      cumPips,
+    });
+    pos = null;
+  }
 
   if (mode === 'meanrev') {
     const rsiHi = 100 - rsiLo;
@@ -480,33 +545,11 @@ function computeTechnicalAnalysis(data, pair) {
       const bar = data[i];
       if (pos) {
         if (pos.dir === 1) {
-          if (bar.low <= pos.sl) {
-            losses++;
-            grossLoss += Math.abs(pos.sl - pos.entry - spread);
-            pos = null;
-            continue;
-          }
-          if (bar.high >= pos.tp) {
-            const pnl = pos.tp - pos.entry - spread;
-            if (pnl > 0) { wins++; grossWin += pnl; }
-            else { losses++; grossLoss += Math.abs(pnl); }
-            pos = null;
-            continue;
-          }
+          if (bar.low <= pos.sl) { settlePosition(pos.sl, bar.time, '止損'); continue; }
+          if (bar.high >= pos.tp) { settlePosition(pos.tp, bar.time, '止盈'); continue; }
         } else {
-          if (bar.high >= pos.sl) {
-            losses++;
-            grossLoss += Math.abs(pos.entry - pos.sl - spread);
-            pos = null;
-            continue;
-          }
-          if (bar.low <= pos.tp) {
-            const pnl = pos.entry - pos.tp - spread;
-            if (pnl > 0) { wins++; grossWin += pnl; }
-            else { losses++; grossLoss += Math.abs(pnl); }
-            pos = null;
-            continue;
-          }
+          if (bar.high >= pos.sl) { settlePosition(pos.sl, bar.time, '止損'); continue; }
+          if (bar.low <= pos.tp) { settlePosition(pos.tp, bar.time, '止盈'); continue; }
         }
         continue;
       }
@@ -514,10 +557,10 @@ function computeTechnicalAnalysis(data, pair) {
       if (!Number.isFinite(adx[i]) || adx[i] >= 25 || !Number.isFinite(atr[i]) || atr[i] <= 0) continue;
       const prev = data[i - 1];
       if ((prev.low < lower[i - 1] || prev.close < lower[i - 1]) && rsi[i - 1] < rsiLo && bar.close > lower[i] && bar.close < sma20[i]) {
-        pos = { dir: 1, entry: bar.close, tp: sma20[i], sl: Math.min(prev.low, bar.low) - 1.5 * atr[i] };
+        pos = { dir: 1, entry: bar.close, entryTime: bar.time, tp: sma20[i], sl: Math.min(prev.low, bar.low) - 1.5 * atr[i] };
         markers.push({ time: bar.time, position: 'belowBar', color: '#087a67', shape: 'arrowUp', text: '多' });
       } else if ((prev.high > upper[i - 1] || prev.close > upper[i - 1]) && rsi[i - 1] > rsiHi && bar.close < upper[i] && bar.close > sma20[i]) {
-        pos = { dir: -1, entry: bar.close, tp: sma20[i], sl: Math.max(prev.high, bar.high) + 1.5 * atr[i] };
+        pos = { dir: -1, entry: bar.close, entryTime: bar.time, tp: sma20[i], sl: Math.max(prev.high, bar.high) + 1.5 * atr[i] };
         markers.push({ time: bar.time, position: 'aboveBar', color: '#b53247', shape: 'arrowDown', text: '空' });
       }
     }
@@ -538,27 +581,11 @@ function computeTechnicalAnalysis(data, pair) {
       const bar = data[i];
       if (pos) {
         if (pos.dir === 1) {
-          if (bar.low <= pos.sl) {
-            losses++;
-            grossLoss += Math.abs(pos.sl - pos.entry - spread);
-            pos = null;
-          } else if (bar.high >= pos.tp) {
-            const pnl = pos.tp - pos.entry - spread;
-            if (pnl > 0) { wins++; grossWin += pnl; }
-            else { losses++; grossLoss += Math.abs(pnl); }
-            pos = null;
-          }
+          if (bar.low <= pos.sl) settlePosition(pos.sl, bar.time, '止損');
+          else if (bar.high >= pos.tp) settlePosition(pos.tp, bar.time, '止盈');
         } else {
-          if (bar.high >= pos.sl) {
-            losses++;
-            grossLoss += Math.abs(pos.entry - pos.sl - spread);
-            pos = null;
-          } else if (bar.low <= pos.tp) {
-            const pnl = pos.entry - pos.tp - spread;
-            if (pnl > 0) { wins++; grossWin += pnl; }
-            else { losses++; grossLoss += Math.abs(pnl); }
-            pos = null;
-          }
+          if (bar.high >= pos.sl) settlePosition(pos.sl, bar.time, '止損');
+          else if (bar.low <= pos.tp) settlePosition(pos.tp, bar.time, '止盈');
         }
       }
 
@@ -630,7 +657,7 @@ function computeTechnicalAnalysis(data, pair) {
           const sl = l2.price - 0.25 * atr[i];
           const risk = bar.close - sl;
           if (risk > spread * 3) {
-            pos = { dir: 1, entry: bar.close, sl, tp: bar.close + risk * rr };
+            pos = { dir: 1, entry: bar.close, entryTime: bar.time, sl, tp: bar.close + risk * rr };
             lastUsedHighIdx = h2.idx;
             pulledBackLong = false;
             markers.push({ time: bar.time, position: 'belowBar', color: '#087a67', shape: 'arrowUp', text: '回買' });
@@ -645,7 +672,7 @@ function computeTechnicalAnalysis(data, pair) {
           const sl = h2.price + 0.25 * atr[i];
           const risk = sl - bar.close;
           if (risk > spread * 3) {
-            pos = { dir: -1, entry: bar.close, sl, tp: bar.close - risk * rr };
+            pos = { dir: -1, entry: bar.close, entryTime: bar.time, sl, tp: bar.close - risk * rr };
             lastUsedLowIdx = l2.idx;
             pulledBackShort = false;
             markers.push({ time: bar.time, position: 'aboveBar', color: '#b53247', shape: 'arrowDown', text: '彈空' });
@@ -659,6 +686,8 @@ function computeTechnicalAnalysis(data, pair) {
   const trades = wins + losses;
   const winRate = trades ? (wins / trades) * 100 : null;
   const pf = grossLoss > 0 ? grossWin / grossLoss : (grossWin > 0 ? Infinity : null);
+  const avgWinPips = wins ? winPipsSum / wins : null;
+  const avgLossPips = losses ? lossPipsSum / losses : null;
   const latestAdx = n > 0 ? adx[n - 1] : NaN;
   const latestRsi = n > 0 ? rsi[n - 1] : NaN;
 
@@ -672,8 +701,154 @@ function computeTechnicalAnalysis(data, pair) {
     rsiByTime,
     adxByTime,
     markers,
-    stats: { trades, wins, losses, winRate, pf, openPos: pos, latestAdx, latestRsi, dowRegime },
+    tradeList,
+    stats: {
+      trades, wins, losses, winRate, pf, openPos: pos, latestAdx, latestRsi, dowRegime,
+      netPips: cumPips, maxDdPips, avgWinPips, avgLossPips,
+    },
   };
+}
+
+function formatPips(value, signed = true) {
+  if (!Number.isFinite(value)) return '—';
+  const sign = signed && value > 0 ? '+' : '';
+  return `${sign}${value.toFixed(1)} pips`;
+}
+
+function focusTradeOnChart(entryTime, exitTime) {
+  const startIdx = bars.findIndex((bar) => sameTime(bar.time, entryTime));
+  const endIdx = bars.findIndex((bar) => sameTime(bar.time, exitTime));
+  if (startIdx < 0) return;
+  const rightIdx = endIdx >= startIdx ? endIdx : startIdx;
+  const pad = Math.max(12, Math.round((rightIdx - startIdx) * 0.4));
+  chart.timeScale().setVisibleLogicalRange({
+    from: Math.max(0, startIdx - pad),
+    to: Math.min(bars.length + 3, rightIdx + pad),
+  });
+}
+
+function renderEquitySvg(tradeList) {
+  const wrap = $('equity-curve-wrap');
+  if (!tradeList.length) {
+    wrap.innerHTML = '<div class="equity-empty">此區間尚無已結算交易，無法繪製資金曲線</div>';
+    return;
+  }
+  const values = [0, ...tradeList.map((t) => t.cumPips)];
+  const minV = Math.min(0, ...values);
+  const maxV = Math.max(0, ...values);
+  const span = Math.max(maxV - minV, 1);
+  const W = 720;
+  const H = 150;
+  const padL = 54;
+  const padR = 16;
+  const padT = 16;
+  const padB = 22;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const xAt = (i) => padL + (values.length > 1 ? (i / (values.length - 1)) * plotW : plotW / 2);
+  const yAt = (v) => padT + ((maxV - v) / span) * plotH;
+  const yZero = yAt(0);
+  const pts = values.map((v, i) => `${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`).join(' ');
+  const areaPts = `${xAt(0).toFixed(1)},${yZero.toFixed(1)} ${pts} ${xAt(values.length - 1).toFixed(1)},${yZero.toFixed(1)}`;
+  const finalPips = values.at(-1);
+  const stroke = finalPips >= 0 ? '#087a67' : '#b53247';
+  const fill = finalPips >= 0 ? '#087a671f' : '#b532471f';
+  const dots = values.map((v, i) => (
+    `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(v).toFixed(1)}" r="${i === values.length - 1 ? 3.5 : 2.3}" fill="${v >= 0 ? '#087a67' : '#b53247'}"><title>${i === 0 ? '起點 0.0 pips' : `第 ${i} 筆：${formatPips(v)}`}</title></circle>`
+  )).join('');
+
+  wrap.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="歷史回測累計點數資金曲線">
+      <line x1="${padL}" y1="${yZero.toFixed(1)}" x2="${W - padR}" y2="${yZero.toFixed(1)}" stroke="#cbd5e1" stroke-dasharray="4 3" stroke-width="1"/>
+      <polygon points="${areaPts}" fill="${fill}"/>
+      <polyline points="${pts}" fill="none" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+      ${dots}
+      <text x="${padL - 6}" y="${padT + 4}" text-anchor="end" font-size="10.5" fill="#64748b">${maxV.toFixed(0)}</text>
+      <text x="${padL - 6}" y="${yZero.toFixed(1)}" dy="3" text-anchor="end" font-size="10.5" fill="#475569">0</text>
+      <text x="${padL - 6}" y="${H - padB + 4}" text-anchor="end" font-size="10.5" fill="#64748b">${minV.toFixed(0)}</text>
+      <text x="${padL}" y="${H - 5}" font-size="10.5" fill="#64748b">起點</text>
+      <text x="${W - padR}" y="${H - 5}" text-anchor="end" font-size="10.5" fill="${stroke}" font-weight="700">累計 ${formatPips(finalPips)}（${tradeList.length} 筆）</text>
+    </svg>`;
+}
+
+function renderBacktestDrawer() {
+  if (backtestDrawer.hidden) return;
+  const strategyLabel = getStrategyMode() === 'meanrev' ? '均值回歸 (BB+RSI+ADX)' : '道氏回後買上漲 (頭頭高・底底高)';
+  const intervalLabel = intervalMeta[selection?.interval]?.label ?? '';
+  $('bt-drawer-title').textContent = `${selection?.pair ?? ''} ${intervalLabel} · ${strategyLabel}${replay.active ? '（覆盤至目前進度）' : ''}`;
+
+  const tbody = $('trade-tbody');
+  tbody.textContent = '';
+
+  if (!analysis || !bars.length) {
+    $('bt-kpi-net').textContent = '—';
+    $('bt-kpi-dd').textContent = '—';
+    $('bt-kpi-avgwin').textContent = '—';
+    $('bt-kpi-avgloss').textContent = '—';
+    renderEquitySvg([]);
+    return;
+  }
+
+  const { netPips, maxDdPips, avgWinPips, avgLossPips, trades } = analysis.stats;
+  const netEl = $('bt-kpi-net');
+  netEl.textContent = trades ? formatPips(netPips) : '—';
+  netEl.dataset.tone = trades ? (netPips >= 0 ? 'good' : 'bad') : '';
+  $('bt-kpi-dd').textContent = trades ? `-${maxDdPips.toFixed(1)} pips` : '—';
+  $('bt-kpi-dd').dataset.tone = trades && maxDdPips > 0 ? 'bad' : '';
+  $('bt-kpi-avgwin').textContent = avgWinPips != null ? formatPips(avgWinPips) : '—';
+  $('bt-kpi-avgwin').dataset.tone = avgWinPips != null ? 'good' : '';
+  $('bt-kpi-avgloss').textContent = avgLossPips != null ? `-${avgLossPips.toFixed(1)} pips` : '—';
+  $('bt-kpi-avgloss').dataset.tone = avgLossPips != null ? 'bad' : '';
+
+  renderEquitySvg(analysis.tradeList);
+
+  if (!analysis.tradeList.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 9;
+    td.style.textAlign = 'center';
+    td.style.color = '#64748b';
+    td.style.padding = '16px';
+    td.textContent = '目前區間內尚無已結算的策略交易紀錄';
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (let idx = analysis.tradeList.length - 1; idx >= 0; idx--) {
+    const t = analysis.tradeList[idx];
+    const tr = document.createElement('tr');
+    tr.title = '點擊定位圖表至此筆交易';
+    tr.addEventListener('click', () => focusTradeOnChart(t.entryTime, t.exitTime));
+
+    const cells = [
+      { text: String(t.id) },
+      { htmlDir: t.dir },
+      { text: formatBarTime(t.entryTime) },
+      { text: valueText(t.entry) },
+      { text: formatBarTime(t.exitTime) },
+      { text: valueText(t.exit) },
+      { text: t.reason },
+      { text: formatPips(t.pips), tone: t.pips >= 0 ? 'good' : 'bad' },
+      { text: formatPips(t.cumPips), tone: t.cumPips >= 0 ? 'good' : 'bad' },
+    ];
+    for (const c of cells) {
+      const td = document.createElement('td');
+      if (c.htmlDir) {
+        const span = document.createElement('span');
+        span.className = `trade-dir ${c.htmlDir === 1 ? 'long' : 'short'}`;
+        span.textContent = c.htmlDir === 1 ? '做多' : '做空';
+        td.appendChild(span);
+      } else {
+        td.textContent = c.text;
+        if (c.tone) td.dataset.tone = c.tone;
+      }
+      tr.appendChild(td);
+    }
+    frag.appendChild(tr);
+  }
+  tbody.appendChild(frag);
 }
 
 function updateStrategyPanel() {
@@ -681,6 +856,10 @@ function updateStrategyPanel() {
   strategyBar.hidden = !signalsToggle.checked;
   $('meanrev-options').hidden = mode !== 'meanrev';
   $('dow-options').hidden = mode !== 'dow';
+  if (!signalsToggle.checked) {
+    backtestDrawer.hidden = true;
+    btDetailsToggle.textContent = '展開明細與資金曲線';
+  }
 
   if (!analysis || !bars.length) {
     $('regime-badge').textContent = '載入中…';
@@ -690,10 +869,13 @@ function updateStrategyPanel() {
     $('bt-winrate').removeAttribute('data-tone');
     $('bt-pf').textContent = '—';
     $('bt-pf').removeAttribute('data-tone');
+    $('bt-netpips').textContent = '—';
+    $('bt-netpips').removeAttribute('data-tone');
+    renderBacktestDrawer();
     return;
   }
 
-  const { trades, wins, losses, winRate, pf, openPos, latestAdx, dowRegime } = analysis.stats;
+  const { trades, wins, losses, winRate, pf, openPos, latestAdx, dowRegime, netPips } = analysis.stats;
   const badge = $('regime-badge');
   if (mode === 'meanrev') {
     if (Number.isFinite(latestAdx)) {
@@ -746,6 +928,15 @@ function updateStrategyPanel() {
     pfEl.removeAttribute('data-tone');
   }
 
+  const netEl = $('bt-netpips');
+  if (trades > 0) {
+    netEl.textContent = formatPips(netPips);
+    netEl.dataset.tone = netPips >= 0 ? 'good' : 'bad';
+  } else {
+    netEl.textContent = '—';
+    netEl.removeAttribute('data-tone');
+  }
+
   const noteEl = $('bt-note');
   if (openPos) {
     const dirText = openPos.dir === 1 ? '做多' : '做空';
@@ -757,6 +948,8 @@ function updateStrategyPanel() {
   } else {
     noteEl.textContent = '純道氏多頭（不看 RSI/ADX）· HH+HL＋SMA20>50，回測 SMA20 守前低且陽線收過前高 · 止損前低 HL−0.25ATR · 止盈 1.5R';
   }
+
+  renderBacktestDrawer();
 }
 
 function applyAnalysisToChart(incremental = false) {
@@ -792,8 +985,12 @@ function applyAnalysisToChart(incremental = false) {
     adxSeries?.setData(analysis.adxPoints);
   }
 
-  const activeMarkers = signalsToggle.checked ? analysis.markers : [];
-  const sig = `${analysis.mode}:${analysis.option}:${activeMarkers.length}:${activeMarkers.at(-1)?.time ?? ''}:${activeMarkers.at(-1)?.text ?? ''}`;
+  const stratMarkers = signalsToggle.checked ? analysis.markers : [];
+  const manualMarkers = replay.active ? replay.markers.filter((m) => compareTime(m.time, bars.at(-1).time) <= 0) : [];
+  const activeMarkers = manualMarkers.length
+    ? [...stratMarkers, ...manualMarkers].sort((a, b) => compareTime(a.time, b.time))
+    : stratMarkers;
+  const sig = `${analysis.mode}:${analysis.option}:${replay.active ? 'R' : 'L'}:${manualMarkers.length}:${activeMarkers.length}:${activeMarkers.at(-1)?.time ?? ''}:${activeMarkers.at(-1)?.text ?? ''}`;
   if (sig !== lastMarkerSignature) {
     candleMarkers.setMarkers(activeMarkers);
     lastMarkerSignature = sig;
@@ -830,9 +1027,9 @@ function updateSummaryHeader() {
   $('date-range').textContent = `${formatBarTime(bars[0].time)} 至 ${formatBarTime(current.time)}`;
 }
 
-function renderBars(data) {
+function drawVisibleBars(visibleData, keepView = false) {
   const firstDraw = bars.length === 0;
-  bars = data;
+  bars = visibleData;
   const precision = quoteDigits[selection.pair];
   const priceFormat = { type: 'price', precision, minMove: 10 ** -precision };
   candles.applyOptions({ priceFormat });
@@ -843,43 +1040,275 @@ function renderBars(data) {
   }
   analysis = computeTechnicalAnalysis(bars, selection.pair);
   applyAnalysisToChart(false);
-  if (firstDraw) resetView();
+  if (firstDraw && !keepView) resetView();
   updateSummaryHeader();
-  $('reset').disabled = false;
+  $('reset').disabled = !bars.length;
+}
+
+function renderBars(data) {
+  fullBars = data;
+  replayToggle.disabled = fullBars.length < 35;
+  if (replay.active) {
+    replay.index = Math.min(Math.max(replay.index, Math.min(30, fullBars.length)), fullBars.length);
+    drawVisibleBars(fullBars.slice(0, replay.index), true);
+    updateReplayUi();
+  } else {
+    drawVisibleBars(fullBars, false);
+  }
 }
 
 function applyIncrementalBars(incomingBars) {
-  if (!bars.length) {
+  if (!fullBars.length) {
     renderBars(incomingBars);
     return;
   }
   let changed = false;
   let appended = false;
   for (const bar of incomingBars) {
-    const last = bars.at(-1);
+    const last = fullBars.at(-1);
     const cmp = compareTime(bar.time, last.time);
     if (cmp < 0) continue;
     if (cmp === 0) {
-      bars[bars.length - 1] = bar;
+      fullBars[fullBars.length - 1] = bar;
     } else {
-      bars.push(bar);
+      fullBars.push(bar);
       appended = true;
     }
-    candles.update(bar);
-    for (const mean of means) {
-      if (bars.length >= mean.window) {
-        let sum = 0;
-        for (let i = bars.length - mean.window; i < bars.length; i++) sum += bars[i].close;
-        mean.series.update({ time: bar.time, value: sum / mean.window });
+    if (!replay.active) {
+      candles.update(bar);
+      for (const mean of means) {
+        if (fullBars.length >= mean.window) {
+          let sum = 0;
+          for (let i = fullBars.length - mean.window; i < fullBars.length; i++) sum += fullBars[i].close;
+          mean.series.update({ time: bar.time, value: sum / mean.window });
+        }
       }
     }
     changed = true;
   }
-  if (changed) {
-    analysis = computeTechnicalAnalysis(bars, selection.pair);
-    applyAnalysisToChart(!appended);
-    updateSummaryHeader();
+  if (!changed) return;
+  replayToggle.disabled = fullBars.length < 35;
+  if (replay.active) {
+    updateReplayUi();
+    return;
   }
+  bars = fullBars;
+  analysis = computeTechnicalAnalysis(bars, selection.pair);
+  applyAnalysisToChart(!appended);
+  updateSummaryHeader();
+}
+
+function replayMinIndex() {
+  return Math.min(30, Math.max(1, fullBars.length - 1));
+}
+
+function stopReplayPlay() {
+  if (replay.timer) {
+    clearInterval(replay.timer);
+    replay.timer = null;
+  }
+  replay.playing = false;
+  replayPlayBtn.textContent = '▶ 播放';
+}
+
+function updateReplayUi() {
+  replayBar.hidden = !replay.active;
+  replayToggle.dataset.active = String(replay.active);
+  replayToggle.textContent = replay.active ? '覆盤中' : '歷史覆盤';
+  if (!replay.active || !fullBars.length) return;
+
+  const minIdx = replayMinIndex();
+  const maxIdx = fullBars.length;
+  replaySlider.min = String(minIdx);
+  replaySlider.max = String(maxIdx);
+  replaySlider.value = String(replay.index);
+  const currentBar = bars.at(-1);
+  $('replay-progress').textContent = currentBar
+    ? `${formatBarTime(currentBar.time)} · 第 ${replay.index} / ${maxIdx} 根`
+    : '—';
+  replayPrevBtn.disabled = replay.index <= minIdx;
+  replayNextBtn.disabled = replay.index >= maxIdx;
+  replayPlayBtn.disabled = replay.index >= maxIdx && !replay.playing;
+  replayPlayBtn.textContent = replay.playing ? '⏸ 暫停' : '▶ 播放';
+  replayPickBtn.dataset.active = String(replay.pickStart);
+  replayPickBtn.textContent = replay.pickStart ? '請點擊圖上任一 K 線…' : '點圖選起點';
+
+  const pipSize = pipSizes[selection.pair] ?? 0.0001;
+  const spread = backtestSpreads[selection.pair] ?? 0.0001;
+  const posEl = $('replay-pos');
+  if (replay.position && currentBar) {
+    const raw = replay.position.dir === 1
+      ? currentBar.close - replay.position.entry
+      : replay.position.entry - currentBar.close;
+    const floatPips = (raw - spread) / pipSize;
+    const sideText = replay.position.dir === 1 ? '多單' : '空單';
+    posEl.innerHTML = `持倉 ${sideText} @ ${valueText(replay.position.entry)} · 浮動 <b data-tone="${floatPips >= 0 ? 'good' : 'bad'}">${formatPips(floatPips)}</b>`;
+    simCloseBtn.disabled = false;
+  } else {
+    posEl.textContent = '空手';
+    simCloseBtn.disabled = true;
+  }
+  simBuyBtn.disabled = !currentBar || replay.position?.dir === 1;
+  simSellBtn.disabled = !currentBar || replay.position?.dir === -1;
+
+  const totalPips = replay.trades.reduce((acc, t) => acc + t.pips, 0);
+  const wins = replay.trades.filter((t) => t.pips > 0).length;
+  const wrText = replay.trades.length ? ` · 勝率 ${((wins / replay.trades.length) * 100).toFixed(0)}%` : '';
+  const tone = replay.trades.length ? (totalPips >= 0 ? 'good' : 'bad') : '';
+  $('replay-pnl').innerHTML = `覆盤累計 <b${tone ? ` data-tone="${tone}"` : ''}>${formatPips(totalPips)}</b>（${replay.trades.length} 筆${wrText}）`;
+}
+
+function setReplayIndex(nextIndex) {
+  if (!replay.active || !fullBars.length) return;
+  const clamped = Math.min(Math.max(Math.round(nextIndex), replayMinIndex()), fullBars.length);
+  const steppingForwardByOne = clamped === replay.index + 1 && bars.length === replay.index;
+  replay.index = clamped;
+
+  if (steppingForwardByOne) {
+    const nextBar = fullBars[clamped - 1];
+    bars = fullBars.slice(0, clamped);
+    candles.update(nextBar);
+    for (const mean of means) {
+      if (bars.length >= mean.window) {
+        let sum = 0;
+        for (let i = bars.length - mean.window; i < bars.length; i++) sum += bars[i].close;
+        mean.series.update({ time: nextBar.time, value: sum / mean.window });
+      }
+    }
+    analysis = computeTechnicalAnalysis(bars, selection.pair);
+    applyAnalysisToChart(false);
+    updateSummaryHeader();
+  } else {
+    hoveredTime = undefined;
+    drawVisibleBars(fullBars.slice(0, clamped), true);
+  }
+
+  if (replay.index >= fullBars.length) stopReplayPlay();
+  updateReplayUi();
+}
+
+function stepReplay(delta) {
+  if (!replay.active) return;
+  setReplayIndex(replay.index + delta);
+}
+
+function toggleReplayPlay() {
+  if (!replay.active) return;
+  if (replay.playing) {
+    stopReplayPlay();
+    updateReplayUi();
+    return;
+  }
+  if (replay.index >= fullBars.length) {
+    setReplayIndex(replayMinIndex());
+  }
+  replay.playing = true;
+  replay.timer = setInterval(() => {
+    if (replay.index >= fullBars.length) {
+      stopReplayPlay();
+      updateReplayUi();
+      return;
+    }
+    stepReplay(1);
+  }, Number(replaySpeedInput.value) || 600);
+  updateReplayUi();
+}
+
+function resetReplayAccount() {
+  replay.position = null;
+  replay.trades = [];
+  replay.markers = [];
+  if (replay.active && bars.length) {
+    lastMarkerSignature = '';
+    applyAnalysisToChart(false);
+  }
+  updateReplayUi();
+}
+
+function startReplay() {
+  if (fullBars.length < 35) return;
+  replay.active = true;
+  replay.pickStart = false;
+  stopReplayPlay();
+  replay.position = null;
+  replay.trades = [];
+  replay.markers = [];
+  const defaultIdx = Math.max(replayMinIndex(), Math.floor(fullBars.length * 0.65));
+  replay.index = defaultIdx;
+  hoveredTime = undefined;
+  drawVisibleBars(fullBars.slice(0, replay.index), true);
+  chart.timeScale().setVisibleLogicalRange({
+    from: Math.max(0, replay.index - Math.min(90, replay.index)),
+    to: replay.index + 8,
+  });
+  updateReplayUi();
+}
+
+function exitReplay(redrawFull = true) {
+  stopReplayPlay();
+  replay.active = false;
+  replay.pickStart = false;
+  replay.position = null;
+  replay.trades = [];
+  replay.markers = [];
+  replayBar.hidden = true;
+  replayToggle.dataset.active = 'false';
+  replayToggle.textContent = '歷史覆盤';
+  if (redrawFull && fullBars.length) {
+    hoveredTime = undefined;
+    drawVisibleBars(fullBars, false);
+    resetView();
+  }
+}
+
+function simClose() {
+  if (!replay.active || !replay.position || !bars.length) return;
+  const bar = bars.at(-1);
+  const pipSize = pipSizes[selection.pair] ?? 0.0001;
+  const spread = backtestSpreads[selection.pair] ?? 0.0001;
+  const raw = replay.position.dir === 1
+    ? bar.close - replay.position.entry
+    : replay.position.entry - bar.close;
+  const pips = (raw - spread) / pipSize;
+  replay.trades.push({
+    dir: replay.position.dir,
+    entryTime: replay.position.entryTime,
+    entry: replay.position.entry,
+    exitTime: bar.time,
+    exit: bar.close,
+    pips,
+  });
+  replay.markers.push({
+    time: bar.time,
+    position: replay.position.dir === 1 ? 'aboveBar' : 'belowBar',
+    color: pips >= 0 ? '#087a67' : '#b53247',
+    shape: 'square',
+    text: `平${pips >= 0 ? '+' : ''}${pips.toFixed(0)}`,
+  });
+  replay.position = null;
+  lastMarkerSignature = '';
+  applyAnalysisToChart(false);
+  updateReplayUi();
+}
+
+function simOpen(dir) {
+  if (!replay.active || !bars.length) return;
+  if (replay.position) {
+    if (replay.position.dir === dir) return;
+    simClose();
+  }
+  const bar = bars.at(-1);
+  replay.position = { dir, entry: bar.close, entryTime: bar.time };
+  replay.markers.push({
+    time: bar.time,
+    position: dir === 1 ? 'belowBar' : 'aboveBar',
+    color: dir === 1 ? '#245bc0' : '#d97706',
+    shape: dir === 1 ? 'arrowUp' : 'arrowDown',
+    text: dir === 1 ? '模擬多' : '模擬空',
+  });
+  lastMarkerSignature = '';
+  applyAnalysisToChart(false);
+  updateReplayUi();
 }
 
 function message(text, canRetry = false) {
@@ -1411,6 +1840,7 @@ function changeSelection() {
   activeRequest?.abort();
   activeRequest = undefined;
   stopKrakenStream();
+  exitReplay(false);
   selection = {
     pair: pairInput.value,
     interval: intervalInputs.find((input) => input.checked).value,
@@ -1418,6 +1848,7 @@ function changeSelection() {
   };
   const meta = intervalMeta[selection.interval];
   hoveredTime = undefined;
+  fullBars = [];
   bars = [];
   analysis = null;
   lastMarkerSignature = '';
@@ -1431,6 +1862,7 @@ function changeSelection() {
   $('change').textContent = '';
   $('date-range').textContent = '';
   $('reset').disabled = true;
+  replayToggle.disabled = true;
   displayCandle();
   syncApiKeyUi(false);
   if (selection.source === 'demo') {
@@ -1506,6 +1938,83 @@ function recomputeStrategy() {
 for (const input of [...strategyModeInputs, ...rsiModeInputs, ...dowSideInputs]) {
   input.addEventListener('change', recomputeStrategy);
 }
+
+btDetailsToggle.addEventListener('click', () => {
+  backtestDrawer.hidden = !backtestDrawer.hidden;
+  btDetailsToggle.textContent = backtestDrawer.hidden ? '展開明細與資金曲線' : '收合明細與資金曲線';
+  if (!backtestDrawer.hidden) renderBacktestDrawer();
+});
+
+replayToggle.addEventListener('click', () => {
+  if (replay.active) exitReplay(true);
+  else startReplay();
+});
+replayExitBtn.addEventListener('click', () => exitReplay(true));
+replayPrevBtn.addEventListener('click', () => {
+  stopReplayPlay();
+  stepReplay(-1);
+});
+replayNextBtn.addEventListener('click', () => {
+  stopReplayPlay();
+  stepReplay(1);
+});
+replayPlayBtn.addEventListener('click', toggleReplayPlay);
+replaySpeedInput.addEventListener('change', () => {
+  if (replay.playing) {
+    stopReplayPlay();
+    toggleReplayPlay();
+  }
+});
+replaySlider.addEventListener('input', () => {
+  stopReplayPlay();
+  replay.pickStart = false;
+  setReplayIndex(Number(replaySlider.value));
+});
+replayPickBtn.addEventListener('click', () => {
+  if (!replay.active) return;
+  stopReplayPlay();
+  replay.pickStart = !replay.pickStart;
+  if (replay.pickStart) {
+    drawVisibleBars(fullBars, true);
+  } else {
+    drawVisibleBars(fullBars.slice(0, replay.index), true);
+  }
+  updateReplayUi();
+});
+simBuyBtn.addEventListener('click', () => simOpen(1));
+simSellBtn.addEventListener('click', () => simOpen(-1));
+simCloseBtn.addEventListener('click', simClose);
+simResetBtn.addEventListener('click', resetReplayAccount);
+
+chart.subscribeClick(({ time }) => {
+  if (!replay.active || !replay.pickStart || time == null) return;
+  const idx = fullBars.findIndex((bar) => sameTime(bar.time, time));
+  if (idx < 0) return;
+  replay.pickStart = false;
+  setReplayIndex(idx + 1);
+  chart.timeScale().setVisibleLogicalRange({
+    from: Math.max(0, replay.index - Math.min(90, replay.index)),
+    to: replay.index + 8,
+  });
+});
+
+document.addEventListener('keydown', (event) => {
+  if (!replay.active) return;
+  const tag = event.target?.tagName;
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+  if (event.code === 'Space') {
+    event.preventDefault();
+    toggleReplayPlay();
+  } else if (event.code === 'ArrowRight') {
+    event.preventDefault();
+    stopReplayPlay();
+    stepReplay(1);
+  } else if (event.code === 'ArrowLeft') {
+    event.preventDefault();
+    stopReplayPlay();
+    stepReplay(-1);
+  }
+});
 
 chart.subscribeCrosshairMove(({ time, seriesData, paneIndex }) => {
   const hovered = seriesData.get(candles);
