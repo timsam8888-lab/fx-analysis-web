@@ -1,8 +1,7 @@
 'use strict';
 
-const refreshBySource = { oanda: 1_000, twelvedata: 10_000 };
+const refreshBySource = { oanda: 1_000, twelvedata: 10_000, biquote: 30_000 };
 const krakenUiTickMs = 1_000;
-const biquoteRefreshMs = 30_000;
 const backoffRefreshMs = 30_000;
 const storageKeys = {
   td: 'fx_twelvedata_key',
@@ -13,6 +12,7 @@ const $ = (id) => document.getElementById(id);
 const pairInput = $('pair');
 const sourceInput = $('source');
 const intervalInputs = [...document.querySelectorAll('[name="interval"]')];
+const scanIntervalInputs = [...document.querySelectorAll('[name="scan-interval"]')];
 const rsiModeInputs = [...document.querySelectorAll('[name="rsi-mode"]')];
 const bbToggle = $('bb');
 const oscToggle = $('osc');
@@ -220,6 +220,8 @@ let fullBars = [];
 let bars = [];
 let analysis = null;
 let lastMarkerSignature = '';
+let selectedRange;
+const rangePriceLines = [];
 const replay = {
   active: false,
   playing: false,
@@ -318,7 +320,7 @@ function syncOscillatorPane() {
 function syncApiKeyUi(needsAttention = false) {
   const source = selection?.source;
   const isOanda = source === 'oanda';
-  const showButton = source !== 'demo';
+  const showButton = source !== 'demo' && source !== 'biquote';
   apiKeyToggle.hidden = !showButton;
   if (!showButton) {
     apiKeyPanel.hidden = true;
@@ -900,6 +902,7 @@ function drawVisibleBars(visibleData, keepView = false) {
   const priceFormat = { type: 'price', precision, minMove: 10 ** -precision };
   candles.applyOptions({ priceFormat });
   candles.setData(bars);
+  syncRangeLines();
   for (const mean of means) {
     mean.series.applyOptions({ priceFormat, visible: mean.toggle.checked });
     mean.series.setData(movingAverage(bars, mean.window));
@@ -909,6 +912,21 @@ function drawVisibleBars(visibleData, keepView = false) {
   if (firstDraw && !keepView) resetView();
   updateSummaryHeader();
   $('reset').disabled = !bars.length;
+}
+
+function syncRangeLines() {
+  if (!selectedRange || replay.active) {
+    for (const line of rangePriceLines.splice(0)) candles.removePriceLine(line);
+    return;
+  }
+  if (!bars.length || rangePriceLines.length) return;
+
+  const edges = [[selectedRange.upper, '盤整上緣'], [selectedRange.lower, '盤整下緣']];
+  for (const [price, title] of edges) {
+    rangePriceLines.push(candles.createPriceLine({
+      price, title, color: '#0f766e', lineWidth: 2, lineStyle: library.LineStyle.Dashed,
+    }));
+  }
 }
 
 function renderBars(data) {
@@ -1583,11 +1601,12 @@ async function fetchOanda(pair, interval, token, env, signal, countOverride) {
   };
 }
 
-async function fetchBiquote(pair, interval, signal) {
+async function fetchBiquote(pair, interval, signal, { closedOnly = false } = {}) {
   const symbol = pair.replace('/', '');
   const providerInterval = interval === '1wk' ? '1d' : interval;
   const url = new URL(`https://biquote.io/api/${symbol}/ohlc`);
-  url.search = new URLSearchParams({ interval: providerInterval, limit: interval === '1wk' ? '500' : '365' });
+  const limit = closedOnly ? '80' : interval === '1wk' ? '500' : '365';
+  url.search = new URLSearchParams({ interval: providerInterval, limit });
   const response = await fetch(url, { signal });
   if (!response.ok) {
     const error = new Error(`biquote HTTP ${response.status}`);
@@ -1607,6 +1626,7 @@ async function fetchBiquote(pair, interval, signal) {
   const byTime = new Map();
   const intraday = intervalMeta[providerInterval].intraday;
   for (const row of payload.bars) {
+    if (closedOnly && row.isOpen === true) continue;
     const timestamp = Date.parse(row.openTime);
     const { open, high, low, close } = row;
     if (!Number.isFinite(timestamp) || ![open, high, low, close].every((value) => Number.isFinite(value) && value > 0) || high < low) continue;
@@ -1617,7 +1637,7 @@ async function fetchBiquote(pair, interval, signal) {
   if (!byTime.size) throw new Error('biquote 無可用的 K 線資料');
 
   const candles = [...byTime.values()].sort((a, b) => compareTime(a.time, b.time));
-  const result = { candles, providerLabel: 'biquote', refreshMs: biquoteRefreshMs };
+  const result = { candles, providerLabel: 'biquote', refreshMs: refreshBySource.biquote };
   if (interval !== '1wk') return result;
 
   const weeks = new Map();
@@ -1654,6 +1674,7 @@ function scheduleRefresh(ms) {
 }
 
 async function loadCandles(pair, interval, source, signal, fullReload) {
+  if (source === 'biquote') return fetchBiquote(pair, interval, signal);
   if (source === 'oanda') {
     const countOverride = !fullReload && bars.length > 0 ? '2' : undefined;
     return fetchOanda(pair, interval, getOandaToken(), getOandaEnv(), signal, countOverride);
@@ -1775,7 +1796,7 @@ async function refresh(fullReload = true) {
       if (!bars.length) message('行情查詢暫達頻率上限，請稍候重試或切換資料來源。', true);
     } else {
       if (usesKrakenPrimary(selection) && !krakenSocket && currentRefreshMs === krakenUiTickMs) {
-        scheduleRefresh(biquoteRefreshMs);
+        scheduleRefresh(refreshBySource.biquote);
       }
       status('stale', '即時行情暫時無法更新');
       if (!bars.length) message('目前無法取得行情，請重試或切換其他資料來源。', true);
@@ -1790,6 +1811,8 @@ function changeSelection() {
   activeRequest = undefined;
   stopKrakenStream();
   exitReplay(false);
+  selectedRange = undefined;
+  syncRangeLines();
   selection = {
     pair: pairInput.value,
     interval: intervalInputs.find((input) => input.checked).value,
@@ -1822,7 +1845,7 @@ function changeSelection() {
     message('');
     status('idle', '目前顯示模擬行情');
   } else {
-    const labelMap = { live: '自動行情', oanda: 'OANDA', twelvedata: 'Twelve Data' };
+    const labelMap = { live: '自動行情', oanda: 'OANDA', twelvedata: 'Twelve Data', biquote: 'biquote' };
     $('source-label').textContent = labelMap[selection.source] ?? '即時外匯';
     scheduleRefresh();
     message('正在載入行情…');
@@ -1830,6 +1853,109 @@ function changeSelection() {
     void refresh(true);
   }
 }
+
+function openRangeMatch(result) {
+  pairInput.value = result.pair;
+  sourceInput.value = 'biquote';
+  intervalInputs.find((input) => input.value === result.interval).checked = true;
+  changeSelection();
+  selectedRange = result;
+  $('chart').scrollIntoView({ block: 'nearest' });
+}
+
+function renderRangeMatches(matches, list) {
+  const formatter = new Intl.DateTimeFormat('zh-TW', {
+    month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  });
+  matches.sort((a, b) => b.formedAt - a.formedAt || a.pair.localeCompare(b.pair));
+
+  for (const result of matches) {
+    const row = document.createElement('li');
+    const button = document.createElement('button');
+    const instrument = document.createElement('strong');
+    const bounds = document.createElement('span');
+    const time = document.createElement('span');
+    button.type = 'button';
+    button.className = 'button range-match';
+    instrument.textContent = `${result.pair} · ${intervalMeta[result.interval].label}`;
+    const digits = quoteDigits[result.pair];
+    bounds.textContent = `上緣 ${result.upper.toFixed(digits)} · 下緣 ${result.lower.toFixed(digits)}`;
+    time.textContent = `成形 ${formatter.format(result.formedAt * 1_000)}`;
+    button.append(instrument, bounds, time);
+    button.addEventListener('click', () => openRangeMatch(result));
+    row.append(button);
+    list.append(row);
+  }
+  list.hidden = !matches.length;
+}
+
+async function runRangeScan() {
+  const button = $('range-scan-run');
+  const status = $('range-scan-status');
+  const list = $('range-scan-results');
+  const intervals = scanIntervalInputs.filter((input) => input.checked).map((input) => input.value);
+  if (button.disabled) return;
+  list.replaceChildren();
+  list.hidden = true;
+  if (!intervals.length) {
+    status.textContent = '請至少選擇一個掃描週期。';
+    return;
+  }
+
+  const jobs = [...pairInput.options].flatMap(({ value: pair }) => intervals.map((interval) => ({ pair, interval })));
+  const asOf = Math.floor(Date.now() / 1_000);
+  const matches = [];
+  let cursor = 0;
+  let checked = 0;
+  let failed = 0;
+  let unavailable = 0;
+  let rateLimited = false;
+  button.disabled = true;
+  for (const input of scanIntervalInputs) input.disabled = true;
+  status.textContent = `掃描中 · 0 / ${jobs.length}`;
+
+  async function scanNext() {
+    while (!rateLimited && cursor < jobs.length) {
+      const { pair, interval } = jobs[cursor++];
+      const request = new AbortController();
+      const timeout = setTimeout(() => request.abort(), 8_000);
+      try {
+        const { candles: data } = await fetchBiquote(pair, interval, request.signal, { closedOnly: true });
+        const { match, ready } = scanFreshConsolidation(data, intervalMeta[interval].stepSec, asOf);
+        if (ready) checked++;
+        else unavailable++;
+        if (match) matches.push({ ...match, pair, interval });
+      } catch (error) {
+        failed++;
+        if (error.code === 429) rateLimited = true;
+      } finally {
+        clearTimeout(timeout);
+      }
+      const completed = checked + unavailable + failed;
+      if (completed % 8 === 0 || completed === jobs.length) {
+        status.textContent = `掃描中 · ${completed} / ${jobs.length}`;
+      }
+    }
+  }
+
+  try {
+    await Promise.all(Array.from({ length: Math.min(8, jobs.length) }, scanNext));
+    renderRangeMatches(matches, list);
+    const summary = [
+      `已判讀 ${checked} / ${jobs.length} 組`,
+      matches.length ? `找到 ${matches.length} 組剛成形的盤整` : '沒找到剛成形的盤整',
+    ];
+    if (unavailable) summary.push(`${unavailable} 組資料較舊或不足`);
+    if (failed) summary.push(`${failed} 組載入失敗`);
+    if (rateLimited) summary.push('來源暫時限流');
+    status.textContent = summary.join(' · ');
+  } finally {
+    button.disabled = false;
+    for (const input of scanIntervalInputs) input.disabled = false;
+  }
+}
+
+$('range-scan-run').addEventListener('click', runRangeScan);
 
 apiKeyToggle.addEventListener('click', () => {
   apiKeyPanel.hidden = !apiKeyPanel.hidden;

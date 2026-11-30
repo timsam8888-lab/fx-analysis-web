@@ -5,9 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、布林通道、RSI、ADX、均值回歸即時回測。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261130f">
+  <link rel="stylesheet" href="./style.css?v=20261130i">
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./app.js?v=20261130h"></script>
+  <script defer src="./range-scan.js?v=20261130i"></script>
+  <script defer src="./app.js?v=20261130i"></script>
 </head>
 <body>
   <header class="site-header">
@@ -21,6 +22,20 @@
       <h1>外匯技術分析</h1>
       <p id="refresh-note">每 1 秒自動更新（即時串流）</p>
     </div>
+    <section class="range-scan" aria-labelledby="range-scan-heading">
+      <div class="range-scan-head">
+        <h2 id="range-scan-heading">橫盤盤整掃描</h2>
+        <fieldset class="range-scan-periods">
+          <legend>掃描週期</legend>
+          <label class="indicator"><input type="checkbox" name="scan-interval" value="1m" checked>1 分</label>
+          <label class="indicator"><input type="checkbox" name="scan-interval" value="5m" checked>5 分</label>
+          <label class="indicator"><input type="checkbox" name="scan-interval" value="30m" checked>30 分</label>
+        </fieldset>
+        <button type="button" class="button button-primary" id="range-scan-run">掃描剛成形</button>
+      </div>
+      <p id="range-scan-status" class="range-scan-status" role="status">從已收盤的 K 線找出上下緣各碰觸兩次、尚未收盤突破的盤整。</p>
+      <ul id="range-scan-results" class="range-scan-results" aria-label="盤整掃描結果" hidden></ul>
+    </section>
     <section class="workspace" aria-label="外匯行情圖表">
       <div class="toolbar">
         <div class="control pair-control">
@@ -70,6 +85,7 @@
               <option value="live" selected>自動行情</option>
               <option value="oanda">OANDA（專業即時）</option>
               <option value="twelvedata">Twelve Data</option>
+              <option value="biquote">biquote</option>
               <option value="demo">示範資料</option>
             </select>
           </div>

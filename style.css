@@ -28,6 +28,17 @@ button:disabled { cursor: default; opacity: .5; }
 .page-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 30px 0 20px; }
 h1 { margin: 0; font-size: clamp(1.65rem, 3vw, 2.15rem); letter-spacing: -.04em; font-weight: 760; }
 .page-heading p { margin: 0; color: var(--muted); font-size: .875rem; }
+.range-scan { background: #fff; border: 1px solid var(--border); border-radius: 13px; padding: 14px 18px; margin-bottom: 14px; }
+.range-scan-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 20px; }
+.range-scan-head h2 { font-size: 1rem; margin: 0 auto 0 0; }
+.range-scan-periods { display: flex; gap: 10px 14px; flex-wrap: wrap; padding: 0; margin: 0; border: 0; }
+.range-scan-periods legend { float: left; margin: 0; }
+.range-scan-status { color: var(--muted); font-size: .875rem; margin: 10px 0 0; }
+.range-scan-results { list-style: none; padding: 0; margin: 10px 0 0; max-height: 14rem; overflow: auto; }
+.range-scan-results li + li { margin-top: 5px; }
+.range-match { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 14px; width: 100%; text-align: left; white-space: normal; }
+.range-match span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.range-match span:last-child { margin-left: auto; }
 .workspace { background: #fff; border: 1px solid var(--border); border-radius: 15px; box-shadow: 0 3px 14px #142e4e08; overflow: hidden; }
 .toolbar { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(360px, 2.5fr) minmax(185px, 1.2fr); align-items: end; gap: 14px 20px; padding: 18px 22px 14px; border-bottom: 1px solid var(--border); background: #fbfcfe; }
 .indicator-control { grid-column: 1 / -1; padding-top: 10px; border-top: 1px solid #e9eff6; }
