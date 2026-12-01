@@ -5,11 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261201sidecard">
+  <link rel="stylesheet" href="./style.css?v=passive1">
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261201sidecard"></script>
   <script defer src="./macro-calendar.js?v=20261201sidecard"></script>
-  <script defer src="./app.js?v=20261201sidecard"></script>
+  <script defer src="./app.js?v=passive1"></script>
+  <script defer src="./passive-orb.js?v=1"></script>
+  <script defer src="./passive-panel.js?v=1"></script>
 </head>
 <body>
   <header class="site-header">
@@ -111,6 +113,21 @@
         <div id="macro-week-grid" class="macro-week-grid" aria-label="週一至週五重大財經事件表"></div>
       </div>
     </section>
+    <section class="range-scan passive-panel" aria-labelledby="passive-heading">
+      <h2 id="passive-heading">被動操作 · 金銀 ORB 五分盤</h2>
+      <p>回踩收盤確認後，下一根開盤評估進場。原結構停損與 2.5R 目標固定，扣成本後至少有 2R 才符合模擬進場條件。</p>
+      <div id="passive-performance" aria-live="polite">正在讀取回測…</div>
+      <div class="range-scan-actions"><button type="button" class="button" id="passive-run">掃描一次</button>
+        <button type="button" class="button" id="passive-auto" aria-pressed="false">開始持續觀察</button></div>
+      <p id="passive-status" role="status">開啟本頁後可每 30 秒掃描。負期望品種只保留觀察紀錄。</p>
+      <details><summary>券商規格與風險預算</summary>
+        <div id="passive-specs"></div>
+        <p>手續費以每盎司來回美元計。手數依步進向下取整，低於最低手數即略過。</p>
+      </details>
+      <h3>訊號與模擬成交紀錄</h3>
+      <div id="passive-journal"></div>
+    </section>
+    <details class="legacy-scans"><summary>其他策略掃描（手動選用）</summary>
     <section class="range-scan strategy-scan fx-strat-scan" aria-labelledby="strat-scan-heading">
       <div class="range-scan-head">
         <h2 id="strat-scan-heading"><span class="scan-badge scan-badge-strat">FX 外匯專屬</span>方案一／三／六 ＆ 智慧篩選</h2>
@@ -126,8 +143,8 @@
         </fieldset>
         <div class="select-wrap compact-select">
           <select id="strat-scan-pattern" aria-label="外匯專屬策略掃描模式">
-            <option value="auto-signal" selected>★ FX 智慧篩選 · 自動派駐一／三／六（含熔斷）</option>
-            <option value="all-fx-strat">全部外匯策略（方案一＋三＋六）</option>
+            <option value="auto-signal">★ FX 智慧篩選 · 自動派駐一／三／六（含熔斷）</option>
+            <option value="all-fx-strat" selected>全部外匯策略（方案一＋三＋六）</option>
             <option value="smc-bull">方案一 · SMC 獵殺＋FVG 做多 (3R)</option>
             <option value="smc-bear">方案一 · SMC 獵殺＋FVG 做空 (3R)</option>
             <option value="st3-bull">方案三 · 三重 ST 共振做多 (3R)</option>
@@ -160,8 +177,8 @@
         </fieldset>
         <div class="select-wrap compact-select">
           <select id="metal-scan-pattern" aria-label="貴金屬專屬策略掃描模式">
-            <option value="auto-signal" selected>★ 金銀智慧篩選 · 自動派駐二／四／五（含熔斷）</option>
-            <option value="all-metal-strat">全部貴金屬策略（方案二＋四＋五）</option>
+            <option value="auto-signal">★ 金銀智慧篩選 · 自動派駐二／四／五（含熔斷）</option>
+            <option value="all-metal-strat" selected>全部貴金屬策略（方案二＋四＋五）</option>
             <option value="orb-bull">方案二 · 亞盤箱型 ORB 做多 (3R)</option>
             <option value="orb-bear">方案二 · 亞盤箱型 ORB 做空 (3R)</option>
             <option value="smt-bull">方案四 · 金銀雙生 SMT 背離＋CISD 做多 (3.5R) ★</option>
@@ -179,6 +196,7 @@
       <p id="metal-scan-status" class="range-scan-status" role="status">專掃黃金（XAU/USD）與白銀（XAG/USD）：同步比對金銀雙生 K 線，在「方案二 亞盤ORB (3R) ⇄ 方案四 金銀SMT背離 (3.5R) ⇄ 方案五 關鍵區影線拒絕 (3.5R)」間智慧篩選並標出 SL／TP。</p>
       <ul id="metal-scan-results" class="range-scan-results" aria-label="貴金屬專屬策略掃描結果" hidden></ul>
     </section>
+    </details>
     <section class="range-scan basic-scan" aria-labelledby="range-scan-heading">
       <div class="range-scan-head">
         <h2 id="range-scan-heading"><span class="scan-badge scan-badge-basic">基礎型態</span>經典技術分析掃描</h2>
@@ -394,8 +412,8 @@
         <div class="smc-head">
           <div class="smc-title-group">
             <div class="threshold-toggle strategy-switch" role="group" aria-label="策略方案切換">
-              <label><input type="radio" name="strategy-mode" value="auto" checked><span id="auto-mode-label">★ FX 智慧篩選（一／三／六）</span></label>
-              <label data-strat-group="fx"><input type="radio" name="strategy-mode" value="smc"><span>方案一：SMC 獵殺 (3R)</span></label>
+              <label><input type="radio" name="strategy-mode" value="auto"><span id="auto-mode-label">★ FX 智慧篩選（一／三／六）</span></label>
+              <label data-strat-group="fx"><input type="radio" name="strategy-mode" value="smc" checked><span>方案一：SMC 獵殺 (3R)</span></label>
               <label data-strat-group="fx"><input type="radio" name="strategy-mode" value="st3"><span>方案三：三重 ST (3R)</span></label>
               <label data-strat-group="fx"><input type="radio" name="strategy-mode" value="don"><span>方案六：唐奇安壓縮 (3.5R)</span></label>
               <label data-strat-group="metal" hidden><input type="radio" name="strategy-mode" value="orb"><span>方案二：亞盤 ORB (3R)</span></label>

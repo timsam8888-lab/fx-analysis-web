@@ -808,7 +808,7 @@ function syncAssetStrategyTabs(pair = selection?.pair ?? 'EUR/USD') {
   if (!showAll) {
     const cur = getStrategyMode();
     if ((isMetal && fxDedicatedModes.has(cur)) || (!isMetal && metalDedicatedModes.has(cur))) {
-      for (const input of strategyModeInputs) input.checked = input.value === 'auto';
+      for (const input of strategyModeInputs) input.checked = input.value === (isMetal ? 'orb' : 'smc');
     }
   }
 }

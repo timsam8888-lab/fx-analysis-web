@@ -470,3 +470,15 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 
 
 
+
+.passive-panel h2, .passive-panel h3 { margin: .5rem 0; }
+.passive-panel p, .passive-panel summary, .legacy-scans > summary { margin: .55rem 0; }
+.passive-panel summary, .legacy-scans > summary { cursor: pointer; }
+.passive-panel table { border-collapse: collapse; width: 100%; }
+.passive-panel td, .passive-panel th { padding: .35rem .5rem; text-align: left; border-bottom: 1px solid #d6e2ec; }
+.passive-panel fieldset { margin: .55rem 0; border: 1px solid #d6e2ec; border-radius: .5rem; }
+.passive-panel label { display: inline-flex; flex-direction: column; gap: .2rem; margin: .3rem .55rem .3rem 0; }
+.passive-panel input { width: 8em; padding: .4rem; }
+#passive-performance { overflow-x: auto; }
+#passive-journal { max-height: 32rem; overflow-y: auto; }
+.legacy-scans { margin: .65rem 0; }
