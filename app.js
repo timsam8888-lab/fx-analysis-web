@@ -801,8 +801,10 @@ function syncSmcLiveZoneLines() {
     return;
   }
   const endTime = bars.at(-1).time;
+  const rawStart = setup.fvgStartTime ?? setup.entryTime ?? setup.fillTime ?? endTime;
+  const startTime = compareTime(rawStart, endTime) < 0 ? rawStart : endTime;
   const isOpenPos = Boolean(strat.openPosition);
-  const sig = `${selection.pair}:${mode}:${isOpenPos ? 'pos' : 'pend'}:${setup.fvgStartTime}:${endTime}:${setup.fvgTop.toFixed(6)}:${setup.fvgBottom.toFixed(6)}:${setup.entry.toFixed(6)}`;
+  const sig = `${selection.pair}:${mode}:${isOpenPos ? 'pos' : 'pend'}:${startTime}:${endTime}:${setup.fvgTop.toFixed(6)}:${setup.fvgBottom.toFixed(6)}:${setup.entry.toFixed(6)}`;
   if (sig === lastSmcZoneSig && smcLiveZoneSeries.length) return;
   clearSmcLiveZoneLines();
 
@@ -813,20 +815,22 @@ function syncSmcLiveZoneLines() {
       ? (setup.dir === 1 ? '#d97706' : '#9333ea')
       : (setup.dir === 1 ? '#0d9488' : '#d97706');
   const modePrefix = getStrategyPrefix(mode);
-  for (const val of [setup.fvgTop, setup.fvgBottom]) {
-    const s = chart.addSeries(library.LineSeries, {
-      color: zoneColor,
-      lineWidth: 2,
-      lineStyle: library.LineStyle.Dashed,
-      priceLineVisible: false,
-      lastValueVisible: false,
-      crosshairMarkerVisible: false,
-    });
-    s.setData([
-      { time: setup.fvgStartTime, value: val },
-      { time: endTime, value: val },
-    ]);
-    smcLiveZoneSeries.push(s);
+  if (compareTime(startTime, endTime) < 0) {
+    for (const val of [setup.fvgTop, setup.fvgBottom]) {
+      const s = chart.addSeries(library.LineSeries, {
+        color: zoneColor,
+        lineWidth: 2,
+        lineStyle: library.LineStyle.Dashed,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        crosshairMarkerVisible: false,
+      });
+      s.setData([
+        { time: startTime, value: val },
+        { time: endTime, value: val },
+      ]);
+      smcLiveZoneSeries.push(s);
+    }
   }
   smcLivePriceLines.push(
     candles.createPriceLine({
@@ -1245,12 +1249,13 @@ function applyAnalysisToChart(incremental = false) {
 
   const mode = getStrategyMode();
   const activeStrat = getActiveStrategyResult();
-  const combinedMarkers = replay.active
+  const combinedMarkers = (replay.active
     ? [
-        ...replay.markers.filter((m) => compareTime(m.time, bars.at(-1).time) <= 0),
-        ...(!replay.pickStart && replay.patternMarker && compareTime(replay.patternMarker.time, bars.at(-1).time) <= 0 ? [replay.patternMarker] : []),
+        ...replay.markers.filter((m) => m && m.time != null && compareTime(m.time, bars.at(-1).time) <= 0),
+        ...(!replay.pickStart && replay.patternMarker && replay.patternMarker.time != null && compareTime(replay.patternMarker.time, bars.at(-1).time) <= 0 ? [replay.patternMarker] : []),
       ].sort((a, b) => compareTime(a.time, b.time))
-    : (smcToggle?.checked ? (activeStrat?.markers ?? []) : []);
+    : (smcToggle?.checked ? (activeStrat?.markers ?? []) : []))
+    .filter((m) => m && m.time != null);
   const sig = `${replay.active ? 'R' : 'L'}:${mode}:${Boolean(smcToggle?.checked)}:${combinedMarkers.length}:${combinedMarkers.at(-1)?.time ?? ''}:${combinedMarkers.at(-1)?.text ?? ''}:${replay.patternMarker?.time ?? ''}:${replay.patternMarker?.text ?? ''}`;
   if (sig !== lastMarkerSignature) {
     candleMarkers.setMarkers(combinedMarkers);
@@ -3476,7 +3481,7 @@ function changeSelection() {
 
 function openRangeMatch(result) {
   pairInput.value = result.pair;
-  sourceInput.value = 'biquote';
+  if (sourceInput.value === 'demo') sourceInput.value = 'live';
   intervalInputs.find((input) => input.value === result.interval).checked = true;
   const isStrategyMatch = result.kind === 'auto-signal'
     || result.kind?.startsWith('smc-')
