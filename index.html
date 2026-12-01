@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、SMA 20、布林通道、RSI、ADX、型態掃描與下單 SL/TP 試算。">
+  <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、SMC 流動性獵殺＋FVG 策略回測、型態掃描與下單 SL/TP 試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261130s">
+  <link rel="stylesheet" href="./style.css?v=20261201smc1">
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261130w"></script>
-  <script defer src="./app.js?v=20261130as"></script>
+  <script defer src="./range-scan.js?v=20261201smc1"></script>
+  <script defer src="./app.js?v=20261201smc1"></script>
 </head>
 <body>
   <header class="site-header">
@@ -27,9 +27,9 @@
         <h2 id="range-scan-heading">型態掃描</h2>
         <fieldset class="range-scan-periods">
           <legend>掃描週期</legend>
-          <label class="indicator"><input type="radio" name="scan-interval" value="1m" checked>1 分</label>
+          <label class="indicator"><input type="radio" name="scan-interval" value="1m">1 分</label>
           <label class="indicator"><input type="radio" name="scan-interval" value="3m">3 分</label>
-          <label class="indicator"><input type="radio" name="scan-interval" value="5m">5 分</label>
+          <label class="indicator"><input type="radio" name="scan-interval" value="5m" checked>5 分</label>
           <label class="indicator"><input type="radio" name="scan-interval" value="15m">15 分</label>
           <label class="indicator"><input type="radio" name="scan-interval" value="30m">30 分</label>
           <label class="indicator"><input type="radio" name="scan-interval" value="1h">1 小時</label>
@@ -38,6 +38,8 @@
         <div class="select-wrap compact-select">
           <select id="range-scan-pattern" aria-label="掃描型態">
             <option value="all">全部型態</option>
+            <option value="smc-bull">SMC 獵殺＋FVG 做多 ★</option>
+            <option value="smc-bear">SMC 獵殺＋FVG 做空 ★</option>
             <option value="box">橫盤箱型</option>
             <option value="ascending-triangle">上升三角形</option>
             <option value="descending-triangle">下降三角形</option>
@@ -52,7 +54,7 @@
           <label class="indicator"><input type="checkbox" id="range-scan-sound" checked>提示音</label>
         </div>
       </div>
-      <p id="range-scan-status" class="range-scan-status" role="status">使用已收盤的 K 線掃描剛成形的型態（單選週期，可開啟自動持續掃描）。</p>
+      <p id="range-scan-status" class="range-scan-status" role="status">使用已收盤的 K 線掃描剛成形的型態（支援 SMC 獵殺＋FVG 待回踩 S1 與回踩進場 S2，可開啟自動持續掃描）。</p>
       <ul id="range-scan-results" class="range-scan-results" aria-label="型態掃描結果" hidden></ul>
     </section>
     <section class="workspace" aria-label="外匯行情圖表">
@@ -87,12 +89,12 @@
           <div class="segments">
             <label><input type="radio" name="interval" value="1m"><span>1分</span></label>
             <label><input type="radio" name="interval" value="3m"><span>3分</span></label>
-            <label><input type="radio" name="interval" value="5m"><span>5分</span></label>
+            <label><input type="radio" name="interval" value="5m" checked><span>5分</span></label>
             <label><input type="radio" name="interval" value="15m"><span>15分</span></label>
             <label><input type="radio" name="interval" value="30m"><span>30分</span></label>
             <label><input type="radio" name="interval" value="1h"><span>1時</span></label>
             <label><input type="radio" name="interval" value="4h"><span>4時</span></label>
-            <label><input type="radio" name="interval" value="1d" checked><span>日線</span></label>
+            <label><input type="radio" name="interval" value="1d"><span>日線</span></label>
           </div>
         </fieldset>
         <div class="control source-control">
@@ -108,11 +110,13 @@
           </div>
         </div>
         <fieldset class="control indicator-control">
-          <legend>技術指標</legend>
+          <legend>技術指標與方案一策略</legend>
           <div class="indicators">
             <label class="indicator"><input id="sma20" type="checkbox" checked><span class="indicator-line blue"></span>SMA 20</label>
-            <label class="indicator"><input id="bb" type="checkbox" checked><span class="indicator-line indigo dashed"></span>布林通道 (20, 2σ)</label>
+            <label class="indicator"><input id="ema200" type="checkbox" checked><span class="indicator-line amber"></span>EMA 200</label>
+            <label class="indicator"><input id="bb" type="checkbox"><span class="indicator-line indigo dashed"></span>布林通道 (20, 2σ)</label>
             <label class="indicator"><input id="osc" type="checkbox" checked><span class="indicator-line violet"></span>RSI 14 / <span class="indicator-line orange"></span>ADX 14</label>
+            <label class="indicator"><input id="smc-toggle" type="checkbox" checked><span class="indicator-line teal"></span>SMC 獵殺+FVG（方案一）</label>
           </div>
         </fieldset>
       </div>
@@ -210,6 +214,8 @@
             <label><input type="radio" name="plan-preset" value="100"><span>-100/+300</span></label>
             <label><input type="radio" name="plan-preset" value="150"><span>-150/+450</span></label>
           </div>
+          <button type="button" id="plan-apply-smc" class="button button-sm button-teal" hidden title="將最新 SMC 獵殺+FVG 的掛單價、結構硬停損與 3R 停利直接帶入試算">套用 SMC 結構 1:3</button>
+          <span id="plan-smc-tag" class="plan-smc-tag" hidden></span>
           <label class="indicator order-plan-chart-toggle"><input type="checkbox" id="plan-lines" checked>畫出 SL/TP 線</label>
         </div>
         <div class="order-plan-metrics">
@@ -217,7 +223,7 @@
             <label for="plan-entry-input">基準價</label>
             <input id="plan-entry-input" class="plan-entry-input" type="number" step="any" inputmode="decimal" placeholder="跟隨現價" aria-label="自訂進場基準價">
             <button type="button" id="plan-lock" class="button button-sm" title="帶入目前現價並鎖定，方便切換方案比對">鎖定現價</button>
-            <button type="button" id="plan-live" class="button button-sm" hidden title="清除自訂價，恢復跟隨即時行情">恢復即時</button>
+            <button type="button" id="plan-live" class="button button-sm" hidden title="清除自訂價與 SMC 結構鎖定，恢復跟隨即時行情">恢復即時</button>
           </span>
           <span>現價 <b id="plan-entry">—</b></span>
           <span>建議手數 <b id="plan-lots">—</b></span>
@@ -226,14 +232,89 @@
           <span>約需押金 <b id="plan-margin">—</b></span>
         </div>
       </div>
+      <div id="smc-bar" class="smc-bar" aria-label="方案一 SMC 流動性獵殺＋FVG 策略與即時回測">
+        <div class="smc-head">
+          <div class="smc-title-group">
+            <strong>方案一：SMC 流動性獵殺 ＋ FVG 回踩</strong>
+            <span id="smc-session-badge" class="smc-badge" data-tone="neutral">判讀中…</span>
+            <button type="button" id="smc-pending-pill" class="smc-pending-pill" hidden title="點擊將此筆 SMC 待回踩/持倉結構直接帶入上方 100u 下單參考"></button>
+          </div>
+          <div class="smc-controls">
+            <div class="threshold-toggle" role="group" aria-label="SMC 時段濾網">
+              <label><input type="radio" name="smc-kz" value="kz" checked><span>歐美 Killzone</span></label>
+              <label><input type="radio" name="smc-kz" value="all"><span>全時段</span></label>
+            </div>
+            <div class="threshold-toggle" role="group" aria-label="SMC 趨勢保護">
+              <label><input type="radio" name="smc-trend" value="guard" checked><span>EMA200 順勢保護</span></label>
+              <label><input type="radio" name="smc-trend" value="both"><span>雙向全開</span></label>
+            </div>
+            <div class="threshold-toggle" role="group" aria-label="FVG 掛單位置">
+              <label><input type="radio" name="smc-entry" value="mid" checked><span>FVG 50% 中軸</span></label>
+              <label><input type="radio" name="smc-entry" value="edge"><span>FVG 缺口邊緣</span></label>
+            </div>
+            <div class="threshold-toggle" role="group" aria-label="SMC 出場策略">
+              <label><input type="radio" name="smc-exit" value="fixed3r" checked><span>固定 3R</span></label>
+              <label><input type="radio" name="smc-exit" value="runner"><span>1.5R減半＋移動(無保本)</span></label>
+            </div>
+          </div>
+        </div>
+        <div class="smc-metrics">
+          <span>回測成交 <b id="smc-trades">—</b></span>
+          <span>勝率 <b id="smc-winrate">—</b></span>
+          <span>獲利因子 PF <b id="smc-pf">—</b></span>
+          <span>累計風報 <b id="smc-netr">—</b></span>
+          <span>淨點數 <b id="smc-netpips">—</b></span>
+          <span>100u (5%/R) 試算 <b id="smc-equity">—</b></span>
+          <span class="smc-actions-right">
+            <button type="button" id="smc-load-more" class="button button-sm" title="往前抓取更早的歷史 K 線以擴大回測樣本數">＋擴充歷史 K 棒</button>
+            <button type="button" id="smc-drawer-toggle" class="button button-sm">展開明細與 R 曲線</button>
+          </span>
+          <span class="smc-note">規則：掃前低/前高或區間流動性 → 位移收復＋CHoCH＋三根 K 失衡缺口 (FVG) → 限價回踩進場 · 硬停損設於獵殺極值外（不提早推保本）</span>
+        </div>
+      </div>
       <div class="chart-frame">
-        <div id="chart" class="has-oscillator" role="img" aria-label="外匯 K 線、布林通道與 RSI/ADX 副圖"></div>
+        <div id="chart" class="has-oscillator" role="img" aria-label="外匯 K 線、SMC FVG 區間與 RSI/ADX 副圖"></div>
         <div id="chart-message" class="chart-message" aria-live="polite"><span id="message-text">正在載入行情…</span><button type="button" id="retry" class="button" hidden>重試載入</button></div>
       </div>
       <div id="osc-legend" class="osc-legend" aria-label="副圖指標說明">
         <span class="osc-legend-item"><span class="indicator-line violet"></span><b class="violet-text">紫線：RSI(14)</b> 相對強弱指標（&gt;70 超買、&lt;30 超賣）</span>
         <span class="osc-legend-item"><span class="indicator-line orange"></span><b class="orange-text">橘線：ADX(14)</b> 趨勢強度指標（&lt;25 盤整、≥25 趨勢）</span>
+        <span class="osc-legend-item"><span class="indicator-line amber"></span><b class="amber-text">褐線：EMA(200)</b> 機構多空分水嶺</span>
       </div>
+      <section id="backtest-drawer" class="backtest-drawer" aria-label="SMC 方案一歷史回測明細與資金曲線" hidden>
+        <div class="bt-drawer-head">
+          <div>
+            <h3 id="bt-drawer-title">方案一（SMC 獵殺＋FVG）歷史回測明細與累計 R 曲線</h3>
+            <p class="bt-drawer-sub">已扣除點差並採最嚴格同根 K 棒止損優先；點擊任一筆交易列可自動定位圖表並畫出該筆 FVG 缺口與 SL/TP 線</p>
+          </div>
+          <div class="bt-kpis">
+            <span>總淨風報 <b id="bt-kpi-netr">—</b></span>
+            <span>最大回撤 <b id="bt-kpi-dd">—</b></span>
+            <span>平均獲利 <b id="bt-kpi-avgwin">—</b></span>
+            <span>平均虧損 <b id="bt-kpi-avgloss">—</b></span>
+          </div>
+        </div>
+        <div id="equity-curve-wrap" class="equity-curve-wrap" aria-label="累計風報 R 資金曲線"></div>
+        <div class="trade-table-wrap">
+          <table class="trade-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>方向</th>
+                <th>模型 · 時段</th>
+                <th>進場時間</th>
+                <th>進場價</th>
+                <th>硬停損 SL</th>
+                <th>出場時間</th>
+                <th>出場價 · 原因</th>
+                <th>單筆 R</th>
+                <th>累計 R（點數）</th>
+              </tr>
+            </thead>
+            <tbody id="trade-tbody"></tbody>
+          </table>
+        </div>
+      </section>
       <footer class="chart-footer">
         <span id="date-range"></span>
         <span id="freshness" role="status"></span>
