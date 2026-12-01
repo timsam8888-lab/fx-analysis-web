@@ -17,6 +17,8 @@ const scanPatternInput = $('range-scan-pattern');
 const scanAutoBtn = $('range-scan-auto');
 const scanSoundInput = $('range-scan-sound');
 const scanPatternLabels = {
+  'smc-bull': 'SMC 獵殺＋FVG 做多',
+  'smc-bear': 'SMC 獵殺＋FVG 做空',
   box: '橫盤箱型',
   'ascending-triangle': '上升三角形',
   'descending-triangle': '下降三角形',
@@ -25,6 +27,8 @@ const scanPatternLabels = {
   'pullback-buy': '回後買上漲',
 };
 const patternScanners = {
+  'smc-bull': (data, step, asOf, isClosed) => scanFreshSmcBull(data, step, asOf, isClosed),
+  'smc-bear': (data, step, asOf, isClosed) => scanFreshSmcBear(data, step, asOf, isClosed),
   box: (data, step, asOf, isClosed) => scanFreshConsolidation(data, step, asOf, isClosed),
   'ascending-triangle': (data, step, asOf) => scanFreshAscendingTriangle(data, step, asOf),
   'descending-triangle': (data, step, asOf) => scanFreshDescendingTriangle(data, step, asOf),
@@ -38,8 +42,21 @@ const planLinesToggle = $('plan-lines');
 const planEntryInput = $('plan-entry-input');
 const planLockBtn = $('plan-lock');
 const planLiveBtn = $('plan-live');
+const planApplySmcBtn = $('plan-apply-smc');
+const planSmcTag = $('plan-smc-tag');
+const ema200Toggle = $('ema200');
 const bbToggle = $('bb');
 const oscToggle = $('osc');
+const smcToggle = $('smc-toggle');
+const smcBar = $('smc-bar');
+const smcKzInputs = [...document.querySelectorAll('[name="smc-kz"]')];
+const smcTrendInputs = [...document.querySelectorAll('[name="smc-trend"]')];
+const smcEntryInputs = [...document.querySelectorAll('[name="smc-entry"]')];
+const smcExitInputs = [...document.querySelectorAll('[name="smc-exit"]')];
+const smcPendingPill = $('smc-pending-pill');
+const smcLoadMoreBtn = $('smc-load-more');
+const smcDrawerToggle = $('smc-drawer-toggle');
+const backtestDrawer = $('backtest-drawer');
 const chartEl = $('chart');
 const apiKeyToggle = $('api-key-toggle');
 const apiKeyPanel = $('api-key-panel');
@@ -109,7 +126,7 @@ const oandaHosts = {
 const intervalMeta = {
   '1m': { label: '1分線', intraday: true, stepSec: 60, initialBars: 120, td: '1min', tdSize: '500', kraken: '1', oanda: 'M1', oandaCount: '1000', maxWick: 0.008 },
   '3m': { label: '3分線', intraday: true, stepSec: 180, initialBars: 120, visibleBars: 60, td: '1min', tdSize: '1545', kraken: '1', oanda: 'M1', oandaCount: '1545', maxWick: 0.009, aggregateFrom: '1m' },
-  '5m': { label: '5分線', intraday: true, stepSec: 300, initialBars: 120, td: '5min', tdSize: '500', kraken: '5', oanda: 'M5', oandaCount: '1000', maxWick: 0.01 },
+  '5m': { label: '5分線', intraday: true, stepSec: 300, initialBars: 120, td: '5min', tdSize: '1500', kraken: '5', oanda: 'M5', oandaCount: '1500', maxWick: 0.01 },
   '15m': { label: '15分線', intraday: true, stepSec: 900, initialBars: 120, td: '15min', tdSize: '500', kraken: '15', oanda: 'M15', oandaCount: '1000', maxWick: 0.011 },
   '30m': { label: '30分線', intraday: true, stepSec: 1800, initialBars: 120, td: '30min', tdSize: '500', kraken: '30', oanda: 'M30', oandaCount: '1000', maxWick: 0.012 },
   '1h': { label: '1小時線', intraday: true, stepSec: 3600, initialBars: 140, td: '1h', tdSize: '500', kraken: '60', oanda: 'H1', oandaCount: '1000', maxWick: 0.015 },
@@ -223,6 +240,14 @@ const means = [
   }),
 }));
 
+const ema200Series = chart.addSeries(library.LineSeries, {
+  color: '#b45309',
+  lineWidth: 2,
+  priceLineVisible: false,
+  lastValueVisible: false,
+  crosshairMarkerVisible: false,
+});
+
 const bbSeries = {
   upper: chart.addSeries(library.LineSeries, {
     color: '#6366f1aa', lineWidth: 1.5, lineStyle: library.LineStyle.Dashed,
@@ -246,9 +271,13 @@ let bars = [];
 let analysis = null;
 let lastMarkerSignature = '';
 let selectedRange;
+let customSmcPlan = null;
 let lastRangeLineSig = '';
+let lastSmcZoneSig = '';
 const rangePriceLines = [];
 const slopedChannelSeries = [];
+const smcLiveZoneSeries = [];
+const smcLivePriceLines = [];
 const replayPosLines = [];
 const replay = {
   active: false,
@@ -560,6 +589,16 @@ function computeTechnicalAnalysis(data) {
     }
   }
 
+  const pair = selection?.pair ?? 'EUR/USD';
+  const pipSize = pipSizes[pair] ?? 0.0001;
+  const spread = backtestSpreads[pair] ?? pipSize;
+  const smcCfg = getSmcConfig();
+  const smc = backtestSmcStrategy(data, {
+    pipSize,
+    spread,
+    ...smcCfg,
+  });
+
   return {
     upperPoints,
     lowerPoints,
@@ -568,6 +607,16 @@ function computeTechnicalAnalysis(data) {
     rsiByTime,
     adxByTime,
     volByTime,
+    smc,
+  };
+}
+
+function getSmcConfig() {
+  return {
+    killzoneOnly: (smcKzInputs.find((i) => i.checked)?.value ?? 'kz') === 'kz',
+    trendGuard: (smcTrendInputs.find((i) => i.checked)?.value ?? 'guard') === 'guard',
+    entryMode: smcEntryInputs.find((i) => i.checked)?.value === 'edge' ? 'edge' : 'mid',
+    exitMode: smcExitInputs.find((i) => i.checked)?.value === 'runner' ? 'runner' : 'fixed3r',
   };
 }
 
@@ -577,32 +626,384 @@ function formatPips(value, signed = true) {
   return `${sign}${value.toFixed(1)} pips`;
 }
 
+function formatRMultiple(value, signed = true) {
+  if (!Number.isFinite(value)) return '—';
+  const sign = signed && value > 0 ? '+' : '';
+  return `${sign}${value.toFixed(2)}R`;
+}
+
+function clearSmcLiveZoneLines() {
+  for (const s of smcLiveZoneSeries.splice(0)) chart.removeSeries(s);
+  for (const l of smcLivePriceLines.splice(0)) candles.removePriceLine(l);
+  lastSmcZoneSig = '';
+}
+
+function syncSmcLiveZoneLines() {
+  if (replay.active || selectedRange || !smcToggle?.checked || !bars.length || !analysis?.smc) {
+    clearSmcLiveZoneLines();
+    return;
+  }
+  const setup = analysis.smc.activePending ?? analysis.smc.openPosition;
+  if (!setup) {
+    clearSmcLiveZoneLines();
+    return;
+  }
+  const endTime = bars.at(-1).time;
+  const isOpenPos = Boolean(analysis.smc.openPosition);
+  const sig = `${selection.pair}:${isOpenPos ? 'pos' : 'pend'}:${setup.fvgStartTime}:${endTime}:${setup.fvgTop.toFixed(6)}:${setup.fvgBottom.toFixed(6)}:${setup.entry.toFixed(6)}`;
+  if (sig === lastSmcZoneSig && smcLiveZoneSeries.length) return;
+  clearSmcLiveZoneLines();
+
+  const zoneColor = setup.dir === 1 ? '#0d9488' : '#d97706';
+  for (const val of [setup.fvgTop, setup.fvgBottom]) {
+    const s = chart.addSeries(library.LineSeries, {
+      color: zoneColor,
+      lineWidth: 2,
+      lineStyle: library.LineStyle.Dashed,
+      priceLineVisible: false,
+      lastValueVisible: false,
+      crosshairMarkerVisible: false,
+    });
+    s.setData([
+      { time: setup.fvgStartTime, value: val },
+      { time: endTime, value: val },
+    ]);
+    smcLiveZoneSeries.push(s);
+  }
+  smcLivePriceLines.push(
+    candles.createPriceLine({
+      price: setup.entry,
+      title: isOpenPos ? `SMC 持倉進場` : `SMC 待回踩掛單`,
+      color: '#245bc0',
+      lineWidth: 1,
+      lineStyle: library.LineStyle.Dotted,
+    }),
+  );
+  lastSmcZoneSig = sig;
+}
+
+function focusSmcTradeOnChart(trade) {
+  if (!bars.length || !trade) return;
+  const startIdx = bars.findIndex((bar) => sameTime(bar.time, trade.fvgStartTime ?? trade.entryTime));
+  const entryIdx = bars.findIndex((bar) => sameTime(bar.time, trade.entryTime));
+  const endIdx = bars.findIndex((bar) => sameTime(bar.time, trade.exitTime));
+  const anchorStart = startIdx >= 0 ? startIdx : entryIdx;
+  if (anchorStart < 0) return;
+  const rightIdx = endIdx >= anchorStart ? endIdx : anchorStart;
+
+  selectedRange = {
+    kind: trade.dir === 1 ? 'smc-bull' : 'smc-bear',
+    upper: trade.fvgTop,
+    lower: trade.fvgBottom,
+    channel: {
+      startTime: trade.fvgStartTime ?? trade.entryTime,
+      endTime: trade.exitTime,
+      upper: trade.fvgTop,
+      lower: trade.fvgBottom,
+    },
+    guideLines: [
+      { price: trade.entry, title: `進場 #${trade.id}`, color: '#245bc0' },
+      { price: trade.slPrice, title: `硬停損 SL`, color: '#b53247' },
+      { price: trade.tpPrice, title: `3R 目標`, color: '#087a67' },
+    ],
+  };
+  clearSmcLiveZoneLines();
+  syncRangeLines();
+
+  const pad = Math.max(12, Math.round((rightIdx - anchorStart) * 0.45));
+  chart.timeScale().setVisibleLogicalRange({
+    from: Math.max(0, anchorStart - pad),
+    to: Math.min(bars.length + 3, rightIdx + pad),
+  });
+  $('chart').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function renderRCurveSvg(trades) {
+  const wrap = $('equity-curve-wrap');
+  if (!wrap) return;
+  if (!trades.length) {
+    wrap.innerHTML = '<div class="equity-empty">目前顯示的 K 線區間內尚無已結算的 SMC 交易紀錄（可按歷史覆盤「＋抓更早 K 棒」或切換「全時段」查看更多樣本）</div>';
+    return;
+  }
+  const values = [0, ...trades.map((t) => t.cumR)];
+  const minV = Math.min(0, ...values);
+  const maxV = Math.max(0, ...values);
+  const span = Math.max(maxV - minV, 1);
+  const W = 740;
+  const H = 155;
+  const padL = 52;
+  const padR = 16;
+  const padT = 16;
+  const padB = 22;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const xAt = (i) => padL + (values.length > 1 ? (i / (values.length - 1)) * plotW : plotW / 2);
+  const yAt = (v) => padT + ((maxV - v) / span) * plotH;
+  const yZero = yAt(0);
+  const pts = values.map((v, i) => `${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`).join(' ');
+  const areaPts = `${xAt(0).toFixed(1)},${yZero.toFixed(1)} ${pts} ${xAt(values.length - 1).toFixed(1)},${yZero.toFixed(1)}`;
+  const finalR = values.at(-1);
+  const stroke = finalR >= 0 ? '#087a67' : '#b53247';
+  const fill = finalR >= 0 ? '#087a671f' : '#b532471f';
+  const dots = values.map((v, i) => {
+    const t = i > 0 ? trades[i - 1] : null;
+    const tip = i === 0
+      ? '起點 0.00R（100.0u）'
+      : `第 ${i} 筆：${formatRMultiple(t.rMultiple)} · 累計 ${formatRMultiple(v)}（${t.simEquity.toFixed(1)}u）`;
+    return `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(v).toFixed(1)}" r="${i === values.length - 1 ? 3.6 : 2.5}" fill="${v >= 0 ? '#087a67' : '#b53247'}"><title>${tip}</title></circle>`;
+  }).join('');
+
+  wrap.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="SMC 方案一累計風報 R 資金曲線">
+      <line x1="${padL}" y1="${yZero.toFixed(1)}" x2="${W - padR}" y2="${yZero.toFixed(1)}" stroke="#cbd5e1" stroke-dasharray="4 3" stroke-width="1"/>
+      <polygon points="${areaPts}" fill="${fill}"/>
+      <polyline points="${pts}" fill="none" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+      ${dots}
+      <text x="${padL - 6}" y="${padT + 4}" text-anchor="end" font-size="10.5" fill="#64748b">+${maxV.toFixed(1)}R</text>
+      <text x="${padL - 6}" y="${yZero.toFixed(1)}" dy="3" text-anchor="end" font-size="10.5" fill="#475569">0R</text>
+      <text x="${padL - 6}" y="${H - padB + 4}" text-anchor="end" font-size="10.5" fill="#64748b">${minV.toFixed(1)}R</text>
+      <text x="${padL}" y="${H - 5}" font-size="10.5" fill="#64748b">起點 100u</text>
+      <text x="${W - padR}" y="${H - 5}" text-anchor="end" font-size="10.5" fill="${stroke}" font-weight="700">累計 ${formatRMultiple(finalR)} · 5%/R 複利約 ${trades.at(-1).simEquity.toFixed(1)}u（${trades.length} 筆）</text>
+    </svg>`;
+}
+
+function renderBacktestDrawer() {
+  if (!backtestDrawer || backtestDrawer.hidden) return;
+  const intervalLabel = intervalMeta[selection?.interval]?.label ?? '';
+  $('bt-drawer-title').textContent = `${selection?.pair ?? ''} ${intervalLabel} · 方案一（SMC 流動性獵殺＋FVG 回踩）${replay.active ? '（覆盤至目前進度）' : ''}`;
+
+  const tbody = $('trade-tbody');
+  tbody.textContent = '';
+  const smc = analysis?.smc;
+  if (!smc || !bars.length) {
+    for (const id of ['bt-kpi-netr', 'bt-kpi-dd', 'bt-kpi-avgwin', 'bt-kpi-avgloss']) {
+      $(id).textContent = '—';
+      $(id).removeAttribute('data-tone');
+    }
+    renderRCurveSvg([]);
+    return;
+  }
+
+  const { stats, trades } = smc;
+  const netEl = $('bt-kpi-netr');
+  netEl.textContent = stats.count ? `${formatRMultiple(stats.netR)}（${formatPips(stats.netPips)}）` : '—';
+  if (stats.count) netEl.dataset.tone = stats.netR >= 0 ? 'good' : 'bad';
+  else netEl.removeAttribute('data-tone');
+
+  const ddEl = $('bt-kpi-dd');
+  ddEl.textContent = stats.count ? `−${stats.maxDdR.toFixed(2)}R` : '—';
+  if (stats.count && stats.maxDdR > 0) ddEl.dataset.tone = 'bad';
+  else ddEl.removeAttribute('data-tone');
+
+  const awEl = $('bt-kpi-avgwin');
+  awEl.textContent = stats.avgWinR != null ? `+${stats.avgWinR.toFixed(2)}R` : '—';
+  if (stats.avgWinR != null) awEl.dataset.tone = 'good';
+  else awEl.removeAttribute('data-tone');
+
+  const alEl = $('bt-kpi-avgloss');
+  alEl.textContent = stats.avgLossR != null ? `−${stats.avgLossR.toFixed(2)}R` : '—';
+  if (stats.avgLossR != null) alEl.dataset.tone = 'bad';
+  else alEl.removeAttribute('data-tone');
+
+  renderRCurveSvg(trades);
+
+  if (!trades.length) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 10;
+    td.style.textAlign = 'center';
+    td.style.color = '#64748b';
+    td.style.padding = '16px';
+    td.textContent = '目前區間內尚無已結算的 SMC 策略交易紀錄';
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+    return;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (let idx = trades.length - 1; idx >= 0; idx--) {
+    const t = trades[idx];
+    const tr = document.createElement('tr');
+    tr.title = '點擊將圖表縮放至此筆交易，並畫出當時的 FVG 缺口與 SL/TP 線';
+    tr.addEventListener('click', () => focusSmcTradeOnChart(t));
+
+    const cells = [
+      { text: String(t.id) },
+      { htmlDir: t.dir },
+      { text: `${t.model} · ${t.sessionZone}` },
+      { text: formatBarTime(t.entryTime) },
+      { text: valueText(t.entry) },
+      { text: valueText(t.slPrice) },
+      { text: formatBarTime(t.exitTime) },
+      { text: `${valueText(t.exit)} (${t.reason})` },
+      { text: formatRMultiple(t.rMultiple), tone: t.rMultiple >= 0 ? 'good' : 'bad' },
+      { text: `${formatRMultiple(t.cumR)} (${formatPips(t.cumPips)})`, tone: t.cumR >= 0 ? 'good' : 'bad' },
+    ];
+    for (const c of cells) {
+      const td = document.createElement('td');
+      if (c.htmlDir) {
+        const span = document.createElement('span');
+        span.className = `trade-dir ${c.htmlDir === 1 ? 'long' : 'short'}`;
+        span.textContent = c.htmlDir === 1 ? '做多' : '做空';
+        td.appendChild(span);
+      } else {
+        td.textContent = c.text;
+        if (c.tone) td.dataset.tone = c.tone;
+      }
+      tr.appendChild(td);
+    }
+    frag.appendChild(tr);
+  }
+  tbody.appendChild(frag);
+}
+
+function getAvailableSmcCandidate() {
+  if (replay.active && replayDetectToggle?.checked) {
+    const pat = replay.patterns[replay.selectedPatternIdx];
+    if (pat?.smcPlan) return { ...pat.smcPlan, label: `覆盤 ${pat.stage ?? 'SMC'}` };
+  }
+  if (selectedRange?.smcPlan) {
+    return { ...selectedRange.smcPlan, label: `掃描 ${selectedRange.stage ?? 'SMC'}` };
+  }
+  const active = analysis?.smc?.activePending ?? analysis?.smc?.openPosition;
+  if (active) {
+    return {
+      dir: active.dir === 1 ? 'buy' : 'sell',
+      entry: active.entry,
+      sl: active.slPrice,
+      tp: active.tpPrice,
+      riskDist: active.riskDist,
+      label: analysis.smc.openPosition ? 'SMC 持倉' : 'SMC 待回踩',
+    };
+  }
+  return null;
+}
+
+function applySmcPlanToOrderBar(candidate, customLabel) {
+  if (!candidate || !selection) return;
+  const pip = pipSizes[selection.pair] ?? 0.0001;
+  const slPips = Math.max(0.5, Math.abs(candidate.entry - candidate.sl) / pip);
+  const tpPips = Math.max(1.5, Math.abs(candidate.tp - candidate.entry) / pip);
+  for (const input of planDirInputs) {
+    input.checked = input.value === candidate.dir;
+  }
+  planEntryInput.value = valueText(candidate.entry);
+  customSmcPlan = {
+    slPips,
+    tpPips,
+    label: customLabel || candidate.label || 'SMC 結構',
+  };
+  updateOrderPlan();
+  if (replay.active) applySuggestedReplayLots();
+}
+
+function getEffectivePlanSlTpPips() {
+  if (customSmcPlan && Number.isFinite(customSmcPlan.slPips) && customSmcPlan.slPips > 0) {
+    return { slPips: customSmcPlan.slPips, tpPips: customSmcPlan.tpPips, isSmc: true };
+  }
+  const slPips = Number(planPresetInputs.find((input) => input.checked)?.value || 10);
+  return { slPips, tpPips: slPips * 3, isSmc: false };
+}
+
+function updateSmcPanel() {
+  if (!smcBar) return;
+  syncLoadMoreButtons();
+  const show = Boolean(smcToggle?.checked);
+  smcBar.hidden = !show;
+  if (!show && backtestDrawer) {
+    backtestDrawer.hidden = true;
+    smcDrawerToggle.textContent = '展開明細與 R 曲線';
+  }
+
+  const smc = analysis?.smc;
+  const badge = $('smc-session-badge');
+  if (!smc || !bars.length) {
+    badge.textContent = '載入中…';
+    badge.dataset.tone = 'neutral';
+    smcPendingPill.hidden = true;
+    for (const id of ['smc-trades', 'smc-winrate', 'smc-pf', 'smc-netr', 'smc-netpips', 'smc-equity']) {
+      $(id).textContent = '—';
+      $(id).removeAttribute('data-tone');
+    }
+    return;
+  }
+
+  const { sessionInfo, activePending, openPosition, stats } = smc;
+  badge.textContent = sessionInfo.zone;
+  badge.dataset.tone = sessionInfo.inKillzone ? 'good' : 'warn';
+
+  const liveSetup = activePending ?? openPosition;
+  if (liveSetup) {
+    const isBull = liveSetup.dir === 1;
+    const modeWord = openPosition ? '持倉中' : '待回踩掛單';
+    smcPendingPill.hidden = false;
+    smcPendingPill.className = `smc-pending-pill${isBull ? '' : ' is-bear'}`;
+    smcPendingPill.textContent = `${modeWord}：${isBull ? 'Buy Limit' : 'Sell Limit'} @ ${valueText(liveSetup.entry)} · SL ${valueText(liveSetup.slPrice)} · 3R ${valueText(liveSetup.tpPrice)}（點此帶入）`;
+  } else {
+    smcPendingPill.hidden = true;
+  }
+
+  $('smc-trades').textContent = `${stats.count} 筆`;
+  const wrEl = $('smc-winrate');
+  wrEl.textContent = stats.count ? `${stats.winRate.toFixed(1)}%` : '—';
+  if (stats.count) wrEl.dataset.tone = stats.winRate >= 33 ? 'good' : 'bad';
+  else wrEl.removeAttribute('data-tone');
+
+  const pfEl = $('smc-pf');
+  pfEl.textContent = stats.pf == null ? '—' : (Number.isFinite(stats.pf) ? stats.pf.toFixed(2) : '∞');
+  if (stats.pf != null) pfEl.dataset.tone = stats.pf >= 1.15 ? 'good' : (stats.pf < 1 ? 'bad' : '');
+  else pfEl.removeAttribute('data-tone');
+
+  const rEl = $('smc-netr');
+  rEl.textContent = stats.count ? formatRMultiple(stats.netR) : '—';
+  if (stats.count) rEl.dataset.tone = stats.netR >= 0 ? 'good' : 'bad';
+  else rEl.removeAttribute('data-tone');
+
+  const pEl = $('smc-netpips');
+  pEl.textContent = stats.count ? formatPips(stats.netPips) : '—';
+  if (stats.count) pEl.dataset.tone = stats.netPips >= 0 ? 'good' : 'bad';
+  else pEl.removeAttribute('data-tone');
+
+  const eqEl = $('smc-equity');
+  eqEl.textContent = stats.count ? `${stats.simEquity100u.toFixed(1)}u` : '100.0u';
+  if (stats.count) eqEl.dataset.tone = stats.simEquity100u >= 100 ? 'good' : 'bad';
+  else eqEl.removeAttribute('data-tone');
+}
+
 function applyAnalysisToChart(incremental = false) {
   if (!bars.length) {
+    ema200Series.setData([]);
     bbSeries.upper.setData([]);
     bbSeries.lower.setData([]);
     rsiSeries?.setData([]);
     adxSeries?.setData([]);
     candleMarkers.setMarkers([]);
+    clearSmcLiveZoneLines();
     lastMarkerSignature = '';
+    updateSmcPanel();
+    renderBacktestDrawer();
     return;
   }
 
   const precision = quoteDigits[selection.pair];
   const priceFormat = { type: 'price', precision, minMove: 10 ** -precision };
+  ema200Series.applyOptions({ priceFormat, visible: Boolean(ema200Toggle?.checked) });
   bbSeries.upper.applyOptions({ priceFormat, visible: bbToggle.checked });
   bbSeries.lower.applyOptions({ priceFormat, visible: bbToggle.checked });
 
   if (incremental) {
+    const eLast = analysis.smc?.ema200Points.at(-1);
     const uLast = analysis.upperPoints.at(-1);
     const lLast = analysis.lowerPoints.at(-1);
     const rLast = analysis.rsiPoints.at(-1);
     const aLast = analysis.adxPoints.at(-1);
+    if (eLast) ema200Series.update(eLast);
     if (uLast) bbSeries.upper.update(uLast);
     if (lLast) bbSeries.lower.update(lLast);
     if (rLast && rsiSeries) rsiSeries.update(rLast);
     if (aLast && adxSeries) adxSeries.update(aLast);
   } else {
+    ema200Series.setData(analysis.smc?.ema200Points ?? []);
     bbSeries.upper.setData(analysis.upperPoints);
     bbSeries.lower.setData(analysis.lowerPoints);
     rsiSeries?.setData(analysis.rsiPoints);
@@ -614,12 +1015,16 @@ function applyAnalysisToChart(incremental = false) {
         ...replay.markers.filter((m) => compareTime(m.time, bars.at(-1).time) <= 0),
         ...(!replay.pickStart && replay.patternMarker && compareTime(replay.patternMarker.time, bars.at(-1).time) <= 0 ? [replay.patternMarker] : []),
       ].sort((a, b) => compareTime(a.time, b.time))
-    : [];
-  const sig = `${replay.active ? 'R' : 'L'}:${combinedMarkers.length}:${combinedMarkers.at(-1)?.time ?? ''}:${combinedMarkers.at(-1)?.text ?? ''}:${replay.patternMarker?.time ?? ''}:${replay.patternMarker?.text ?? ''}`;
+    : (smcToggle?.checked ? (analysis.smc?.markers ?? []) : []);
+  const sig = `${replay.active ? 'R' : 'L'}:${Boolean(smcToggle?.checked)}:${combinedMarkers.length}:${combinedMarkers.at(-1)?.time ?? ''}:${combinedMarkers.at(-1)?.text ?? ''}:${replay.patternMarker?.time ?? ''}:${replay.patternMarker?.text ?? ''}`;
   if (sig !== lastMarkerSignature) {
     candleMarkers.setMarkers(combinedMarkers);
     lastMarkerSignature = sig;
   }
+
+  syncSmcLiveZoneLines();
+  updateSmcPanel();
+  renderBacktestDrawer();
 }
 
 const defaultVisibleBars = 50;
@@ -714,12 +1119,28 @@ function updateOrderPlan() {
   const hasInput = rawInput !== '';
   const customPrice = hasInput ? Number(rawInput) : null;
   const validCustom = hasInput && Number.isFinite(customPrice) && customPrice > 0;
+  const smcCandidate = getAvailableSmcCandidate();
+
+  if (planApplySmcBtn) {
+    planApplySmcBtn.hidden = !smcCandidate;
+    if (smcCandidate) {
+      planApplySmcBtn.textContent = `套用 ${smcCandidate.label} 1:3`;
+    }
+  }
 
   planEntryInput.placeholder = livePrice ? valueText(livePrice) : '跟隨現價';
   planEntryInput.dataset.custom = String(validCustom);
   planLockBtn.disabled = !livePrice;
-  planLiveBtn.hidden = !hasInput;
+  planLiveBtn.hidden = !hasInput && !customSmcPlan;
   $('plan-entry').textContent = livePrice ? valueText(livePrice) : '—';
+
+  const { slPips, tpPips, isSmc } = getEffectivePlanSlTpPips();
+  if (planSmcTag) {
+    planSmcTag.hidden = !isSmc;
+    if (isSmc) {
+      planSmcTag.textContent = `${customSmcPlan.label} (−${slPips.toFixed(1)}/+${tpPips.toFixed(1)}p)`;
+    }
+  }
 
   const price = hasInput ? (validCustom ? customPrice : null) : livePrice;
   if (!price || !selection) {
@@ -733,8 +1154,6 @@ function updateOrderPlan() {
 
   const pair = selection.pair;
   const dir = planDirInputs.find((input) => input.checked)?.value === 'sell' ? 'sell' : 'buy';
-  const slPips = Number(planPresetInputs.find((input) => input.checked)?.value || 10);
-  const tpPips = slPips * 3;
   const equityUsd = 100;
   const leverage = 500;
   const targetRiskUsd = equityUsd * 0.05;
@@ -763,7 +1182,7 @@ function updateOrderPlan() {
     marginEl.removeAttribute('data-tone');
   }
 
-  syncOrderPlanLines({ dir, entryPrice: price, isCustom: validCustom, slPrice, tpPrice, riskPctText, rewardPctText });
+  syncOrderPlanLines({ dir, entryPrice: price, isCustom: validCustom || isSmc, slPrice, tpPrice, riskPctText, rewardPctText });
 }
 
 function updateSummaryHeader() {
@@ -970,7 +1389,7 @@ function syncReplayPosLines() {
 function calcSuggestedReplayLots() {
   const bar = bars.at(-1);
   if (!bar || !selection || replay.balance <= 0) return 0.01;
-  const slPips = Number(planPresetInputs.find((input) => input.checked)?.value || 10);
+  const { slPips } = getEffectivePlanSlTpPips();
   const pipVal = pipValuePerLotUsd(selection.pair, bar.close);
   const targetRisk = replay.balance * 0.05;
   const maxByMargin = Math.floor((replay.balance / marginPerLotUsd(selection.pair, bar.close, replay.leverage)) * 100) / 100;
@@ -1219,12 +1638,22 @@ async function fetchOlderBarsBefore(pair, interval, source, oldestBar) {
   }
 }
 
+function syncLoadMoreButtons() {
+  if (smcLoadMoreBtn) {
+    smcLoadMoreBtn.disabled = !fullBars.length || replay.loadingOlder || replay.noMoreOlder;
+    smcLoadMoreBtn.textContent = replay.loadingOlder
+      ? '擴充中…'
+      : (replay.noMoreOlder ? '已達最早資料' : '＋擴充歷史 K 棒');
+  }
+}
+
 async function loadOlderHistory({ silent = false } = {}) {
   if (replay.loadingOlder || replay.noMoreOlder || !fullBars.length || !selection) return 0;
   const targetSelection = { ...selection };
   const oldestBar = fullBars[0];
   replay.loadingOlder = true;
   if (!silent) replay.notice = '正在抓取更早的歷史 K 棒…';
+  syncLoadMoreButtons();
   updateReplayUi();
 
   try {
@@ -1239,15 +1668,20 @@ async function loadOlderHistory({ silent = false } = {}) {
     const prevRange = chart.timeScale().getVisibleLogicalRange();
     const added = strictlyOlder.length;
     fullBars = [...strictlyOlder, ...fullBars];
-    replay.index += added;
-    drawVisibleBars(fullBars.slice(0, replay.index), true);
+    if (replay.active) {
+      replay.index += added;
+      drawVisibleBars(fullBars.slice(0, replay.index), true);
+      syncReplayPosLines();
+    } else {
+      lastMarkerSignature = '';
+      drawVisibleBars(fullBars, true);
+    }
     if (prevRange) {
       chart.timeScale().setVisibleLogicalRange({
         from: prevRange.from + added,
         to: prevRange.to + added,
       });
     }
-    syncReplayPosLines();
     replay.notice = `已往前補載 ${added} 根更早 K 棒（總計 ${fullBars.length} 根）`;
     return added;
   } catch {
@@ -1255,11 +1689,14 @@ async function loadOlderHistory({ silent = false } = {}) {
     return 0;
   } finally {
     replay.loadingOlder = false;
+    syncLoadMoreButtons();
     updateReplayUi();
   }
 }
 
 const replayPatternMarkerMeta = {
+  'smc-bull': { text: 'SMC多', position: 'belowBar', shape: 'arrowUp', color: '#0d9488', bear: false },
+  'smc-bear': { text: 'SMC空', position: 'aboveBar', shape: 'arrowDown', color: '#b53247', bear: true },
   box: { text: '箱型', position: 'aboveBar', shape: 'circle', color: '#0f766e', bear: false },
   'ascending-triangle': { text: '升三角', position: 'belowBar', shape: 'arrowUp', color: '#087a67', bear: false },
   'descending-triangle': { text: '降三角', position: 'aboveBar', shape: 'arrowDown', color: '#b53247', bear: true },
@@ -1306,10 +1743,17 @@ function renderReplayPatternBadges() {
     const label = scanPatternLabels[pat.kind] ?? pat.kind;
     const stage = pat.stage ? ` ${pat.stage}` : '';
     btn.textContent = `${label}${stage} · ${valueText(pat.lower)}–${valueText(pat.upper)}`;
-    btn.title = '點擊切換圖上顯示的型態參考線';
+    btn.title = pat.smcPlan
+      ? '點擊切換參考線，並自動將此 SMC 結構 SL/3R 與 5% 手數帶入覆盤試算'
+      : '點擊切換圖上顯示的型態參考線';
     btn.addEventListener('click', () => {
       replay.selectedPatternIdx = idx;
       replay.patternMarker = buildReplayPatternMarker(pat);
+      if (pat.smcPlan) {
+        applySmcPlanToOrderBar(pat.smcPlan, `覆盤 ${pat.stage ?? 'SMC'}`);
+      } else {
+        updateOrderPlan();
+      }
       syncRangeLines();
       lastMarkerSignature = '';
       applyAnalysisToChart(false);
@@ -1359,7 +1803,7 @@ function detectReplayPatterns({ fromStepForward = false } = {}) {
       const formationTime = meta.intraday ? formedBarSec : toDayStr(formedBarSec);
       const entry = { ...m, kind, channel, formationTime };
       found.push(entry);
-      const key = `${kind}:${m.formedAt}`;
+      const key = `${kind}:${m.stage ?? ''}:${m.formedAt}`;
       if (!replay.seenPatternKeys.has(key)) {
         replay.seenPatternKeys.add(key);
         newlyFormed.push(entry);
@@ -1512,12 +1956,14 @@ function startReplay() {
   replay.patternMarker = null;
   replay.notice = '';
   clearReplayPosLines();
+  clearSmcLiveZoneLines();
   clearRangeLines();
   const defaultIdx = Math.max(replayMinIndex(), Math.floor(fullBars.length * 0.65));
   replay.index = defaultIdx;
   hoveredTime = undefined;
   drawVisibleBars(fullBars.slice(0, replay.index), true);
   detectReplayPatterns({ fromStepForward: false });
+  lastMarkerSignature = '';
   applyAnalysisToChart(false);
   applySuggestedReplayLots();
   chart.timeScale().setVisibleLogicalRange({
@@ -1548,6 +1994,7 @@ function exitReplay(redrawFull = true) {
   replayToggle.textContent = '歷史覆盤';
   if (redrawFull && fullBars.length) {
     hoveredTime = undefined;
+    lastMarkerSignature = '';
     drawVisibleBars(fullBars, false);
     resetView();
   }
@@ -1587,10 +2034,10 @@ function simOpen(dir) {
   let slPrice = null;
   let tpPrice = null;
   if (simAutoSltpToggle.checked) {
-    const slPips = Number(planPresetInputs.find((input) => input.checked)?.value || 10);
+    const { slPips, tpPips } = getEffectivePlanSlTpPips();
     const pip = pipSizes[selection.pair] ?? 0.0001;
     slPrice = dir === 1 ? bar.close - slPips * pip : bar.close + slPips * pip;
-    tpPrice = dir === 1 ? bar.close + slPips * 3 * pip : bar.close - slPips * 3 * pip;
+    tpPrice = dir === 1 ? bar.close + tpPips * pip : bar.close - tpPips * pip;
   }
 
   replay.notice = '';
@@ -2175,13 +2622,14 @@ async function loadCandles(pair, interval, source, signal, fullReload) {
     if (!result) {
       result = await fetchBiquote(pair, interval, signal, { limitOverride: biquoteLimit });
     }
-    if (fullReload && interval === '3m' && result.candles.length < 515 && (tdKey || twelveDataTrialPairs.has(pair))) {
+    const targetBackfill = interval === '3m' ? 515 : (interval === '5m' ? 1500 : 0);
+    if (fullReload && targetBackfill > 0 && result.candles.length < targetBackfill && (tdKey || twelveDataTrialPairs.has(pair))) {
       try {
-        const tdRes = await fetchTwelveData(pair, '3m', tdKey || 'demo', signal);
+        const tdRes = await fetchTwelveData(pair, interval, tdKey || 'demo', signal);
         const firstTime = result.candles[0]?.time;
         const older = tdRes.candles.filter((b) => compareTime(b.time, firstTime) < 0);
         if (older.length) {
-          result = { ...result, candles: [...older, ...result.candles].slice(-515) };
+          result = { ...result, candles: [...older, ...result.candles].slice(-targetBackfill) };
         }
       } catch { /* keep primary provider bars */ }
     }
@@ -2305,6 +2753,7 @@ function changeSelection() {
   exitReplay(false);
   replay.noMoreOlder = false;
   selectedRange = undefined;
+  clearSmcLiveZoneLines();
   syncRangeLines();
   const prevPair = selection?.pair;
   selection = {
@@ -2314,6 +2763,7 @@ function changeSelection() {
   };
   if (prevPair && prevPair !== selection.pair) {
     planEntryInput.value = '';
+    customSmcPlan = null;
   }
   const meta = intervalMeta[selection.interval];
   hoveredTime = undefined;
@@ -2358,6 +2808,12 @@ function openRangeMatch(result) {
   intervalInputs.find((input) => input.value === result.interval).checked = true;
   changeSelection();
   selectedRange = result;
+  if (result.smcPlan) {
+    applySmcPlanToOrderBar(result.smcPlan, result.stage === 'S2' ? 'SMC S2 進場' : 'SMC S1 掛單');
+  } else {
+    customSmcPlan = null;
+    planEntryInput.value = '';
+  }
   $('chart').scrollIntoView({ block: 'nearest' });
 }
 
@@ -2518,7 +2974,10 @@ function renderRangeMatches(matches, list, newKeys = new Set()) {
     const stageSuffix = result.stageLabel ? `（${result.stageLabel}）` : '';
     instrument.textContent = `${result.pair} · ${intervalMeta[result.interval].label} · ${scanPatternLabels[result.kind]}${stageSuffix}`;
     const digits = quoteDigits[result.pair];
-    if (result.kind === 'false-breakdown' || result.kind === 'false-breakout') {
+    if (result.kind === 'smc-bull' || result.kind === 'smc-bear') {
+      const actionWord = result.stage === 'S2' ? '進場' : '50%掛單';
+      bounds.textContent = `FVG ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${actionWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · 3R ${result.target.toFixed(digits)}`;
+    } else if (result.kind === 'false-breakdown' || result.kind === 'false-breakout') {
       const extremeTag = result.kind === 'false-breakdown' ? '破底' : '破頂';
       bounds.textContent = `壓力 ${result.upper.toFixed(digits)} · 支撐 ${result.lower.toFixed(digits)} · ${extremeTag} ${result.extreme.toFixed(digits)} · 滿足點 ${result.target.toFixed(digits)}`;
     } else if (result.kind === 'ascending-triangle' || result.kind === 'descending-triangle') {
@@ -2674,7 +3133,7 @@ function handleScanConfigChange() {
     clearAutoScanTimers();
     void runRangeScan({ fromAuto: true, force: true });
   } else {
-    $('range-scan-status').textContent = '使用已收盤的 K 線掃描剛成形的型態（單選週期，可開啟自動持續掃描）。';
+    $('range-scan-status').textContent = '使用已收盤的 K 線掃描剛成形的型態（支援 SMC 獵殺＋FVG 待回踩 S1 與回踩進場 S2，可開啟自動持續掃描）。';
   }
 }
 
@@ -2734,13 +3193,45 @@ apiKeyClear.addEventListener('click', () => {
 
 for (const input of [pairInput, sourceInput, ...intervalInputs]) input.addEventListener('change', changeSelection);
 for (const mean of means) mean.toggle.addEventListener('change', () => mean.series.applyOptions({ visible: mean.toggle.checked }));
+ema200Toggle?.addEventListener('change', () => {
+  ema200Series.applyOptions({ visible: ema200Toggle.checked });
+});
 bbToggle.addEventListener('change', () => {
   bbSeries.upper.applyOptions({ visible: bbToggle.checked });
   bbSeries.lower.applyOptions({ visible: bbToggle.checked });
 });
 oscToggle.addEventListener('change', syncOscillatorPane);
+smcToggle?.addEventListener('change', () => {
+  lastMarkerSignature = '';
+  applyAnalysisToChart(false);
+});
+for (const input of [...smcKzInputs, ...smcTrendInputs, ...smcEntryInputs, ...smcExitInputs]) {
+  input.addEventListener('change', () => {
+    if (!bars.length) return;
+    analysis = computeTechnicalAnalysis(bars);
+    lastMarkerSignature = '';
+    applyAnalysisToChart(false);
+    updateOrderPlan();
+  });
+}
+smcLoadMoreBtn?.addEventListener('click', () => void loadOlderHistory());
+smcDrawerToggle?.addEventListener('click', () => {
+  if (!backtestDrawer) return;
+  backtestDrawer.hidden = !backtestDrawer.hidden;
+  smcDrawerToggle.textContent = backtestDrawer.hidden ? '展開明細與 R 曲線' : '收起明細與 R 曲線';
+  if (!backtestDrawer.hidden) renderBacktestDrawer();
+});
+for (const btn of [planApplySmcBtn, smcPendingPill]) {
+  btn?.addEventListener('click', () => {
+    const candidate = getAvailableSmcCandidate();
+    if (candidate) applySmcPlanToOrderBar(candidate);
+  });
+}
 for (const input of [...planDirInputs, ...planPresetInputs, planLinesToggle]) {
   input.addEventListener('change', () => {
+    if (planPresetInputs.includes(input)) {
+      customSmcPlan = null;
+    }
     updateOrderPlan();
     if (replay.active && planPresetInputs.includes(input)) applySuggestedReplayLots();
   });
@@ -2753,8 +3244,10 @@ planLockBtn.addEventListener('click', () => {
   updateOrderPlan();
 });
 planLiveBtn.addEventListener('click', () => {
+  customSmcPlan = null;
   planEntryInput.value = '';
   updateOrderPlan();
+  if (replay.active) applySuggestedReplayLots();
 });
 
 replayToggle.addEventListener('click', () => {
