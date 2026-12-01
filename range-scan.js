@@ -2339,75 +2339,947 @@ function backtestAsianOrbStrategy(bars, {
 }
 
 // ============================================================================
-// Option 4: Zero-Lookahead Adaptive Regime Router + Asset-Class Specialization
-// + Cold-Market Circuit Breaker (FX Dual-Regime ⇄ Precious Metals Asian ORB)
+// Shared Zero-Lookahead Limit-Retest Execution & Fresh Scanner Engine (3.5R)
+// Used by Option 4 (SMT + CISD), Option 5 (Zone Wick Rejection), Option 6 (Donchian Compression)
+// ============================================================================
+
+function runLimitRetestBacktest(bars, evaluateAt, {
+  pipSize = 0.0001,
+  spread = 0.0001,
+  killzoneOnly = true,
+  rr = 3.5,
+  markerTag = 'STRAT',
+  bullColor = '#0d9488',
+  bearColor = '#be123c',
+  maxHoldBars = 84,
+} = {}) {
+  const n = bars.length;
+  const latestSession = n
+    ? getSmcSessionInfo(bars[n - 1].time)
+    : { intraday: true, inKillzone: false, zone: '載入中…', shortZone: '—' };
+  if (n < 45) {
+    return {
+      trades: [],
+      markers: [],
+      activePending: null,
+      openPosition: null,
+      ema200Points: [],
+      sessionInfo: latestSession,
+      stats: { count: 0, wins: 0, losses: 0, winRate: 0, pf: null, netR: 0, netPips: 0, maxDdR: 0, avgWinR: null, avgLossR: null, simEquity100u: 100 },
+    };
+  }
+
+  const ema200 = computeSmcEma(bars, 200);
+  const ema200Points = [];
+  for (let i = 0; i < n; i++) {
+    if (Number.isFinite(ema200[i])) ema200Points.push({ time: bars[i].time, value: ema200[i] });
+  }
+
+  const trades = [];
+  const markers = [];
+  let pending = null;
+  let pos = null;
+  let cumR = 0;
+  let cumPips = 0;
+  let peakR = 0;
+  let maxDdR = 0;
+  let grossWinR = 0;
+  let grossLossR = 0;
+  let winCount = 0;
+  let lossCount = 0;
+  let simEquity100u = 100;
+
+  function recordTrade(activePos, exitPrice, exitTime, totalR, reason) {
+    const netPips = (totalR * activePos.riskDist) / pipSize;
+    cumR += totalR;
+    cumPips += netPips;
+    if (cumR > peakR) peakR = cumR;
+    const dd = peakR - cumR;
+    if (dd > maxDdR) maxDdR = dd;
+    if (totalR >= 0) {
+      winCount++;
+      grossWinR += totalR;
+    } else {
+      lossCount++;
+      grossLossR += Math.abs(totalR);
+    }
+    simEquity100u = Math.max(0, simEquity100u * (1 + 0.05 * totalR));
+    trades.push({
+      id: trades.length + 1,
+      dir: activePos.dir,
+      model: activePos.model,
+      sessionZone: activePos.session.shortZone,
+      fvgStartTime: activePos.fvgStartTime,
+      fvgTop: activePos.fvgTop,
+      fvgBottom: activePos.fvgBottom,
+      entryTime: activePos.entryTime ?? activePos.fillTime,
+      entry: activePos.entry,
+      slPrice: activePos.slPrice,
+      tpPrice: activePos.tpPrice,
+      rr: activePos.rr ?? rr,
+      exitTime,
+      exit: exitPrice,
+      reason,
+      riskDist: activePos.riskDist,
+      rMultiple: totalR,
+      pips: netPips,
+      cumR,
+      cumPips,
+      simEquity: simEquity100u,
+    });
+    markers.push({
+      time: exitTime,
+      position: activePos.dir === 1 ? 'aboveBar' : 'belowBar',
+      color: totalR >= 0 ? '#087a67' : '#b53247',
+      shape: 'circle',
+      text: `${totalR >= 0 ? '+' : ''}${totalR.toFixed(1)}R`,
+    });
+  }
+
+  for (let i = 25; i < n; i++) {
+    const bar = bars[i];
+
+    if (pos) {
+      const spreadR = spread / pos.riskDist;
+      const hitSl = pos.dir === 1 ? bar.low <= pos.slPrice : bar.high >= pos.slPrice;
+      const hitTp = pos.dir === 1 ? bar.high >= pos.tpPrice : bar.low <= pos.tpPrice;
+      if (hitSl) {
+        recordTrade(pos, pos.slPrice, bar.time, -1.0 - spreadR, '硬停損觸發');
+        pos = null;
+      } else if (hitTp) {
+        recordTrade(pos, pos.tpPrice, bar.time, rr - spreadR, `${rr}R 達標`);
+        pos = null;
+      } else if (i - pos.fillIdx >= maxHoldBars) {
+        const move = (bar.close - pos.entry) * pos.dir - spread;
+        recordTrade(pos, bar.close, bar.time, move / pos.riskDist, '超時收盤結算');
+        pos = null;
+      }
+    }
+
+    if (!pos && pending) {
+      const age = i - pending.formedIdx;
+      const missedTarget = pending.entry + pending.dir * 2.4 * pending.riskDist;
+      const ranAway = pending.dir === 1
+        ? bar.high >= missedTarget && bar.low > pending.entry
+        : bar.low <= missedTarget && bar.high < pending.entry;
+      const closedInvalid = pending.dir === 1 ? bar.close <= pending.slPrice : bar.close >= pending.slPrice;
+
+      if (age > pending.expireBars || ranAway) {
+        pending = null;
+      } else if (pending.dir === 1 ? bar.low <= pending.entry : bar.high >= pending.entry) {
+        const filledPos = {
+          ...pending,
+          fillIdx: i,
+          fillTime: bar.time,
+          entryTime: bar.time,
+        };
+        markers.push({
+          time: bar.time,
+          position: pending.dir === 1 ? 'belowBar' : 'aboveBar',
+          color: pending.dir === 1 ? bullColor : bearColor,
+          shape: pending.dir === 1 ? 'arrowUp' : 'arrowDown',
+          text: `${markerTag}${pending.dir === 1 ? '多' : '空'}`,
+        });
+        pending = null;
+        const sameBarSl = filledPos.dir === 1 ? bar.low <= filledPos.slPrice : bar.high >= filledPos.slPrice;
+        if (sameBarSl) {
+          const spreadR = spread / filledPos.riskDist;
+          recordTrade(filledPos, filledPos.slPrice, bar.time, -1.0 - spreadR, '當根穿透止損');
+        } else {
+          pos = filledPos;
+        }
+      } else if (closedInvalid) {
+        pending = null;
+      }
+    }
+
+    if (!pos) {
+      const bull = evaluateAt(i, 1);
+      const bear = !bull ? evaluateAt(i, -1) : null;
+      const cand = bull || bear;
+      if (cand && (!killzoneOnly || !cand.session.intraday || cand.session.inKillzone)) {
+        if (cand.riskDist > spread * 1.6) {
+          pending = cand;
+        }
+      }
+    }
+  }
+
+  const totalCount = trades.length;
+  const pf = grossLossR > 0 ? grossWinR / grossLossR : (grossWinR > 0 ? Infinity : null);
+  return {
+    trades,
+    markers,
+    activePending: !pos ? pending : null,
+    openPosition: pos,
+    ema200Points,
+    sessionInfo: latestSession,
+    stats: {
+      count: totalCount,
+      wins: winCount,
+      losses: lossCount,
+      winRate: totalCount ? (winCount / totalCount) * 100 : 0,
+      pf,
+      netR: cumR,
+      netPips: cumPips,
+      maxDdR,
+      avgWinR: winCount ? grossWinR / winCount : null,
+      avgLossR: lossCount ? grossLossR / lossCount : null,
+      simEquity100u,
+    },
+  };
+}
+
+function scanFreshLimitSetup(data, stepSeconds, nowSeconds, isClosedSlot, dir, createEvaluator, {
+  kind,
+  rr = 3.5,
+  stage1Code,
+  stage1Label,
+  stage2Code,
+  stage2Label,
+  entryTitlePending,
+  entryTitleFilled,
+  slTitle,
+}) {
+  const closed = data.filter(({ time }) => Number.isFinite(time) && time + stepSeconds <= nowSeconds);
+  if (closed.length < 45) return { match: null, ready: false };
+
+  const bars = closed.slice(-260);
+  const latest = bars.at(-1);
+  const maxFreshLag = (stepSeconds >= 3_600 ? 2 : 3) * stepSeconds;
+  if (nowSeconds - (latest.time + stepSeconds) > maxFreshLag) {
+    return { match: null, ready: false };
+  }
+
+  const evaluateAt = createEvaluator(bars);
+  if (!evaluateAt) return { match: null, ready: true };
+  const last = bars.length - 1;
+
+  // Priority 1: Stage 2 — Retest filled in the last 2 closed bars
+  for (let i = last - 1; i >= Math.max(25, last - 10); i--) {
+    const plan = evaluateAt(i, dir);
+    if (!plan) continue;
+    if (plan.session.intraday && !plan.session.inKillzone) continue;
+
+    let firstFill = -1;
+    let invalidated = false;
+    for (let m = i + 1; m <= last; m++) {
+      if (m - i > plan.expireBars) { invalidated = true; break; }
+      const b = bars[m];
+      const hitSl = dir === 1 ? b.low <= plan.slPrice : b.high >= plan.slPrice;
+      const hitTp = dir === 1 ? b.high >= plan.tpPrice : b.low <= plan.tpPrice;
+      const touched = dir === 1 ? b.low <= plan.entry : b.high >= plan.entry;
+      if (firstFill === -1) {
+        if (hitSl) { invalidated = true; break; }
+        const ranAway = dir === 1
+          ? b.high >= plan.entry + 2.4 * plan.riskDist && !touched
+          : b.low <= plan.entry - 2.4 * plan.riskDist && !touched;
+        if (ranAway) { invalidated = true; break; }
+        if (touched) {
+          firstFill = m;
+          if (hitSl) { invalidated = true; break; }
+        }
+      } else if (hitSl || hitTp) {
+        invalidated = true;
+        break;
+      }
+    }
+    if (invalidated || firstFill < last - 1) continue;
+
+    const kzSuffix = plan.session.inKillzone ? ` · ${plan.session.shortZone}` : '';
+    return {
+      ready: true,
+      match: {
+        kind,
+        stage: stage2Code,
+        stageLabel: `${stage2Label}${kzSuffix}`,
+        upper: plan.fvgTop,
+        lower: plan.fvgBottom,
+        entry: plan.entry,
+        sl: plan.slPrice,
+        target: plan.tpPrice,
+        rr,
+        formedAt: bars[firstFill].time + stepSeconds,
+        smcPlan: {
+          dir: dir === 1 ? 'buy' : 'sell',
+          entry: plan.entry,
+          sl: plan.slPrice,
+          tp: plan.tpPrice,
+          riskDist: plan.riskDist,
+          rr,
+        },
+        channel: {
+          startTime: plan.fvgStartTime,
+          endTime: latest.time,
+          upper: plan.fvgTop,
+          lower: plan.fvgBottom,
+        },
+        guideLines: [
+          { price: plan.entry, title: entryTitleFilled, color: '#245bc0' },
+          { price: plan.slPrice, title: slTitle, color: '#b53247' },
+          { price: plan.tpPrice, title: `${rr}R 停利 TP`, color: '#087a67' },
+        ],
+      },
+    };
+  }
+
+  // Priority 2: Stage 1 — Fresh setup formed in last 3 closed bars waiting for limit pullback
+  for (let i = last; i >= Math.max(25, last - 2); i--) {
+    if (latest.time - bars[i].time > 3 * stepSeconds) break;
+    const plan = evaluateAt(i, dir);
+    if (!plan) continue;
+    if (plan.session.intraday && !plan.session.inKillzone) continue;
+
+    let broken = false;
+    for (let m = i + 1; m <= last; m++) {
+      if (dir === 1 ? bars[m].low <= plan.slPrice : bars[m].high >= plan.slPrice) { broken = true; break; }
+    }
+    if (broken) continue;
+
+    const kzSuffix = plan.session.inKillzone ? ` · ${plan.session.shortZone}` : '';
+    return {
+      ready: true,
+      match: {
+        kind,
+        stage: stage1Code,
+        stageLabel: `${stage1Label}${kzSuffix}`,
+        upper: plan.fvgTop,
+        lower: plan.fvgBottom,
+        entry: plan.entry,
+        sl: plan.slPrice,
+        target: plan.tpPrice,
+        rr,
+        formedAt: bars[i].time + stepSeconds,
+        smcPlan: {
+          dir: dir === 1 ? 'buy' : 'sell',
+          entry: plan.entry,
+          sl: plan.slPrice,
+          tp: plan.tpPrice,
+          riskDist: plan.riskDist,
+          rr,
+        },
+        channel: {
+          startTime: plan.fvgStartTime,
+          endTime: latest.time,
+          upper: plan.fvgTop,
+          lower: plan.fvgBottom,
+        },
+        guideLines: [
+          { price: plan.entry, title: entryTitlePending, color: '#245bc0' },
+          { price: plan.slPrice, title: slTitle, color: '#b53247' },
+          { price: plan.tpPrice, title: `${rr}R 停利 TP`, color: '#087a67' },
+        ],
+      },
+    };
+  }
+
+  return { match: null, ready: true };
+}
+
+// ============================================================================
+// Option 4 (Precious Metals Specialist): Gold-Silver Intermarket SMT Divergence
+// + CISD Delivery Shift (Swept-Trap 1:3.5 R:R)
+// Ref: AlphaCoreICT/Fractal-ultra-pro- & thomas-quant/SMT
+// ============================================================================
+
+function createSmtEvaluator(bars, peerBars, { isMetal = true, rr = 3.5, lookback = 18 } = {}) {
+  if (!Array.isArray(peerBars) || peerBars.length < 30) return null;
+  const peerMap = new Map();
+  for (const b of peerBars) peerMap.set(b.time, b);
+  const { atr } = computeSmcAtrAndAdx(bars);
+  const ema200 = computeSmcEma(bars, 200);
+
+  return function evaluateSmtAt(i, dir) {
+    if (i < lookback + 4) return null;
+    const curAtr = atr[i];
+    if (!Number.isFinite(curAtr) || curAtr <= 0) return null;
+    const bA = bars[i];
+    if (!peerMap.has(bA.time)) return null;
+
+    let prevLoA = Infinity;
+    let prevHiA = -Infinity;
+    let prevLoB = Infinity;
+    let prevHiB = -Infinity;
+    let validPairs = 0;
+    for (let j = i - lookback - 2; j <= i - 3; j++) {
+      const pA = bars[j];
+      const pB = peerMap.get(pA.time);
+      if (!pB) continue;
+      validPairs++;
+      if (pA.low < prevLoA) prevLoA = pA.low;
+      if (pA.high > prevHiA) prevHiA = pA.high;
+      if (pB.low < prevLoB) prevLoB = pB.low;
+      if (pB.high > prevHiB) prevHiB = pB.high;
+    }
+    if (validPairs < 10) return null;
+
+    let recLoA = Infinity;
+    let recHiA = -Infinity;
+    let recLoB = Infinity;
+    let recHiB = -Infinity;
+    for (let j = i - 2; j <= i; j++) {
+      const rA = bars[j];
+      const rB = peerMap.get(rA.time);
+      if (!rB) continue;
+      if (rA.low < recLoA) recLoA = rA.low;
+      if (rA.high > recHiA) recHiA = rA.high;
+      if (rB.low < recLoB) recLoB = rB.low;
+      if (rB.high > recHiB) recHiB = rB.high;
+    }
+
+    const session = getSmcSessionInfo(bA.time);
+    const e200 = ema200[i];
+
+    if (dir === 1) {
+      const bullSmt = recLoA < prevLoA && bA.close > prevLoA && recLoB > prevLoB;
+      if (!bullSmt) return null;
+      const prevBearOpen = bars[i - 1].close < bars[i - 1].open ? bars[i - 1].open : bars[i - 2].open;
+      if (!(bA.close > bA.open && bA.close > prevBearOpen)) return null;
+      if (Number.isFinite(e200) && bA.close < e200 - 1.5 * curAtr) return null;
+
+      const entry = (bA.close + bA.open) / 2;
+      const minStop = (isMetal ? 0.95 : 0.65) * curAtr;
+      const slPrice = Math.min(recLoA - 0.15 * curAtr, entry - minStop);
+      const riskDist = entry - slPrice;
+      if (riskDist <= 0 || riskDist > 3.0 * curAtr) return null;
+      return {
+        dir: 1,
+        model: '金銀SMT誘空＋CISD',
+        session,
+        formedIdx: i,
+        fvgStartTime: bars[Math.max(0, i - lookback)].time,
+        fvgTop: Math.max(prevLoA, entry),
+        fvgBottom: recLoA,
+        entry,
+        slPrice,
+        riskDist,
+        tpPrice: entry + rr * riskDist,
+        rr,
+        expireBars: 10,
+      };
+    }
+
+    const bearSmt = recHiA > prevHiA && bA.close < prevHiA && recHiB < prevHiB;
+    if (!bearSmt) return null;
+    const prevBullOpen = bars[i - 1].close > bars[i - 1].open ? bars[i - 1].open : bars[i - 2].open;
+    if (!(bA.close < bA.open && bA.close < prevBullOpen)) return null;
+    if (Number.isFinite(e200) && bA.close > e200 + 1.5 * curAtr) return null;
+
+    const entry = (bA.close + bA.open) / 2;
+    const minStop = (isMetal ? 0.95 : 0.65) * curAtr;
+    const slPrice = Math.max(recHiA + 0.15 * curAtr, entry + minStop);
+    const riskDist = slPrice - entry;
+    if (riskDist <= 0 || riskDist > 3.0 * curAtr) return null;
+    return {
+      dir: -1,
+      model: '金銀SMT誘多＋CISD',
+      session,
+      formedIdx: i,
+      fvgStartTime: bars[Math.max(0, i - lookback)].time,
+      fvgTop: recHiA,
+      fvgBottom: Math.min(prevHiA, entry),
+      entry,
+      slPrice,
+      riskDist,
+      tpPrice: entry - rr * riskDist,
+      rr,
+      expireBars: 10,
+    };
+  };
+}
+
+function backtestSmtDivergenceStrategy(bars, peerBars, {
+  isMetal = true,
+  pipSize = 0.01,
+  spread = 0.20,
+  killzoneOnly = true,
+  rr = 3.5,
+} = {}) {
+  const evaluateAt = createSmtEvaluator(bars, peerBars, { isMetal, rr });
+  if (!evaluateAt) {
+    const latestSession = bars.length
+      ? getSmcSessionInfo(bars[bars.length - 1].time)
+      : { intraday: true, inKillzone: false, zone: '載入中…', shortZone: '—' };
+    return {
+      trades: [],
+      markers: [],
+      activePending: null,
+      openPosition: null,
+      ema200Points: [],
+      sessionInfo: latestSession,
+      stats: { count: 0, wins: 0, losses: 0, winRate: 0, pf: null, netR: 0, netPips: 0, maxDdR: 0, avgWinR: null, avgLossR: null, simEquity100u: 100 },
+    };
+  }
+  return runLimitRetestBacktest(bars, evaluateAt, {
+    pipSize,
+    spread,
+    killzoneOnly,
+    rr,
+    markerTag: 'SMT',
+    bullColor: '#b45309',
+    bearColor: '#9333ea',
+  });
+}
+
+function scanFreshSmtBull(data, stepSeconds, nowSeconds, isClosedSlot, { peerData, isMetal = true } = {}) {
+  const peerClosed = Array.isArray(peerData)
+    ? peerData.filter(({ time }) => Number.isFinite(time) && time + stepSeconds <= nowSeconds).slice(-260)
+    : [];
+  return scanFreshLimitSetup(
+    data,
+    stepSeconds,
+    nowSeconds,
+    isClosedSlot,
+    1,
+    (bars) => createSmtEvaluator(bars, peerClosed, { isMetal, rr: 3.5 }),
+    {
+      kind: 'smt-bull',
+      rr: 3.5,
+      stage1Code: 'D1',
+      stage1Label: 'D1 金銀SMT背離待回踩',
+      stage2Code: 'D2',
+      stage2Label: 'D2 回踩CISD中軸進場',
+      entryTitlePending: 'SMT CISD 50%掛單',
+      entryTitleFilled: 'SMT 回踩進場',
+      slTitle: 'SMT 誘空極值停損 SL',
+    },
+  );
+}
+
+function scanFreshSmtBear(data, stepSeconds, nowSeconds, isClosedSlot, { peerData, isMetal = true } = {}) {
+  const peerClosed = Array.isArray(peerData)
+    ? peerData.filter(({ time }) => Number.isFinite(time) && time + stepSeconds <= nowSeconds).slice(-260)
+    : [];
+  return scanFreshLimitSetup(
+    data,
+    stepSeconds,
+    nowSeconds,
+    isClosedSlot,
+    -1,
+    (bars) => createSmtEvaluator(bars, peerClosed, { isMetal, rr: 3.5 }),
+    {
+      kind: 'smt-bear',
+      rr: 3.5,
+      stage1Code: 'D1',
+      stage1Label: 'D1 金銀SMT背離待回踩',
+      stage2Code: 'D2',
+      stage2Label: 'D2 回踩CISD中軸進場',
+      entryTitlePending: 'SMT CISD 50%掛單',
+      entryTitleFilled: 'SMT 回踩進場',
+      slTitle: 'SMT 誘多極值停損 SL',
+    },
+  );
+}
+
+// ============================================================================
+// Option 5 (Precious Metals Specialist): Multi-Touch Key Zone Wick Rejection (001B)
+// Ref: anirudhatalmale6-alt/xauusd-strategy-backtest (5-yr Dukascopy XAU/USD +0.447R OOS)
+// ============================================================================
+
+function createZoneRejectionEvaluator(bars, { isMetal = true, rr = 3.5 } = {}) {
+  const n = bars.length;
+  if (n < 45) return null;
+  const { atr } = computeSmcAtrAndAdx(bars);
+  const ema50 = computeSmcEma(bars, 50);
+  const ema200 = computeSmcEma(bars, 200);
+
+  // Confirmed 5-left / 5-right swing pivots (confirmed strictly at p + 5 -> zero lookahead!)
+  const bullPivots = [];
+  const bearPivots = [];
+  for (let i = 12; i < n; i++) {
+    const p = i - 5;
+    if (p < 5) continue;
+    let isHi = true;
+    let isLo = true;
+    for (let j = p - 5; j <= p + 5; j++) {
+      if (bars[j].high > bars[p].high) isHi = false;
+      if (bars[j].low < bars[p].low) isLo = false;
+    }
+    if (isLo) bullPivots.push({ price: bars[p].low, time: bars[p].time, born: i });
+    if (isHi) bearPivots.push({ price: bars[p].high, time: bars[p].time, born: i });
+  }
+
+  return function evaluateZoneRejAt(i, dir) {
+    if (i < 45) return null;
+    const curAtr = atr[i];
+    if (!Number.isFinite(curAtr) || curAtr <= 0) return null;
+    const b = bars[i];
+    const rng = b.high - b.low;
+    if (rng < 0.8 * curAtr) return null;
+    const session = getSmcSessionInfo(b.time);
+    const tol = 0.45 * curAtr;
+
+    if (dir === 1) {
+      if (!(ema50[i] > ema200[i] && b.close > ema200[i])) return null;
+      const touches = bullPivots.filter((z) => z.born < i - 6 && z.born > i - 240 && Math.abs(z.price - b.low) <= tol);
+      if (touches.length < 2) return null;
+      const lowerWick = Math.min(b.open, b.close) - b.low;
+      if (!(b.close > b.open && lowerWick >= 0.40 * rng && b.close >= b.low + 0.65 * rng)) return null;
+
+      const entry = (b.close + b.open) / 2;
+      const minStop = (isMetal ? 0.95 : 0.65) * curAtr;
+      const slPrice = Math.min(b.low - 0.25 * curAtr, entry - minStop);
+      const riskDist = entry - slPrice;
+      if (riskDist <= 0 || riskDist > 2.8 * curAtr) return null;
+      const zoneTop = Math.max(...touches.map((z) => z.price)) + 0.15 * curAtr;
+      const zoneBot = Math.min(b.low, ...touches.map((z) => z.price));
+      return {
+        dir: 1,
+        model: `關鍵支撐${touches.length}觸影線拒絕`,
+        session,
+        formedIdx: i,
+        fvgStartTime: touches[0].time,
+        fvgTop: zoneTop,
+        fvgBottom: zoneBot,
+        entry,
+        slPrice,
+        riskDist,
+        tpPrice: entry + rr * riskDist,
+        rr,
+        expireBars: 6,
+      };
+    }
+
+    if (!(ema50[i] < ema200[i] && b.close < ema200[i])) return null;
+    const touches = bearPivots.filter((z) => z.born < i - 6 && z.born > i - 240 && Math.abs(z.price - b.high) <= tol);
+    if (touches.length < 2) return null;
+    const upperWick = b.high - Math.max(b.open, b.close);
+    if (!(b.close < b.open && upperWick >= 0.40 * rng && b.close <= b.high - 0.65 * rng)) return null;
+
+    const entry = (b.close + b.open) / 2;
+    const minStop = (isMetal ? 0.95 : 0.65) * curAtr;
+    const slPrice = Math.max(b.high + 0.25 * curAtr, entry + minStop);
+    const riskDist = slPrice - entry;
+    if (riskDist <= 0 || riskDist > 2.8 * curAtr) return null;
+    const zoneTop = Math.max(b.high, ...touches.map((z) => z.price));
+    const zoneBot = Math.min(...touches.map((z) => z.price)) - 0.15 * curAtr;
+    return {
+      dir: -1,
+      model: `關鍵壓力${touches.length}觸影線拒絕`,
+      session,
+      formedIdx: i,
+      fvgStartTime: touches[0].time,
+      fvgTop: zoneTop,
+      fvgBottom: zoneBot,
+      entry,
+      slPrice,
+      riskDist,
+      tpPrice: entry - rr * riskDist,
+      rr,
+      expireBars: 6,
+    };
+  };
+}
+
+function backtestZoneRejectionStrategy(bars, {
+  isMetal = true,
+  pipSize = 0.01,
+  spread = 0.20,
+  killzoneOnly = true,
+  rr = 3.5,
+} = {}) {
+  const evaluateAt = createZoneRejectionEvaluator(bars, { isMetal, rr }) || (() => null);
+  return runLimitRetestBacktest(bars, evaluateAt, {
+    pipSize,
+    spread,
+    killzoneOnly,
+    rr,
+    markerTag: '影線',
+    bullColor: '#059669',
+    bearColor: '#e11d48',
+  });
+}
+
+function scanFreshZoneRejectBull(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal = true } = {}) {
+  return scanFreshLimitSetup(
+    data,
+    stepSeconds,
+    nowSeconds,
+    isClosedSlot,
+    1,
+    (bars) => createZoneRejectionEvaluator(bars, { isMetal, rr: 3.5 }),
+    {
+      kind: 'zwr-bull',
+      rr: 3.5,
+      stage1Code: 'Z1',
+      stage1Label: 'Z1 關鍵支撐長影線待回踩',
+      stage2Code: 'Z2',
+      stage2Label: 'Z2 回踩關鍵支撐進場',
+      entryTitlePending: '關鍵區回踩掛單',
+      entryTitleFilled: '關鍵區回踩進場',
+      slTitle: '影線尖端停損 SL',
+    },
+  );
+}
+
+function scanFreshZoneRejectBear(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal = true } = {}) {
+  return scanFreshLimitSetup(
+    data,
+    stepSeconds,
+    nowSeconds,
+    isClosedSlot,
+    -1,
+    (bars) => createZoneRejectionEvaluator(bars, { isMetal, rr: 3.5 }),
+    {
+      kind: 'zwr-bear',
+      rr: 3.5,
+      stage1Code: 'Z1',
+      stage1Label: 'Z1 關鍵壓力長影線待回踩',
+      stage2Code: 'Z2',
+      stage2Label: 'Z2 回踩關鍵壓力進場',
+      entryTitlePending: '關鍵區回踩掛單',
+      entryTitleFilled: '關鍵區回踩進場',
+      slTitle: '影線尖端停損 SL',
+    },
+  );
+}
+
+// ============================================================================
+// Option 6 (FX Specialist): 3-Hour Tight Donchian Compression Breakout + Retest (1:3.5 R:R)
+// Ref: je-suis-tm/quant-trading & Ahmed-GoCode/Quant-Edge-Indicators
+// ============================================================================
+
+function createDonchianCompressionEvaluator(bars, { isMetal = false, rr = 3.5, channelBars = 36 } = {}) {
+  const n = bars.length;
+  if (n < channelBars + 8) return null;
+  const { atr } = computeSmcAtrAndAdx(bars);
+  const ema200 = computeSmcEma(bars, 200);
+
+  return function evaluateDonchianAt(i, dir) {
+    if (i < channelBars + 4) return null;
+    const curAtr = atr[i];
+    if (!Number.isFinite(curAtr) || curAtr <= 0) return null;
+
+    let hi = -Infinity;
+    let lo = Infinity;
+    for (let j = i - channelBars; j <= i - 1; j++) {
+      if (bars[j].high > hi) hi = bars[j].high;
+      if (bars[j].low < lo) lo = bars[j].low;
+    }
+    const width = hi - lo;
+    if (width < 1.2 * curAtr || width > 4.2 * curAtr) return null;
+
+    const b = bars[i];
+    const body = Math.abs(b.close - b.open);
+    const rng = Math.max(1e-9, b.high - b.low);
+    if (body < 0.85 * curAtr || body < 0.65 * rng) return null;
+    const session = getSmcSessionInfo(b.time);
+    const midBox = (hi + lo) / 2;
+
+    if (dir === 1) {
+      if (!(b.close > hi && b.close > b.open && (!Number.isFinite(ema200[i]) || b.close > ema200[i]))) return null;
+      const entry = hi;
+      const minStop = (isMetal ? 1.0 : 0.70) * curAtr;
+      const slPrice = Math.min(midBox, entry - minStop);
+      const riskDist = entry - slPrice;
+      if (riskDist <= 0 || riskDist > 2.8 * curAtr) return null;
+      return {
+        dir: 1,
+        model: '唐奇安窄箱突破回踩',
+        session,
+        formedIdx: i,
+        fvgStartTime: bars[i - channelBars].time,
+        fvgTop: hi,
+        fvgBottom: lo,
+        entry,
+        slPrice,
+        riskDist,
+        tpPrice: entry + rr * riskDist,
+        rr,
+        expireBars: 10,
+      };
+    }
+
+    if (!(b.close < lo && b.close < b.open && (!Number.isFinite(ema200[i]) || b.close < ema200[i]))) return null;
+    const entry = lo;
+    const minStop = (isMetal ? 1.0 : 0.70) * curAtr;
+    const slPrice = Math.max(midBox, entry + minStop);
+    const riskDist = slPrice - entry;
+    if (riskDist <= 0 || riskDist > 2.8 * curAtr) return null;
+    return {
+      dir: -1,
+      model: '唐奇安窄箱跌破回踩',
+      session,
+      formedIdx: i,
+      fvgStartTime: bars[i - channelBars].time,
+      fvgTop: hi,
+      fvgBottom: lo,
+      entry,
+      slPrice,
+      riskDist,
+      tpPrice: entry - rr * riskDist,
+      rr,
+      expireBars: 10,
+    };
+  };
+}
+
+function backtestDonchianCompressionStrategy(bars, {
+  isMetal = false,
+  pipSize = 0.0001,
+  spread = 0.0001,
+  killzoneOnly = true,
+  rr = 3.5,
+} = {}) {
+  const evaluateAt = createDonchianCompressionEvaluator(bars, { isMetal, rr }) || (() => null);
+  return runLimitRetestBacktest(bars, evaluateAt, {
+    pipSize,
+    spread,
+    killzoneOnly,
+    rr,
+    markerTag: '唐奇安',
+    bullColor: '#4f46e5',
+    bearColor: '#db2777',
+  });
+}
+
+function scanFreshDonchianBull(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal = false } = {}) {
+  return scanFreshLimitSetup(
+    data,
+    stepSeconds,
+    nowSeconds,
+    isClosedSlot,
+    1,
+    (bars) => createDonchianCompressionEvaluator(bars, { isMetal, rr: 3.5 }),
+    {
+      kind: 'don-bull',
+      rr: 3.5,
+      stage1Code: 'C1',
+      stage1Label: 'C1 唐奇安壓縮突破待回踩',
+      stage2Code: 'C2',
+      stage2Label: 'C2 回踩唐奇安箱頂進場',
+      entryTitlePending: '唐奇安箱頂掛單',
+      entryTitleFilled: '唐奇安回踩進場',
+      slTitle: '壓縮箱中軸停損 SL',
+    },
+  );
+}
+
+function scanFreshDonchianBear(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal = false } = {}) {
+  return scanFreshLimitSetup(
+    data,
+    stepSeconds,
+    nowSeconds,
+    isClosedSlot,
+    -1,
+    (bars) => createDonchianCompressionEvaluator(bars, { isMetal, rr: 3.5 }),
+    {
+      kind: 'don-bear',
+      rr: 3.5,
+      stage1Code: 'C1',
+      stage1Label: 'C1 唐奇安壓縮跌破待回踩',
+      stage2Code: 'C2',
+      stage2Label: 'C2 回踩唐奇安箱底進場',
+      entryTitlePending: '唐奇安箱底掛單',
+      entryTitleFilled: '唐奇安回踩進場',
+      slTitle: '壓縮箱中軸停損 SL',
+    },
+  );
+}
+
+// ============================================================================
+// Asset-Separated Zero-Lookahead Smart Routers + Cold-Market Circuit Breaker:
+//   - FX Smart Router (12 Currency Pairs): Option 1 (SMC) ⇄ Option 3 (ST3) ⇄ Option 6 (Donchian)
+//   - Metals Smart Router (Gold & Silver): Option 2 (ORB) ⇄ Option 4 (SMT) ⇄ Option 5 (Zone Reject)
 // ============================================================================
 
 const adaptiveEngineMeta = {
-  smc: { key: 'smc', short: 'SMC', label: '方案一 SMC 獵殺' },
-  orb: { key: 'orb', short: 'ORB', label: '方案二 亞盤 ORB' },
-  st3: { key: 'st3', short: 'ST3', label: '方案三 三重 ST' },
+  smc: { key: 'smc', short: 'SMC', label: '方案一 SMC 獵殺 (3R)' },
+  orb: { key: 'orb', short: 'ORB', label: '方案二 亞盤 ORB (3R)' },
+  st3: { key: 'st3', short: 'ST3', label: '方案三 三重 ST (3R)' },
+  smt: { key: 'smt', short: 'SMT', label: '方案四 金銀雙生 SMT (3.5R)' },
+  zwr: { key: 'zwr', short: '影線拒絕', label: '方案五 關鍵區影線拒絕 (3.5R)' },
+  don: { key: 'don', short: '唐奇安', label: '方案六 唐奇安壓縮 (3.5R)' },
 };
 
 function evaluateAdaptiveRoutingAt(asOfTime, {
   isMetal = false,
+  isSilver = false,
+  hasPeer = false,
   lookbackTrades = 4,
   circuitBreaker = true,
   adxHint = 20,
   smcTrades = [],
   orbTrades = [],
   st3Trades = [],
+  smtTrades = [],
+  zwrTrades = [],
+  donTrades = [],
 } = {}) {
-  const pastSmc = smcTrades.filter((t) => cmpStrategyTime(t.exitTime, asOfTime) <= 0).slice(-lookbackTrades);
-  const pastOrb = orbTrades.filter((t) => cmpStrategyTime(t.exitTime, asOfTime) <= 0).slice(-lookbackTrades);
-  const pastSt3 = st3Trades.filter((t) => cmpStrategyTime(t.exitTime, asOfTime) <= 0).slice(-lookbackTrades);
-
+  const recent = (arr) => arr.filter((t) => cmpStrategyTime(t.exitTime, asOfTime) <= 0).slice(-lookbackTrades);
   const sumR = (arr) => arr.reduce((acc, t) => acc + t.rMultiple, 0);
+
+  if (isMetal) {
+    // Precious Metals Dedicated Pool: Option 2 (ORB) + Option 4 (Gold-Silver SMT) + Option 5 (Zone Wick Rejection)
+    const pastOrb = recent(orbTrades);
+    const pastSmt = recent(smtTrades);
+    const pastZwr = recent(zwrTrades);
+    const rawScores = {
+      orb: sumR(pastOrb),
+      smt: sumR(pastSmt),
+      zwr: sumR(pastZwr),
+    };
+    const counts = {
+      orb: pastOrb.length,
+      smt: pastSmt.length,
+      zwr: pastZwr.length,
+    };
+    const keys = hasPeer ? ['smt', 'zwr', 'orb'] : ['zwr', 'orb'];
+    const maxCount = Math.max(...keys.map((k) => counts[k]));
+
+    let chosenKey;
+    if (maxCount < 2) {
+      chosenKey = isSilver ? 'zwr' : (hasPeer ? 'smt' : 'orb');
+    } else {
+      chosenKey = keys.reduce((best, k) => (rawScores[k] > rawScores[best] ? k : best), keys[0]);
+    }
+
+    const chosenCount = counts[chosenKey];
+    const chosenRawR = rawScores[chosenKey];
+    const bestRawR = Math.max(...keys.map((k) => rawScores[k]));
+    const circuitBroken = Boolean(circuitBreaker && maxCount >= 3 && (chosenCount >= 2 ? chosenRawR <= -2.2 : bestRawR <= -2.5));
+
+    return {
+      chosenKey,
+      chosenLabel: adaptiveEngineMeta[chosenKey].label,
+      chosenShort: adaptiveEngineMeta[chosenKey].short,
+      circuitBroken,
+      rawScores,
+      counts,
+      poolKeys: ['orb', 'smt', 'zwr'],
+    };
+  }
+
+  // FX Dedicated Pool (12 Currency Pairs): Option 1 (SMC) + Option 3 (Triple ST) + Option 6 (Donchian Compression)
+  const pastSmc = recent(smcTrades);
+  const pastSt3 = recent(st3Trades);
+  const pastDon = recent(donTrades);
   const rawScores = {
     smc: sumR(pastSmc),
-    orb: sumR(pastOrb),
     st3: sumR(pastSt3),
+    don: sumR(pastDon),
   };
   const counts = {
     smc: pastSmc.length,
-    orb: pastOrb.length,
     st3: pastSt3.length,
+    don: pastDon.length,
   };
+  const keys = ['smc', 'st3', 'don'];
+  const maxCount = Math.max(counts.smc, counts.st3, counts.don);
 
-  let chosenKey = 'smc';
-  if (isMetal) {
-    const totalClosed = counts.smc + counts.orb + counts.st3;
-    if (totalClosed < 2) {
-      chosenKey = 'orb';
-    } else {
-      // Metals give structural priority to Asian Session ORB (+0.80R) & Triple ST Momentum (+0.15R)
-      const adjOrb = rawScores.orb + 0.80;
-      const adjSt3 = rawScores.st3 + 0.15;
-      const adjSmc = rawScores.smc;
-      if (adjOrb >= adjSt3 && adjOrb >= adjSmc) chosenKey = 'orb';
-      else if (adjSt3 >= adjSmc) chosenKey = 'st3';
-      else chosenKey = 'smc';
-    }
+  let chosenKey;
+  if (maxCount < 2) {
+    if (Number.isFinite(adxHint) && adxHint >= 24) chosenKey = 'st3';
+    else if (Number.isFinite(adxHint) && adxHint <= 18) chosenKey = 'don';
+    else chosenKey = 'smc';
   } else {
-    // FX Pairs: Dual-regime switch between SMC (Sweep/Range) and ST3 (Directional Trend), plus ORB if dominating
-    if (counts.smc < 2 && counts.st3 < 2) {
-      chosenKey = Number.isFinite(adxHint) && adxHint >= 23 ? 'st3' : 'smc';
-    } else {
-      chosenKey = rawScores.smc >= rawScores.st3 ? 'smc' : 'st3';
-      const bestFx = Math.max(rawScores.smc, rawScores.st3);
-      if (counts.orb >= 2 && rawScores.orb > bestFx + 1.0) {
-        chosenKey = 'orb';
-      }
-    }
+    chosenKey = keys.reduce((best, k) => (rawScores[k] > rawScores[best] ? k : best), keys[0]);
   }
 
   const chosenCount = counts[chosenKey];
   const chosenRawR = rawScores[chosenKey];
-  const maxAnyCount = Math.max(counts.smc, counts.orb, counts.st3);
-  const bestRawR = isMetal
-    ? Math.max(rawScores.orb, rawScores.st3, rawScores.smc)
-    : Math.max(rawScores.smc, rawScores.st3);
-  const circuitBroken = Boolean(circuitBreaker && maxAnyCount >= 3 && (chosenCount >= 2 ? chosenRawR <= -2.2 : bestRawR <= -2.5));
+  const bestRawR = Math.max(rawScores.smc, rawScores.st3, rawScores.don);
+  const circuitBroken = Boolean(circuitBreaker && maxCount >= 3 && (chosenCount >= 2 ? chosenRawR <= -2.2 : bestRawR <= -2.5));
 
   return {
     chosenKey,
@@ -2416,11 +3288,14 @@ function evaluateAdaptiveRoutingAt(asOfTime, {
     circuitBroken,
     rawScores,
     counts,
+    poolKeys: keys,
   };
 }
 
 function backtestAdaptiveStrategy(bars, {
   isMetal = false,
+  isSilver = false,
+  hasPeer = false,
   pipSize = 0.0001,
   spread = 0.0001,
   lookbackTrades = 4,
@@ -2429,31 +3304,44 @@ function backtestAdaptiveStrategy(bars, {
   smcResult,
   orbResult,
   st3Result,
+  smtResult,
+  zwrResult,
+  donResult,
 } = {}) {
   const n = bars.length;
   const latestSession = n ? getSmcSessionInfo(bars[n - 1].time) : { intraday: true, inKillzone: false, zone: '載入中…', shortZone: '—' };
-  if (n < 40 || !smcResult || !orbResult || !st3Result) {
+  if (n < 40) {
     return {
       trades: [],
       markers: [],
       activePending: null,
       openPosition: null,
-      ema200Points: smcResult?.ema200Points ?? [],
+      ema200Points: smcResult?.ema200Points ?? orbResult?.ema200Points ?? [],
       sessionInfo: latestSession,
       metaInfo: null,
       stats: { count: 0, wins: 0, losses: 0, winRate: 0, pf: null, netR: 0, netPips: 0, maxDdR: 0, avgWinR: null, avgLossR: null, simEquity100u: 100 },
     };
   }
 
-  const smcTrades = smcResult.trades ?? [];
-  const orbTrades = orbResult.trades ?? [];
-  const st3Trades = st3Result.trades ?? [];
+  const smcTrades = smcResult?.trades ?? [];
+  const orbTrades = orbResult?.trades ?? [];
+  const st3Trades = st3Result?.trades ?? [];
+  const smtTrades = smtResult?.trades ?? [];
+  const zwrTrades = zwrResult?.trades ?? [];
+  const donTrades = donResult?.trades ?? [];
 
-  const allCandidates = [
-    ...smcTrades.map((t) => ({ ...t, engineKey: 'smc' })),
-    ...orbTrades.map((t) => ({ ...t, engineKey: 'orb' })),
-    ...st3Trades.map((t) => ({ ...t, engineKey: 'st3' })),
-  ].sort((a, b) => cmpStrategyTime(a.entryTime, b.entryTime));
+  const allCandidates = (isMetal
+    ? [
+        ...orbTrades.map((t) => ({ ...t, engineKey: 'orb' })),
+        ...smtTrades.map((t) => ({ ...t, engineKey: 'smt' })),
+        ...zwrTrades.map((t) => ({ ...t, engineKey: 'zwr' })),
+      ]
+    : [
+        ...smcTrades.map((t) => ({ ...t, engineKey: 'smc' })),
+        ...st3Trades.map((t) => ({ ...t, engineKey: 'st3' })),
+        ...donTrades.map((t) => ({ ...t, engineKey: 'don' })),
+      ]
+  ).sort((a, b) => cmpStrategyTime(a.entryTime, b.entryTime));
 
   const trades = [];
   const markers = [];
@@ -2473,12 +3361,17 @@ function backtestAdaptiveStrategy(bars, {
 
     const route = evaluateAdaptiveRoutingAt(cand.entryTime, {
       isMetal,
+      isSilver,
+      hasPeer,
       lookbackTrades,
       circuitBreaker,
       adxHint: 20,
       smcTrades,
       orbTrades,
       st3Trades,
+      smtTrades,
+      zwrTrades,
+      donTrades,
     });
     if (route.circuitBroken || route.chosenKey !== cand.engineKey) continue;
 
@@ -2529,15 +3422,27 @@ function backtestAdaptiveStrategy(bars, {
 
   const liveRoute = evaluateAdaptiveRoutingAt(bars[n - 1].time, {
     isMetal,
+    isSilver,
+    hasPeer,
     lookbackTrades,
     circuitBreaker,
     adxHint: adxAtEnd,
     smcTrades,
     orbTrades,
     st3Trades,
+    smtTrades,
+    zwrTrades,
+    donTrades,
   });
 
-  const engineMap = { smc: smcResult, orb: orbResult, st3: st3Result };
+  const engineMap = {
+    smc: smcResult,
+    orb: orbResult,
+    st3: st3Result,
+    smt: smtResult,
+    zwr: zwrResult,
+    don: donResult,
+  };
   const activeEngineRes = engineMap[liveRoute.chosenKey];
   const openPosition = !liveRoute.circuitBroken ? (activeEngineRes?.openPosition ?? null) : null;
   const activePending = !liveRoute.circuitBroken && !openPosition ? (activeEngineRes?.activePending ?? null) : null;
@@ -2562,7 +3467,7 @@ function backtestAdaptiveStrategy(bars, {
     markers,
     activePending,
     openPosition,
-    ema200Points: smcResult.ema200Points ?? [],
+    ema200Points: smcResult?.ema200Points ?? orbResult?.ema200Points ?? [],
     sessionInfo: latestSession,
     metaInfo: {
       ...liveRoute,
@@ -2586,34 +3491,68 @@ function backtestAdaptiveStrategy(bars, {
 }
 
 function scanFreshAdaptiveSignal(data, stepSeconds, nowSeconds, isClosedSlot, {
+  pair = '',
   isMetal = false,
+  peerData = null,
   pipSize = 0.0001,
   spread = 0.0001,
 } = {}) {
   const closed = data.filter(({ time }) => Number.isFinite(time) && time + stepSeconds <= nowSeconds);
   if (closed.length < 45) return { match: null, ready: false };
 
-  const smcRes = backtestSmcStrategy(closed, { pipSize, spread, killzoneOnly: true });
-  const orbRes = backtestAsianOrbStrategy(closed, { isMetal, pipSize, spread, killzoneOnly: true });
-  const st3Res = backtestTripleStStrategy(closed, { pipSize, spread, killzoneOnly: true });
+  const isSilver = pair === 'XAG/USD';
+  const peerClosed = Array.isArray(peerData)
+    ? peerData.filter(({ time }) => Number.isFinite(time) && time + stepSeconds <= nowSeconds)
+    : [];
+  const hasPeer = peerClosed.length >= 35;
   const { adx } = computeSmcAtrAndAdx(closed);
 
-  const route = evaluateAdaptiveRoutingAt(closed.at(-1).time, {
-    isMetal,
-    lookbackTrades: 4,
-    circuitBreaker: true,
-    adxHint: adx[closed.length - 1],
-    smcTrades: smcRes.trades,
-    orbTrades: orbRes.trades,
-    st3Trades: st3Res.trades,
-  });
+  let route;
+  if (isMetal) {
+    const orbRes = backtestAsianOrbStrategy(closed, { isMetal: true, pipSize, spread, killzoneOnly: true });
+    const smtRes = hasPeer ? backtestSmtDivergenceStrategy(closed, peerClosed, { isMetal: true, pipSize, spread, killzoneOnly: true }) : { trades: [] };
+    const zwrRes = backtestZoneRejectionStrategy(closed, { isMetal: true, pipSize, spread, killzoneOnly: true });
+    route = evaluateAdaptiveRoutingAt(closed.at(-1).time, {
+      isMetal: true,
+      isSilver,
+      hasPeer,
+      lookbackTrades: 4,
+      circuitBreaker: true,
+      adxHint: adx[closed.length - 1],
+      orbTrades: orbRes.trades,
+      smtTrades: smtRes.trades,
+      zwrTrades: zwrRes.trades,
+    });
+  } else {
+    const smcRes = backtestSmcStrategy(closed, { pipSize, spread, killzoneOnly: true });
+    const st3Res = backtestTripleStStrategy(closed, { pipSize, spread, killzoneOnly: true });
+    const donRes = backtestDonchianCompressionStrategy(closed, { isMetal: false, pipSize, spread, killzoneOnly: true });
+    route = evaluateAdaptiveRoutingAt(closed.at(-1).time, {
+      isMetal: false,
+      lookbackTrades: 4,
+      circuitBreaker: true,
+      adxHint: adx[closed.length - 1],
+      smcTrades: smcRes.trades,
+      st3Trades: st3Res.trades,
+      donTrades: donRes.trades,
+    });
+  }
 
   if (route.circuitBroken) return { match: null, ready: true };
 
   let sub = { match: null, ready: true };
   if (route.chosenKey === 'orb') {
-    sub = scanFreshAsianOrbBull(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal });
-    if (!sub.match) sub = scanFreshAsianOrbBear(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal });
+    sub = scanFreshAsianOrbBull(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal: true });
+    if (!sub.match) sub = scanFreshAsianOrbBear(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal: true });
+  } else if (route.chosenKey === 'smt') {
+    sub = scanFreshSmtBull(data, stepSeconds, nowSeconds, isClosedSlot, { peerData, isMetal: true });
+    if (!sub.match) sub = scanFreshSmtBear(data, stepSeconds, nowSeconds, isClosedSlot, { peerData, isMetal: true });
+  } else if (route.chosenKey === 'zwr') {
+    sub = scanFreshZoneRejectBull(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal: true });
+    if (!sub.match) sub = scanFreshZoneRejectBear(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal: true });
+  } else if (route.chosenKey === 'don') {
+    sub = scanFreshDonchianBull(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal: false });
+    if (!sub.match) sub = scanFreshDonchianBear(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal: false });
   } else if (route.chosenKey === 'st3') {
     sub = scanFreshTripleStBull(data, stepSeconds, nowSeconds, isClosedSlot);
     if (!sub.match) sub = scanFreshTripleStBear(data, stepSeconds, nowSeconds, isClosedSlot);
@@ -2633,6 +3572,7 @@ function scanFreshAdaptiveSignal(data, stepSeconds, nowSeconds, isClosedSlot, {
     },
   };
 }
+
 
 
 

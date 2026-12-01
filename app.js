@@ -20,6 +20,14 @@ const stratScanSoundInput = $('strat-scan-sound');
 const stratScanStatusEl = $('strat-scan-status');
 const stratScanResultsEl = $('strat-scan-results');
 
+const metalScanIntervalInputs = [...document.querySelectorAll('[name="metal-scan-interval"]')];
+const metalScanPatternInput = $('metal-scan-pattern');
+const metalScanRunBtn = $('metal-scan-run');
+const metalScanAutoBtn = $('metal-scan-auto');
+const metalScanSoundInput = $('metal-scan-sound');
+const metalScanStatusEl = $('metal-scan-status');
+const metalScanResultsEl = $('metal-scan-results');
+
 const scanIntervalInputs = [...document.querySelectorAll('[name="scan-interval"]')];
 const scanPatternInput = $('range-scan-pattern');
 const scanRunBtn = $('range-scan-run');
@@ -28,10 +36,15 @@ const scanSoundInput = $('range-scan-sound');
 const scanStatusEl = $('range-scan-status');
 const scanResultsEl = $('range-scan-results');
 
-const strategyPatternKinds = [
+const fxStrategyPatternKinds = [
   'smc-bull', 'smc-bear',
-  'orb-bull', 'orb-bear',
   'st3-bull', 'st3-bear',
+  'don-bull', 'don-bear',
+];
+const metalStrategyPatternKinds = [
+  'orb-bull', 'orb-bear',
+  'smt-bull', 'smt-bear',
+  'zwr-bull', 'zwr-bear',
 ];
 const basicPatternKinds = [
   'box',
@@ -42,13 +55,19 @@ const basicPatternKinds = [
   'pullback-buy',
 ];
 const scanPatternLabels = {
-  'auto-signal': '★ 智慧自適應精選',
-  'smc-bull': 'SMC 獵殺＋FVG 做多',
-  'smc-bear': 'SMC 獵殺＋FVG 做空',
-  'orb-bull': '亞盤箱型 ORB 做多',
-  'orb-bear': '亞盤箱型 ORB 做空',
-  'st3-bull': '三重 ST 共振做多',
-  'st3-bear': '三重 ST 共振做空',
+  'auto-signal': '★ 智慧篩選精選',
+  'smc-bull': '方案一 SMC 獵殺做多',
+  'smc-bear': '方案一 SMC 獵殺做空',
+  'orb-bull': '方案二 亞盤 ORB 做多',
+  'orb-bear': '方案二 亞盤 ORB 做空',
+  'st3-bull': '方案三 三重 ST 做多',
+  'st3-bear': '方案三 三重 ST 做空',
+  'smt-bull': '方案四 金銀 SMT 背離做多',
+  'smt-bear': '方案四 金銀 SMT 背離做空',
+  'zwr-bull': '方案五 關鍵區影線拒絕做多',
+  'zwr-bear': '方案五 關鍵區影線拒絕做空',
+  'don-bull': '方案六 唐奇安壓縮回踩做多',
+  'don-bear': '方案六 唐奇安壓縮回踩做空',
   box: '橫盤箱型',
   'ascending-triangle': '上升三角形',
   'descending-triangle': '下降三角形',
@@ -64,6 +83,12 @@ const patternScanners = {
   'orb-bear': (data, step, asOf, isClosed, opts) => scanFreshAsianOrbBear(data, step, asOf, isClosed, opts),
   'st3-bull': (data, step, asOf, isClosed) => scanFreshTripleStBull(data, step, asOf, isClosed),
   'st3-bear': (data, step, asOf, isClosed) => scanFreshTripleStBear(data, step, asOf, isClosed),
+  'smt-bull': (data, step, asOf, isClosed, opts) => scanFreshSmtBull(data, step, asOf, isClosed, opts),
+  'smt-bear': (data, step, asOf, isClosed, opts) => scanFreshSmtBear(data, step, asOf, isClosed, opts),
+  'zwr-bull': (data, step, asOf, isClosed, opts) => scanFreshZoneRejectBull(data, step, asOf, isClosed, opts),
+  'zwr-bear': (data, step, asOf, isClosed, opts) => scanFreshZoneRejectBear(data, step, asOf, isClosed, opts),
+  'don-bull': (data, step, asOf, isClosed, opts) => scanFreshDonchianBull(data, step, asOf, isClosed, opts),
+  'don-bear': (data, step, asOf, isClosed, opts) => scanFreshDonchianBear(data, step, asOf, isClosed, opts),
   box: (data, step, asOf, isClosed) => scanFreshConsolidation(data, step, asOf, isClosed),
   'ascending-triangle': (data, step, asOf) => scanFreshAscendingTriangle(data, step, asOf),
   'descending-triangle': (data, step, asOf) => scanFreshDescendingTriangle(data, step, asOf),
@@ -85,6 +110,9 @@ const bbToggle = $('bb');
 const oscToggle = $('osc');
 const smcToggle = $('smc-toggle');
 const smcBar = $('smc-bar');
+const autoModeLabelEl = $('auto-mode-label');
+const smcShowAllToggle = $('smc-show-all');
+const stratGroupLabels = [...document.querySelectorAll('[data-strat-group]')];
 const strategyModeInputs = [...document.querySelectorAll('[name="strategy-mode"]')];
 const strategyCompareHint = $('strategy-compare-hint');
 const autoOnlyControls = $('auto-only-controls');
@@ -339,7 +367,16 @@ let refreshTimer;
 let currentRefreshMs = 10_000;
 let hoveredTime;
 let fullBars = [];
+let fullPeerBars = [];
 let bars = [];
+
+function getSmtPeerPair(pair) {
+  if (pair === 'XAU/USD') return 'XAG/USD';
+  if (pair === 'XAG/USD') return 'XAU/USD';
+  if (pair === 'EUR/USD') return 'GBP/USD';
+  if (pair === 'GBP/USD') return 'EUR/USD';
+  return null;
+}
 let analysis = null;
 let lastMarkerSignature = '';
 let selectedRange;
@@ -663,8 +700,16 @@ function computeTechnicalAnalysis(data) {
 
   const pair = selection?.pair ?? 'EUR/USD';
   const isMetal = metalPairs.has(pair);
+  const isSilver = pair === 'XAG/USD';
   const pipSize = pipSizes[pair] ?? 0.0001;
   const spread = backtestSpreads[pair] ?? pipSize;
+  const killzoneOnly = (smcKzInputs.find((i) => i.checked)?.value ?? 'kz') === 'kz';
+  const lastTime = data.at(-1)?.time;
+  const peerSlice = fullPeerBars.length && lastTime != null
+    ? fullPeerBars.filter((b) => compareTime(b.time, lastTime) <= 0)
+    : [];
+  const hasPeer = peerSlice.length >= 35;
+
   const smc = backtestSmcStrategy(data, {
     pipSize,
     spread,
@@ -681,15 +726,42 @@ function computeTechnicalAnalysis(data) {
     spread,
     ...getSt3Config(),
   });
+  const smt = backtestSmtDivergenceStrategy(data, peerSlice, {
+    isMetal,
+    pipSize,
+    spread,
+    killzoneOnly,
+    rr: 3.5,
+  });
+  const zwr = backtestZoneRejectionStrategy(data, {
+    isMetal,
+    pipSize,
+    spread,
+    killzoneOnly,
+    rr: 3.5,
+  });
+  const don = backtestDonchianCompressionStrategy(data, {
+    isMetal,
+    pipSize,
+    spread,
+    killzoneOnly,
+    rr: 3.5,
+  });
+
   const adxAtEnd = adxPoints.at(-1)?.value ?? 20;
   const auto = backtestAdaptiveStrategy(data, {
     isMetal,
+    isSilver,
+    hasPeer,
     pipSize,
     spread,
     adxAtEnd,
     smcResult: smc,
     orbResult: orb,
     st3Result: st3,
+    smtResult: smt,
+    zwrResult: zwr,
+    donResult: don,
     ...getAutoConfig(),
   });
 
@@ -704,14 +776,39 @@ function computeTechnicalAnalysis(data) {
     smc,
     orb,
     st3,
+    smt,
+    zwr,
+    don,
     auto,
   };
 }
 
+const validStrategyModes = new Set(['auto', 'smc', 'orb', 'st3', 'smt', 'zwr', 'don']);
+const fxDedicatedModes = new Set(['smc', 'st3', 'don']);
+const metalDedicatedModes = new Set(['orb', 'smt', 'zwr']);
+
 function getStrategyMode() {
   const val = strategyModeInputs.find((i) => i.checked)?.value;
-  if (val === 'smc' || val === 'orb' || val === 'st3' || val === 'auto') return val;
-  return 'auto';
+  return validStrategyModes.has(val) ? val : 'auto';
+}
+
+function syncAssetStrategyTabs(pair = selection?.pair ?? 'EUR/USD') {
+  const isMetal = metalPairs.has(pair);
+  const showAll = Boolean(smcShowAllToggle?.checked);
+  if (smcBar) smcBar.dataset.asset = isMetal ? 'metal' : 'fx';
+  if (autoModeLabelEl) {
+    autoModeLabelEl.textContent = isMetal ? '★ 金銀智慧篩選（二／四／五）' : '★ FX 智慧篩選（一／三／六）';
+  }
+  for (const label of stratGroupLabels) {
+    const grp = label.dataset.stratGroup;
+    label.hidden = !showAll && ((isMetal && grp === 'fx') || (!isMetal && grp === 'metal'));
+  }
+  if (!showAll) {
+    const cur = getStrategyMode();
+    if ((isMetal && fxDedicatedModes.has(cur)) || (!isMetal && metalDedicatedModes.has(cur))) {
+      for (const input of strategyModeInputs) input.checked = input.value === 'auto';
+    }
+  }
 }
 
 function getAutoConfig() {
@@ -750,24 +847,30 @@ function getSt3Config() {
 
 function getActiveStrategyResult() {
   const mode = getStrategyMode();
-  if (mode === 'auto') return analysis?.auto;
-  if (mode === 'orb') return analysis?.orb;
-  if (mode === 'st3') return analysis?.st3;
-  return analysis?.smc;
+  return analysis?.[mode] ?? analysis?.auto;
 }
 
 function getStrategyPrefix(mode) {
   if (mode === 'auto') return analysis?.auto?.metaInfo?.chosenShort ?? '智慧';
   if (mode === 'orb') return 'ORB';
   if (mode === 'st3') return 'ST';
+  if (mode === 'smt') return 'SMT';
+  if (mode === 'zwr') return '影線拒絕';
+  if (mode === 'don') return '唐奇安';
   return 'SMC';
 }
 
 function getStrategyDisplayName(mode) {
-  if (mode === 'auto') return '智慧自適應（FX分流＋金銀專屬＋熔斷）';
-  if (mode === 'orb') return '方案二（亞盤箱型 ORB 動量）';
-  if (mode === 'st3') return '方案三（三重 SuperTrend 共振）';
-  return '方案一（SMC 流動性獵殺＋FVG）';
+  const isMetal = metalPairs.has(selection?.pair ?? '');
+  if (mode === 'auto') {
+    return isMetal ? '★ 金銀智慧篩選（方案二／四／五＋冷盤熔斷）' : '★ FX 智慧篩選（方案一／三／六＋冷盤熔斷）';
+  }
+  if (mode === 'orb') return '方案二（亞盤箱型 ORB · 3R）';
+  if (mode === 'st3') return '方案三（三重 SuperTrend 共振 · 3R）';
+  if (mode === 'smt') return '方案四（金銀雙生 SMT 背離＋CISD · 3.5R）';
+  if (mode === 'zwr') return '方案五（關鍵區長影線拒絕 001B · 3.5R）';
+  if (mode === 'don') return '方案六（唐奇安窄幅壓縮回踩 · 3.5R）';
+  return '方案一（SMC 流動性獵殺＋FVG · 3R）';
 }
 
 function formatPips(value, signed = true) {
@@ -804,17 +907,19 @@ function syncSmcLiveZoneLines() {
   const rawStart = setup.fvgStartTime ?? setup.entryTime ?? setup.fillTime ?? endTime;
   const startTime = compareTime(rawStart, endTime) < 0 ? rawStart : endTime;
   const isOpenPos = Boolean(strat.openPosition);
-  const sig = `${selection.pair}:${mode}:${isOpenPos ? 'pos' : 'pend'}:${startTime}:${endTime}:${setup.fvgTop.toFixed(6)}:${setup.fvgBottom.toFixed(6)}:${setup.entry.toFixed(6)}`;
-  if (sig === lastSmcZoneSig && smcLiveZoneSeries.length) return;
+  const hasLockedSmcOrder = Boolean(customSmcPlan);
+  const sig = `${selection.pair}:${mode}:${isOpenPos ? 'pos' : 'pend'}:${hasLockedSmcOrder}:${startTime}:${endTime}:${setup.fvgTop.toFixed(6)}:${setup.fvgBottom.toFixed(6)}:${setup.entry.toFixed(6)}:${setup.slPrice.toFixed(6)}:${setup.tpPrice.toFixed(6)}`;
+  if (sig === lastSmcZoneSig && (smcLiveZoneSeries.length || smcLivePriceLines.length)) return;
   clearSmcLiveZoneLines();
 
   const effMode = mode === 'auto' ? (strat.metaInfo?.chosenKey ?? 'smc') : mode;
-  const zoneColor = effMode === 'st3'
+  const zoneColor = (effMode === 'st3' || effMode === 'don')
     ? (setup.dir === 1 ? '#0284c7' : '#e11d48')
-    : effMode === 'orb'
+    : (effMode === 'orb' || effMode === 'smt')
       ? (setup.dir === 1 ? '#d97706' : '#9333ea')
       : (setup.dir === 1 ? '#0d9488' : '#d97706');
   const modePrefix = getStrategyPrefix(mode);
+  const rrVal = setup.rr ?? 3;
   if (compareTime(startTime, endTime) < 0) {
     for (const val of [setup.fvgTop, setup.fvgBottom]) {
       const s = chart.addSeries(library.LineSeries, {
@@ -841,6 +946,30 @@ function syncSmcLiveZoneLines() {
       lineStyle: library.LineStyle.Dotted,
     }),
   );
+  if (!hasLockedSmcOrder) {
+    if (Number.isFinite(setup.slPrice)) {
+      smcLivePriceLines.push(
+        candles.createPriceLine({
+          price: setup.slPrice,
+          title: `${modePrefix} 停損 SL`,
+          color: '#b53247',
+          lineWidth: 1,
+          lineStyle: library.LineStyle.Dashed,
+        }),
+      );
+    }
+    if (Number.isFinite(setup.tpPrice)) {
+      smcLivePriceLines.push(
+        candles.createPriceLine({
+          price: setup.tpPrice,
+          title: `${modePrefix} 停利 ${rrVal}R`,
+          color: '#087a67',
+          lineWidth: 1,
+          lineStyle: library.LineStyle.Dashed,
+        }),
+      );
+    }
+  }
   lastSmcZoneSig = sig;
 }
 
@@ -853,10 +982,10 @@ function focusSmcTradeOnChart(trade) {
   if (anchorStart < 0) return;
   const rightIdx = endIdx >= anchorStart ? endIdx : anchorStart;
   const effKey = trade.engineKey ?? (getStrategyMode() === 'auto' ? 'smc' : getStrategyMode());
-  const kindPrefix = effKey === 'st3' ? 'st3' : (effKey === 'orb' ? 'orb' : 'smc');
+  const rrVal = trade.rr ?? 3;
 
   selectedRange = {
-    kind: `${kindPrefix}-${trade.dir === 1 ? 'bull' : 'bear'}`,
+    kind: `${effKey}-${trade.dir === 1 ? 'bull' : 'bear'}`,
     upper: trade.fvgTop,
     lower: trade.fvgBottom,
     channel: {
@@ -868,7 +997,7 @@ function focusSmcTradeOnChart(trade) {
     guideLines: [
       { price: trade.entry, title: `進場 #${trade.id}`, color: '#245bc0' },
       { price: trade.slPrice, title: `硬停損 SL`, color: '#b53247' },
-      { price: trade.tpPrice, title: `3R 目標`, color: '#087a67' },
+      { price: trade.tpPrice, title: `${rrVal}R 停利 TP`, color: '#087a67' },
     ],
   };
   clearSmcLiveZoneLines();
@@ -977,7 +1106,7 @@ function renderBacktestDrawer() {
   if (!trades.length) {
     const tr = document.createElement('tr');
     const td = document.createElement('td');
-    td.colSpan = 10;
+    td.colSpan = 11;
     td.style.textAlign = 'center';
     td.style.color = '#64748b';
     td.style.padding = '16px';
@@ -991,7 +1120,7 @@ function renderBacktestDrawer() {
   for (let idx = trades.length - 1; idx >= 0; idx--) {
     const t = trades[idx];
     const tr = document.createElement('tr');
-    tr.title = '點擊將圖表縮放至此筆交易，並畫出當時的 FVG／亞盤箱型／SuperTrend 結構區間與 SL/TP 線';
+    tr.title = '點擊將圖表縮放至此筆交易，並畫出當時的結構區間、硬停損 SL 與目標停利 TP 線';
     tr.addEventListener('click', () => focusSmcTradeOnChart(t));
 
     const cells = [
@@ -1000,7 +1129,8 @@ function renderBacktestDrawer() {
       { text: `${t.model} · ${t.sessionZone}` },
       { text: formatBarTime(t.entryTime) },
       { text: valueText(t.entry) },
-      { text: valueText(t.slPrice) },
+      { text: valueText(t.slPrice), tone: 'bad' },
+      { text: Number.isFinite(t.tpPrice) ? valueText(t.tpPrice) : '—', tone: 'good' },
       { text: formatBarTime(t.exitTime) },
       { text: `${valueText(t.exit)} (${t.reason})` },
       { text: formatRMultiple(t.rMultiple), tone: t.rMultiple >= 0 ? 'good' : 'bad' },
@@ -1027,6 +1157,9 @@ function renderBacktestDrawer() {
 function getPatternKindPrefix(kind) {
   if (kind?.startsWith('st3-')) return 'ST';
   if (kind?.startsWith('orb-')) return 'ORB';
+  if (kind?.startsWith('smt-')) return 'SMT';
+  if (kind?.startsWith('zwr-')) return '影線拒絕';
+  if (kind?.startsWith('don-')) return '唐奇安';
   if (kind === 'auto-signal') return '智慧';
   return 'SMC';
 }
@@ -1054,6 +1187,7 @@ function getAvailableSmcCandidate() {
       sl: active.slPrice,
       tp: active.tpPrice,
       riskDist: active.riskDist,
+      rr: active.rr ?? 3,
       label: strat.openPosition ? `${prefix} 持倉` : `${prefix} 待回踩`,
     };
   }
@@ -1072,9 +1206,11 @@ function applySmcPlanToOrderBar(candidate, customLabel) {
   customSmcPlan = {
     slPips,
     tpPips,
+    rr: candidate.rr ?? Number((tpPips / slPips).toFixed(1)),
     label: customLabel || candidate.label || '策略結構',
   };
   updateOrderPlan();
+  syncSmcLiveZoneLines();
   if (replay.active) applySuggestedReplayLots();
 }
 
@@ -1089,6 +1225,7 @@ function getEffectivePlanSlTpPips() {
 function updateSmcPanel() {
   if (!smcBar) return;
   syncLoadMoreButtons();
+  syncAssetStrategyTabs();
   const show = Boolean(smcToggle?.checked);
   const mode = getStrategyMode();
   const isMetal = metalPairs.has(selection?.pair ?? '');
@@ -1101,14 +1238,20 @@ function updateSmcPanel() {
   if (smcNoteEl) {
     if (mode === 'auto') {
       smcNoteEl.textContent = isMetal
-        ? '智慧規則（黃金／白銀專屬模式）：自動優先採用「方案二 亞盤箱型 ORB（1.0×ATR 防插針寬停損）」並即時評比方案一／三滾動勝率；若三引擎近期皆連敗則自動觸發冷盤熔斷停手'
-        : '智慧規則（外匯雙態分流模式）：背景零未來函數追蹤「方案一 SMC（震盪掃損）」與「方案三 三重ST（單邊趨勢）」近期已結算影子勝率，誰順手派誰上場；若雙引擎同時逆風連敗則自動啟動冷盤熔斷空手保護';
+        ? '貴金屬專屬智慧規則：零未來函數同步評比「方案二 亞盤ORB (3R) ⇄ 方案四 金銀雙生SMT背離 (3.5R) ⇄ 方案五 關鍵區影線拒絕 (3.5R)」近期滾動勝率，自動派駐最強引擎並於連敗時啟動冷盤熔斷'
+        : '外匯 FX 專屬智慧規則：零未來函數同步評比「方案一 SMC獵殺 (3R) ⇄ 方案三 三重ST (3R) ⇄ 方案六 唐奇安壓縮回踩 (3.5R)」近期滾動勝率，自動派駐最強引擎並於連敗時啟動冷盤熔斷';
     } else if (mode === 'orb') {
-      smcNoteEl.textContent = '規則（方案二 · 黃金白銀強項）：鎖定每日 00:00–06:00 UTC 亞盤蓄力箱型 → 歐美盤搭配 ST(11,2) 動量實體突破回踩箱緣（或假突破反手）進場 · 金銀自動放寬 ≥1.0×ATR 防插針硬停損';
+      smcNoteEl.textContent = '規則（方案二 · 貴金屬開盤動量）：鎖定每日 00:00–06:00 UTC 亞盤箱型 → 歐美盤搭配 ST(11,2) 實體突破回踩箱緣進場 · 停損 ≥1.0×ATR 防插針、目標停利 3R';
+    } else if (mode === 'smt') {
+      smcNoteEl.textContent = '規則（方案四 · 金銀雙生 SMT 背離 3.5R）：當黃金刺破前 18 根極值掃損但白銀拒破（或反之）形成機構誘空/誘多陷阱 ＋ CISD 收盤翻轉 → 50% 中軸回踩進場 · 硬停損守極值外、目標停利 3.5R';
+    } else if (mode === 'zwr') {
+      smcNoteEl.textContent = '規則（方案五 · 關鍵區長影線拒絕 001B · 3.5R）：順 EMA50/200 大趨勢，回測已確認 ≥2 次觸碰之支撐壓力帶並收出 ≥40% 長影線拒絕 → 半倉位回踩進場 · 硬停損守影線尖端外、目標停利 3.5R';
+    } else if (mode === 'don') {
+      smcNoteEl.textContent = '規則（方案六 · 唐奇安窄幅壓縮回踩 3.5R）：過去 36 根通道寬度壓縮於 <4.2×ATR 蓄力箱 → 順 EMA200 大實體動量突破後於原箱頂/箱底限價回踩進場 · 硬停損守箱中軸、目標停利 3.5R';
     } else if (mode === 'st3') {
-      smcNoteEl.textContent = '規則（方案三 · 單邊波段強項）：收盤順向 EMA200 斜率 ＋ ADX≥20 ＋ 慢中線 ST(12,3)/(11,2) 穩固下快線 ST(10,1) 回檔再共振 → 快線中軸回踩掛單進場 · 硬停損守 ST(11,2) 軌道外';
+      smcNoteEl.textContent = '規則（方案三 · 外匯單邊波段 3R）：收盤順向 EMA200 斜率 ＋ ADX≥20 ＋ 慢中線 ST(12,3)/(11,2) 穩固下快線 ST(10,1) 回檔再共振 → 快線中軸回踩進場 · 硬停損守 ST(11,2) 外、目標停利 3R';
     } else {
-      smcNoteEl.textContent = '規則（方案一 · 掃損反轉強項）：掃前低/前高或區間流動性 → 位移收復＋CHoCH＋三根 K 失衡缺口 (FVG) → 限價回踩進場 · 硬停損設於獵殺極值外（不提早推保本）';
+      smcNoteEl.textContent = '規則（方案一 · 外匯掃損反轉 3R）：掃前低/前高或區間流動性 → 位移收復＋CHoCH＋三根 K 失衡缺口 (FVG) → 限價回踩進場 · 硬停損設於獵殺極值外、目標停利 3R';
     }
   }
   if (!show && backtestDrawer) {
@@ -1132,22 +1275,23 @@ function updateSmcPanel() {
 
   if (strategyCompareHint && analysis) {
     strategyCompareHint.hidden = false;
+    const fmtStat = (res) => (res?.stats?.count ? formatRMultiple(res.stats.netR) : '0筆');
     if (mode === 'auto') {
       const m = strat.metaInfo;
-      const s1R = analysis.smc.stats.count ? formatRMultiple(analysis.smc.stats.netR) : '0筆';
-      const s2R = analysis.orb.stats.count ? formatRMultiple(analysis.orb.stats.netR) : '0筆';
-      const s3R = analysis.st3.stats.count ? formatRMultiple(analysis.st3.stats.netR) : '0筆';
+      const compareSummary = isMetal
+        ? `二 ORB ${fmtStat(analysis.orb)} · 四 SMT ${fmtStat(analysis.smt)} · 五 影線 ${fmtStat(analysis.zwr)}`
+        : `一 SMC ${fmtStat(analysis.smc)} · 三 ST3 ${fmtStat(analysis.st3)} · 六 唐奇安 ${fmtStat(analysis.don)}`;
       if (m?.circuitBroken) {
-        strategyCompareHint.textContent = `🛑 冷盤熔斷停手中 ｜ 單方案：SMC ${s1R} · ORB ${s2R} · ST3 ${s3R} ⇄`;
+        strategyCompareHint.textContent = `🛑 冷盤熔斷停手中 ｜ ${compareSummary} ⇄`;
         strategyCompareHint.dataset.tone = 'bad';
       } else {
-        strategyCompareHint.textContent = `目前派駐：${m?.chosenLabel ?? '自動'} ｜ SMC ${s1R} · ORB ${s2R} · ST3 ${s3R} ⇄`;
+        strategyCompareHint.textContent = `目前派駐：${m?.chosenLabel ?? '自動'} ｜ ${compareSummary} ⇄`;
         strategyCompareHint.dataset.tone = 'good';
       }
     } else {
       const autoSt = analysis.auto?.stats;
       const autoText = autoSt?.count ? `${formatRMultiple(autoSt.netR)}（${autoSt.count}筆）` : '0筆';
-      strategyCompareHint.textContent = `切回 ★智慧自適應：${autoText} ⇄`;
+      strategyCompareHint.textContent = `切回 ★${isMetal ? '金銀' : 'FX'}智慧篩選：${autoText} ⇄`;
       if (autoSt?.count && autoSt.netR > 0) strategyCompareHint.dataset.tone = 'good';
       else strategyCompareHint.removeAttribute('data-tone');
     }
@@ -1162,9 +1306,10 @@ function updateSmcPanel() {
     const isBull = liveSetup.dir === 1;
     const prefix = getStrategyPrefix(mode);
     const modeWord = openPosition ? `${prefix} 持倉中` : `${prefix} 待回踩`;
+    const rrVal = liveSetup.rr ?? 3;
     smcPendingPill.hidden = false;
     smcPendingPill.className = `smc-pending-pill${isBull ? '' : ' is-bear'}`;
-    smcPendingPill.textContent = `${modeWord}：${isBull ? 'Buy Limit' : 'Sell Limit'} @ ${valueText(liveSetup.entry)} · SL ${valueText(liveSetup.slPrice)} · 3R ${valueText(liveSetup.tpPrice)}（點此帶入）`;
+    smcPendingPill.textContent = `${modeWord}：${isBull ? 'Buy Limit' : 'Sell Limit'} @ ${valueText(liveSetup.entry)} · 停損 SL ${valueText(liveSetup.slPrice)} · 停利 ${rrVal}R ${valueText(liveSetup.tpPrice)}（點此帶入）`;
   } else {
     smcPendingPill.hidden = true;
   }
@@ -1364,7 +1509,8 @@ function updateOrderPlan() {
   if (planApplySmcBtn) {
     planApplySmcBtn.hidden = !smcCandidate;
     if (smcCandidate) {
-      planApplySmcBtn.textContent = `套用 ${smcCandidate.label} 1:3`;
+      const rrTag = smcCandidate.rr ? `1:${smcCandidate.rr}` : '1:3';
+      planApplySmcBtn.textContent = `套用 ${smcCandidate.label} ${rrTag}`;
     }
   }
 
@@ -2292,13 +2438,24 @@ async function loadOlderHistory({ silent = false } = {}) {
   updateReplayUi();
 
   try {
-    const fetched = await fetchOlderBarsBefore(targetSelection.pair, targetSelection.interval, targetSelection.source, oldestBar);
+    const peerPair = getSmtPeerPair(targetSelection.pair);
+    const peerPromise = peerPair && fullPeerBars.length
+      ? fetchOlderBarsBefore(peerPair, targetSelection.interval, targetSelection.source, fullPeerBars[0]).catch(() => [])
+      : Promise.resolve([]);
+    const [fetched, peerFetched] = await Promise.all([
+      fetchOlderBarsBefore(targetSelection.pair, targetSelection.interval, targetSelection.source, oldestBar),
+      peerPromise,
+    ]);
     if (selection.pair !== targetSelection.pair || selection.interval !== targetSelection.interval) return 0;
     const strictlyOlder = fetched.filter((b) => compareTime(b.time, fullBars[0].time) < 0);
     if (!strictlyOlder.length) {
       replay.noMoreOlder = true;
       replay.notice = '此資料源已無更早的歷史 K 棒（可切換 Twelve Data 或 OANDA 取得更長歷史）';
       return 0;
+    }
+    if (Array.isArray(peerFetched) && peerFetched.length && fullPeerBars.length) {
+      const strictlyOlderPeer = peerFetched.filter((b) => compareTime(b.time, fullPeerBars[0].time) < 0);
+      if (strictlyOlderPeer.length) fullPeerBars = [...strictlyOlderPeer, ...fullPeerBars];
     }
     const prevRange = chart.timeScale().getVisibleLogicalRange();
     const added = strictlyOlder.length;
@@ -2336,6 +2493,12 @@ const replayPatternMarkerMeta = {
   'orb-bear': { text: 'ORB空', position: 'aboveBar', shape: 'arrowDown', color: '#9333ea', bear: true },
   'st3-bull': { text: 'ST多', position: 'belowBar', shape: 'arrowUp', color: '#0284c7', bear: false },
   'st3-bear': { text: 'ST空', position: 'aboveBar', shape: 'arrowDown', color: '#e11d48', bear: true },
+  'smt-bull': { text: 'SMT多', position: 'belowBar', shape: 'arrowUp', color: '#b45309', bear: false },
+  'smt-bear': { text: 'SMT空', position: 'aboveBar', shape: 'arrowDown', color: '#9333ea', bear: true },
+  'zwr-bull': { text: '影線多', position: 'belowBar', shape: 'arrowUp', color: '#059669', bear: false },
+  'zwr-bear': { text: '影線空', position: 'aboveBar', shape: 'arrowDown', color: '#e11d48', bear: true },
+  'don-bull': { text: '唐奇安多', position: 'belowBar', shape: 'arrowUp', color: '#4f46e5', bear: false },
+  'don-bear': { text: '唐奇安空', position: 'aboveBar', shape: 'arrowDown', color: '#db2777', bear: true },
   box: { text: '箱型', position: 'aboveBar', shape: 'circle', color: '#0f766e', bear: false },
   'ascending-triangle': { text: '升三角', position: 'belowBar', shape: 'arrowUp', color: '#087a67', bear: false },
   'descending-triangle': { text: '降三角', position: 'aboveBar', shape: 'arrowDown', color: '#b53247', bear: true },
@@ -2381,9 +2544,11 @@ function renderReplayPatternBadges() {
     btn.dataset.selected = String(idx === replay.selectedPatternIdx);
     const label = scanPatternLabels[pat.kind] ?? pat.kind;
     const stage = pat.stage ? ` ${pat.stage}` : '';
-    btn.textContent = `${label}${stage} · ${valueText(pat.lower)}–${valueText(pat.upper)}`;
+    btn.textContent = pat.smcPlan
+      ? `${label}${stage} · SL ${valueText(pat.sl)} / TP ${valueText(pat.target)}`
+      : `${label}${stage} · ${valueText(pat.lower)}–${valueText(pat.upper)}`;
     btn.title = pat.smcPlan
-      ? '點擊切換參考線，並自動將此策略結構 SL/3R 與 5% 手數帶入覆盤試算'
+      ? '點擊切換參考線，並自動將此策略結構 SL / TP 與 5% 手數帶入覆盤試算'
       : '點擊切換圖上顯示的型態參考線';
     btn.addEventListener('click', () => {
       replay.selectedPatternIdx = idx;
@@ -2417,9 +2582,10 @@ function detectReplayPatterns({ fromStepForward = false } = {}) {
   const slice = bars.slice(-260);
   const step = meta.intraday ? meta.stepSec : 86_400;
   const toDayStr = (sec) => new Date(sec * 1_000).toISOString().slice(0, 10);
-  const scanData = meta.intraday
-    ? slice
-    : slice.map((b) => ({ ...b, time: Math.floor(Date.parse(`${b.time}T00:00:00Z`) / 1_000) }));
+  const toScanTime = (arr) => (meta.intraday
+    ? arr
+    : arr.map((b) => ({ ...b, time: Math.floor(Date.parse(`${b.time}T00:00:00Z`) / 1_000) })));
+  const scanData = toScanTime(slice);
   const latestSec = scanData.at(-1)?.time;
   if (!Number.isFinite(latestSec)) return;
   const asOf = latestSec + step;
@@ -2427,17 +2593,28 @@ function detectReplayPatterns({ fromStepForward = false } = {}) {
     ? (slot) => isFxBarClosed(slot, selection.interval)
     : (slot) => { const d = new Date(slot * 1_000).getUTCDay(); return d === 0 || d === 6; };
 
+  const isMetal = metalPairs.has(selection.pair);
+  const peerRawSlice = fullPeerBars.length
+    ? fullPeerBars.filter((b) => compareTime(b.time, slice.at(-1).time) <= 0).slice(-260)
+    : [];
+  const peerData = peerRawSlice.length ? toScanTime(peerRawSlice) : [];
+
   const prevSelectedKind = replay.patterns[replay.selectedPatternIdx]?.kind;
   const found = [];
   const newlyFormed = [];
   const scanOpts = {
-    isMetal: metalPairs.has(selection.pair),
+    pair: selection.pair,
+    isMetal,
+    peerData,
     pipSize: pipSizes[selection.pair] ?? 0.0001,
     spread: backtestSpreads[selection.pair] ?? (pipSizes[selection.pair] ?? 0.0001),
   };
 
-  for (const kind of Object.keys(patternScanners)) {
-    if (kind === 'auto-signal') continue;
+  const activeKinds = [
+    ...(isMetal ? metalStrategyPatternKinds : fxStrategyPatternKinds),
+    ...basicPatternKinds,
+  ];
+  for (const kind of activeKinds) {
     try {
       const res = patternScanners[kind](scanData, step, asOf, isClosed, scanOpts);
       if (!res?.match) continue;
@@ -3343,15 +3520,43 @@ async function loadCandles(pair, interval, source, signal, fullReload) {
   }
 }
 
+function mergePeerIncrementalBars(incoming) {
+  if (!Array.isArray(incoming) || !incoming.length) return;
+  if (!fullPeerBars.length) {
+    fullPeerBars = incoming;
+    return;
+  }
+  for (const bar of incoming) {
+    const last = fullPeerBars.at(-1);
+    const cmp = compareTime(bar.time, last.time);
+    if (cmp < 0) continue;
+    if (cmp === 0) fullPeerBars[fullPeerBars.length - 1] = bar;
+    else fullPeerBars.push(bar);
+  }
+}
+
 async function refresh(fullReload = true) {
   if (activeRequest || selection.source === 'demo') return;
   const request = new AbortController();
   activeRequest = request;
   const { pair, interval, source } = selection;
   const defaultMs = refreshBySource[source] ?? 10_000;
+  const peerPair = (metalPairs.has(pair) || smcShowAllToggle?.checked) ? getSmtPeerPair(pair) : null;
+  const needFullPeer = Boolean(peerPair && (fullReload || !fullPeerBars.length));
   try {
-    const result = await loadCandles(pair, interval, source, request.signal, fullReload);
+    const peerSource = source === 'oanda' ? 'live' : source;
+    const peerTask = peerPair
+      ? loadCandles(peerPair, interval, peerSource, request.signal, needFullPeer).catch(() => null)
+      : Promise.resolve(null);
+    const [result, peerRes] = await Promise.all([
+      loadCandles(pair, interval, source, request.signal, fullReload),
+      peerTask,
+    ]);
     if (activeRequest !== request || request.signal.aborted) return;
+    if (peerRes?.candles?.length) {
+      if (needFullPeer) fullPeerBars = peerRes.candles;
+      else mergePeerIncrementalBars(peerRes.candles);
+    }
     if (result.incremental && bars.length) applyIncrementalBars(result.candles);
     else renderBars(result.candles);
     message('');
@@ -3438,6 +3643,7 @@ function changeSelection() {
     interval: intervalInputs.find((input) => input.checked).value,
     source: sourceInput.value,
   };
+  syncAssetStrategyTabs(selection.pair);
   if (prevPair && prevPair !== selection.pair) {
     planEntryInput.value = '';
     customSmcPlan = null;
@@ -3445,6 +3651,7 @@ function changeSelection() {
   const meta = intervalMeta[selection.interval];
   hoveredTime = undefined;
   fullBars = [];
+  fullPeerBars = [];
   bars = [];
   updateOrderPlan();
   analysis = null;
@@ -3466,6 +3673,8 @@ function changeSelection() {
     clearInterval(refreshTimer);
     $('source-label').textContent = '示範資料';
     $('refresh-note').textContent = '模擬行情';
+    const peerPair = getSmtPeerPair(selection.pair);
+    fullPeerBars = peerPair ? demoBars(peerPair, selection.interval) : [];
     renderBars(demoBars(selection.pair, selection.interval));
     message('');
     status('idle', '目前顯示模擬行情');
@@ -3483,29 +3692,40 @@ function openRangeMatch(result) {
   pairInput.value = result.pair;
   if (sourceInput.value === 'demo') sourceInput.value = 'live';
   intervalInputs.find((input) => input.value === result.interval).checked = true;
-  const isStrategyMatch = result.kind === 'auto-signal'
-    || result.kind?.startsWith('smc-')
-    || result.kind?.startsWith('orb-')
-    || result.kind?.startsWith('st3-');
+  syncAssetStrategyTabs(result.pair);
+
+  const kindPrefixMap = {
+    smc: 'smc',
+    orb: 'orb',
+    st3: 'st3',
+    smt: 'smt',
+    zwr: 'zwr',
+    don: 'don',
+  };
+  const matchedPrefix = Object.keys(kindPrefixMap).find((p) => result.kind?.startsWith(`${p}-`));
+  const isStrategyMatch = result.kind === 'auto-signal' || Boolean(matchedPrefix);
   if (isStrategyMatch && smcToggle && !smcToggle.checked) {
     smcToggle.checked = true;
   }
   if (result.kind === 'auto-signal') {
     for (const input of strategyModeInputs) input.checked = input.value === 'auto';
     if (result.routedKey === 'st3' && stLinesToggle) stLinesToggle.checked = true;
-  } else if (result.kind?.startsWith('st3-')) {
-    for (const input of strategyModeInputs) input.checked = input.value === 'st3';
-    if (stLinesToggle) stLinesToggle.checked = true;
-  } else if (result.kind?.startsWith('orb-')) {
-    for (const input of strategyModeInputs) input.checked = input.value === 'orb';
-  } else if (result.kind?.startsWith('smc-')) {
-    for (const input of strategyModeInputs) input.checked = input.value === 'smc';
+  } else if (matchedPrefix) {
+    const targetMode = kindPrefixMap[matchedPrefix];
+    const targetRadio = strategyModeInputs.find((input) => input.value === targetMode);
+    if (targetRadio?.closest('label')?.hidden && smcShowAllToggle) {
+      smcShowAllToggle.checked = true;
+      syncAssetStrategyTabs(result.pair);
+    }
+    for (const input of strategyModeInputs) input.checked = input.value === targetMode;
+    if (targetMode === 'st3' && stLinesToggle) stLinesToggle.checked = true;
   }
   changeSelection();
   selectedRange = result;
   if (result.smcPlan) {
     const prefix = getPatternKindPrefix(result.kind);
-    const label = `${prefix} ${result.stage ?? ''} 1:3`.replace(/\s+/g, ' ').trim();
+    const rrVal = result.smcPlan.rr ?? result.rr ?? 3;
+    const label = `${prefix} ${result.stage ?? ''} 1:${rrVal}`.replace(/\s+/g, ' ').trim();
     applySmcPlanToOrderBar(result.smcPlan, label);
   } else {
     customSmcPlan = null;
@@ -3534,7 +3754,7 @@ function unlockScanAudio() {
 function playScanAlert(soundCheckbox) {
   const enabled = soundCheckbox
     ? soundCheckbox.checked
-    : Boolean(stratScanSoundInput?.checked || scanSoundInput?.checked);
+    : Boolean(stratScanSoundInput?.checked || metalScanSoundInput?.checked || scanSoundInput?.checked);
   if (!enabled) return;
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -3644,17 +3864,27 @@ function renderRangeMatches(matches, list, newKeys = new Set()) {
     const stageSuffix = result.stageLabel ? `（${result.stageLabel}）` : '';
     instrument.textContent = `${result.pair} · ${intervalMeta[result.interval].label} · ${scanPatternLabels[result.kind]}${stageSuffix}`;
     const digits = quoteDigits[result.pair];
+    const rrVal = result.rr ?? result.smcPlan?.rr ?? 3;
     if (result.kind === 'auto-signal') {
-      bounds.textContent = `區間 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · 進場/掛單 ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · 3R ${result.target.toFixed(digits)}`;
+      bounds.textContent = `區間 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · 進場/掛單 ${result.entry.toFixed(digits)} · 停損 SL ${result.sl.toFixed(digits)} · 停利 ${rrVal}R ${result.target.toFixed(digits)}`;
     } else if (result.kind === 'smc-bull' || result.kind === 'smc-bear') {
       const actionWord = result.stage === 'S2' ? '進場' : '50%掛單';
-      bounds.textContent = `FVG ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${actionWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · 3R ${result.target.toFixed(digits)}`;
+      bounds.textContent = `FVG ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${actionWord} ${result.entry.toFixed(digits)} · 停損 SL ${result.sl.toFixed(digits)} · 停利 3R ${result.target.toFixed(digits)}`;
     } else if (result.kind === 'orb-bull' || result.kind === 'orb-bear') {
       const actionWord = result.stage === 'O2' ? '進場' : '箱緣掛單';
-      bounds.textContent = `亞盤箱 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${actionWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · 3R ${result.target.toFixed(digits)}`;
+      bounds.textContent = `亞盤箱 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${actionWord} ${result.entry.toFixed(digits)} · 停損 SL ${result.sl.toFixed(digits)} · 停利 3R ${result.target.toFixed(digits)}`;
     } else if (result.kind === 'st3-bull' || result.kind === 'st3-bear') {
       const actionWord = result.stage === 'T2' ? '進場' : '快線掛單';
-      bounds.textContent = `ST軌道 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${actionWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · 3R ${result.target.toFixed(digits)}`;
+      bounds.textContent = `ST軌道 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${actionWord} ${result.entry.toFixed(digits)} · 停損 SL ${result.sl.toFixed(digits)} · 停利 3R ${result.target.toFixed(digits)}`;
+    } else if (result.kind === 'smt-bull' || result.kind === 'smt-bear') {
+      const actionWord = result.stage === 'D2' ? '進場' : 'CISD掛單';
+      bounds.textContent = `SMT區 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${actionWord} ${result.entry.toFixed(digits)} · 停損 SL ${result.sl.toFixed(digits)} · 停利 3.5R ${result.target.toFixed(digits)}`;
+    } else if (result.kind === 'zwr-bull' || result.kind === 'zwr-bear') {
+      const actionWord = result.stage === 'Z2' ? '進場' : '影線掛單';
+      bounds.textContent = `關鍵區 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${actionWord} ${result.entry.toFixed(digits)} · 停損 SL ${result.sl.toFixed(digits)} · 停利 3.5R ${result.target.toFixed(digits)}`;
+    } else if (result.kind === 'don-bull' || result.kind === 'don-bear') {
+      const actionWord = result.stage === 'C2' ? '進場' : '箱緣掛單';
+      bounds.textContent = `壓縮箱 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${actionWord} ${result.entry.toFixed(digits)} · 停損 SL ${result.sl.toFixed(digits)} · 停利 3.5R ${result.target.toFixed(digits)}`;
     } else if (result.kind === 'false-breakdown' || result.kind === 'false-breakout') {
       const extremeTag = result.kind === 'false-breakdown' ? '破底' : '破頂';
       bounds.textContent = `壓力 ${result.upper.toFixed(digits)} · 支撐 ${result.lower.toFixed(digits)} · ${extremeTag} ${result.extreme.toFixed(digits)} · 滿足點 ${result.target.toFixed(digits)}`;
@@ -3689,6 +3919,8 @@ function createPatternScanner({
   soundInputEl,
   statusEl,
   resultsEl,
+  filterPair = () => true,
+  needsPeer = false,
   resolveKinds,
   nounLabel,
   idleStatusText,
@@ -3788,7 +4020,10 @@ function createPatternScanner({
     const runAbort = new AbortController();
     state.abortController = runAbort;
 
-    const jobs = [...pairInput.options].map(({ value: pair }) => ({ pair, interval }));
+    const jobs = [...pairInput.options]
+      .map(({ value: pair }) => pair)
+      .filter(filterPair)
+      .map((pair) => ({ pair, interval }));
     const asOf = Math.floor(Date.now() / 1_000);
     const kinds = resolveKinds(pattern);
     const matches = [];
@@ -3805,12 +4040,18 @@ function createPatternScanner({
       while (!rateLimited && !runAbort.signal.aborted && cursor < jobs.length) {
         const { pair, interval: targetInterval } = jobs[cursor++];
         try {
-          const data = await fetchScanCandlesCached(pair, targetInterval, runAbort.signal);
+          const peerPair = needsPeer ? getSmtPeerPair(pair) : null;
+          const [data, peerData] = await Promise.all([
+            fetchScanCandlesCached(pair, targetInterval, runAbort.signal),
+            peerPair ? fetchScanCandlesCached(peerPair, targetInterval, runAbort.signal).catch(() => null) : Promise.resolve(null),
+          ]);
           const step = intervalMeta[targetInterval].stepSec;
           const isClosed = (time) => isFxBarClosed(time, targetInterval);
           const pipSize = pipSizes[pair] ?? 0.0001;
           const scanOpts = {
+            pair,
             isMetal: metalPairs.has(pair),
+            peerData,
             pipSize,
             spread: backtestSpreads[pair] ?? pipSize,
           };
@@ -3931,9 +4172,26 @@ createPatternScanner({
   soundInputEl: stratScanSoundInput,
   statusEl: stratScanStatusEl,
   resultsEl: stratScanResultsEl,
-  resolveKinds: (pattern) => (pattern === 'all-strat' ? strategyPatternKinds : [pattern]),
-  nounLabel: '策略訊號',
-  idleStatusText: '使用已收盤 K 線巡檢 14 組外匯與金銀：預設「★ 智慧自適應」自動剔除冷盤連敗商品並分流派駐方案一 SMC／方案二 亞盤 ORB／方案三 三重 ST（支援自動持續掃描）。',
+  filterPair: (pair) => !metalPairs.has(pair),
+  needsPeer: false,
+  resolveKinds: (pattern) => (pattern === 'all-fx-strat' ? fxStrategyPatternKinds : [pattern]),
+  nounLabel: '外匯策略訊號',
+  idleStatusText: '專掃 12 組外匯貨幣對：依滾動影子帳本在「方案一 SMC (3R) ⇄ 方案三 三重ST (3R) ⇄ 方案六 唐奇安壓縮 (3.5R)」間智慧篩選，自動標出進場／停損 SL／停利 TP。',
+});
+
+createPatternScanner({
+  intervalInputsEl: metalScanIntervalInputs,
+  patternSelectEl: metalScanPatternInput,
+  runBtnEl: metalScanRunBtn,
+  autoBtnEl: metalScanAutoBtn,
+  soundInputEl: metalScanSoundInput,
+  statusEl: metalScanStatusEl,
+  resultsEl: metalScanResultsEl,
+  filterPair: (pair) => metalPairs.has(pair),
+  needsPeer: true,
+  resolveKinds: (pattern) => (pattern === 'all-metal-strat' ? metalStrategyPatternKinds : [pattern]),
+  nounLabel: '貴金屬策略訊號',
+  idleStatusText: '專掃黃金（XAU/USD）與白銀（XAG/USD）：同步比對金銀雙生 K 線，在「方案二 亞盤ORB (3R) ⇄ 方案四 金銀SMT背離 (3.5R) ⇄ 方案五 關鍵區影線拒絕 (3.5R)」間智慧篩選並標出 SL／TP。',
 });
 
 createPatternScanner({
@@ -3944,6 +4202,8 @@ createPatternScanner({
   soundInputEl: scanSoundInput,
   statusEl: scanStatusEl,
   resultsEl: scanResultsEl,
+  filterPair: () => true,
+  needsPeer: false,
   resolveKinds: (pattern) => (pattern === 'all-basic' || pattern === 'all' ? basicPatternKinds : [pattern]),
   nounLabel: '基礎型態',
   idleStatusText: '使用已收盤 K 線掃描 14 組商品剛成形的基礎技術型態：橫盤箱型、上升／下降三角形、破底翻／破頂翻、回後買上漲（點選自動畫出支撐壓力與滿足點）。',
@@ -4003,6 +4263,16 @@ smcToggle?.addEventListener('change', () => {
   lastMarkerSignature = '';
   applyAnalysisToChart(false);
 });
+smcShowAllToggle?.addEventListener('change', () => {
+  syncAssetStrategyTabs();
+  if (smcShowAllToggle.checked && selection && !fullPeerBars.length && getSmtPeerPair(selection.pair)) {
+    void refresh(true);
+    return;
+  }
+  lastMarkerSignature = '';
+  applyAnalysisToChart(false);
+  updateOrderPlan();
+});
 function handleStrategyModeChange() {
   const mode = getStrategyMode();
   if ((mode === 'st3' || (mode === 'auto' && analysis?.auto?.metaInfo?.chosenKey === 'st3')) && stLinesToggle && !stLinesToggle.checked) {
@@ -4017,8 +4287,9 @@ for (const input of strategyModeInputs) {
 }
 strategyCompareHint?.addEventListener('click', () => {
   const cur = getStrategyMode();
+  const fallback = metalPairs.has(selection?.pair ?? '') ? 'orb' : 'smc';
   const nextMode = cur === 'auto'
-    ? (analysis?.auto?.metaInfo?.chosenKey ?? 'smc')
+    ? (analysis?.auto?.metaInfo?.chosenKey ?? fallback)
     : 'auto';
   for (const input of strategyModeInputs) input.checked = input.value === nextMode;
   handleStrategyModeChange();

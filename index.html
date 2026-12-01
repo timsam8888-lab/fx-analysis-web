@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261201fix">
+  <link rel="stylesheet" href="./style.css?v=20261201fxmetal">
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261201fix"></script>
-  <script defer src="./app.js?v=20261201fix"></script>
+  <script defer src="./range-scan.js?v=20261201fxmetal"></script>
+  <script defer src="./app.js?v=20261201fxmetal"></script>
 </head>
 <body>
   <header class="site-header">
@@ -22,12 +22,12 @@
   </header>
   <main class="shell">
     <div class="page-heading">
-      <h1>外匯技術分析</h1>
+      <h1>外匯 ＆ 貴金屬技術分析</h1>
       <p id="refresh-note">每 1 秒自動更新（即時串流）</p>
     </div>
-    <section class="range-scan strategy-scan" aria-labelledby="strat-scan-heading">
+    <section class="range-scan strategy-scan fx-strat-scan" aria-labelledby="strat-scan-heading">
       <div class="range-scan-head">
-        <h2 id="strat-scan-heading"><span class="scan-badge scan-badge-strat">1:3 策略</span>方案一二三 ＆ 智慧掃描</h2>
+        <h2 id="strat-scan-heading"><span class="scan-badge scan-badge-strat">FX 外匯專屬</span>方案一／三／六 ＆ 智慧篩選</h2>
         <fieldset class="range-scan-periods">
           <legend>掃描週期</legend>
           <label class="indicator"><input type="radio" name="strat-scan-interval" value="1m">1 分</label>
@@ -39,15 +39,15 @@
           <label class="indicator"><input type="radio" name="strat-scan-interval" value="4h">4 小時</label>
         </fieldset>
         <div class="select-wrap compact-select">
-          <select id="strat-scan-pattern" aria-label="策略與智慧掃描模式">
-            <option value="auto-signal" selected>★ 智慧自適應 · FX分流＋金銀專屬（含熔斷）</option>
-            <option value="all-strat">全部策略訊號（方案一＋二＋三）</option>
-            <option value="smc-bull">方案一 · SMC 獵殺＋FVG 做多 ★</option>
-            <option value="smc-bear">方案一 · SMC 獵殺＋FVG 做空 ★</option>
-            <option value="orb-bull">方案二 · 亞盤箱型 ORB 做多（金銀強 ★）</option>
-            <option value="orb-bear">方案二 · 亞盤箱型 ORB 做空（金銀強 ★）</option>
-            <option value="st3-bull">方案三 · 三重 ST 共振做多 ★</option>
-            <option value="st3-bear">方案三 · 三重 ST 共振做空 ★</option>
+          <select id="strat-scan-pattern" aria-label="外匯專屬策略掃描模式">
+            <option value="auto-signal" selected>★ FX 智慧篩選 · 自動派駐一／三／六（含熔斷）</option>
+            <option value="all-fx-strat">全部外匯策略（方案一＋三＋六）</option>
+            <option value="smc-bull">方案一 · SMC 獵殺＋FVG 做多 (3R)</option>
+            <option value="smc-bear">方案一 · SMC 獵殺＋FVG 做空 (3R)</option>
+            <option value="st3-bull">方案三 · 三重 ST 共振做多 (3R)</option>
+            <option value="st3-bear">方案三 · 三重 ST 共振做空 (3R)</option>
+            <option value="don-bull">方案六 · 唐奇安窄幅壓縮回踩做多 (3.5R) ★</option>
+            <option value="don-bear">方案六 · 唐奇安窄幅壓縮回踩做空 (3.5R) ★</option>
           </select>
         </div>
         <div class="range-scan-actions">
@@ -56,8 +56,42 @@
           <label class="indicator"><input type="checkbox" id="strat-scan-sound" checked>提示音</label>
         </div>
       </div>
-      <p id="strat-scan-status" class="range-scan-status" role="status">使用已收盤 K 線巡檢 14 組外匯與金銀：預設「★ 智慧自適應」自動剔除冷盤連敗商品並分流派駐方案一 SMC／方案二 亞盤 ORB／方案三 三重 ST（支援自動持續掃描）。</p>
-      <ul id="strat-scan-results" class="range-scan-results" aria-label="方案一二三與智慧掃描結果" hidden></ul>
+      <p id="strat-scan-status" class="range-scan-status" role="status">專掃 12 組外匯貨幣對：依滾動影子帳本在「方案一 SMC (3R) ⇄ 方案三 三重ST (3R) ⇄ 方案六 唐奇安壓縮 (3.5R)」間智慧篩選，自動標出進場／停損 SL／停利 TP。</p>
+      <ul id="strat-scan-results" class="range-scan-results" aria-label="外匯專屬策略掃描結果" hidden></ul>
+    </section>
+    <section class="range-scan metal-strat-scan" aria-labelledby="metal-scan-heading">
+      <div class="range-scan-head">
+        <h2 id="metal-scan-heading"><span class="scan-badge scan-badge-metal">金銀貴金屬</span>方案二／四／五 ＆ 智慧篩選</h2>
+        <fieldset class="range-scan-periods">
+          <legend>掃描週期</legend>
+          <label class="indicator"><input type="radio" name="metal-scan-interval" value="1m">1 分</label>
+          <label class="indicator"><input type="radio" name="metal-scan-interval" value="3m">3 分</label>
+          <label class="indicator"><input type="radio" name="metal-scan-interval" value="5m" checked>5 分</label>
+          <label class="indicator"><input type="radio" name="metal-scan-interval" value="15m">15 分</label>
+          <label class="indicator"><input type="radio" name="metal-scan-interval" value="30m">30 分</label>
+          <label class="indicator"><input type="radio" name="metal-scan-interval" value="1h">1 小時</label>
+          <label class="indicator"><input type="radio" name="metal-scan-interval" value="4h">4 小時</label>
+        </fieldset>
+        <div class="select-wrap compact-select">
+          <select id="metal-scan-pattern" aria-label="貴金屬專屬策略掃描模式">
+            <option value="auto-signal" selected>★ 金銀智慧篩選 · 自動派駐二／四／五（含熔斷）</option>
+            <option value="all-metal-strat">全部貴金屬策略（方案二＋四＋五）</option>
+            <option value="orb-bull">方案二 · 亞盤箱型 ORB 做多 (3R)</option>
+            <option value="orb-bear">方案二 · 亞盤箱型 ORB 做空 (3R)</option>
+            <option value="smt-bull">方案四 · 金銀雙生 SMT 背離＋CISD 做多 (3.5R) ★</option>
+            <option value="smt-bear">方案四 · 金銀雙生 SMT 背離＋CISD 做空 (3.5R) ★</option>
+            <option value="zwr-bull">方案五 · 關鍵支撐長影線拒絕 001B 做多 (3.5R) ★</option>
+            <option value="zwr-bear">方案五 · 關鍵壓力長影線拒絕 001B 做空 (3.5R) ★</option>
+          </select>
+        </div>
+        <div class="range-scan-actions">
+          <button type="button" class="button button-gold-solid" id="metal-scan-run">掃描剛成形</button>
+          <button type="button" class="button" id="metal-scan-auto" aria-pressed="false">自動持續掃描</button>
+          <label class="indicator"><input type="checkbox" id="metal-scan-sound" checked>提示音</label>
+        </div>
+      </div>
+      <p id="metal-scan-status" class="range-scan-status" role="status">專掃黃金（XAU/USD）與白銀（XAG/USD）：同步比對金銀雙生 K 線，在「方案二 亞盤ORB (3R) ⇄ 方案四 金銀SMT背離 (3.5R) ⇄ 方案五 關鍵區影線拒絕 (3.5R)」間智慧篩選並標出 SL／TP。</p>
+      <ul id="metal-scan-results" class="range-scan-results" aria-label="貴金屬專屬策略掃描結果" hidden></ul>
     </section>
     <section class="range-scan basic-scan" aria-labelledby="range-scan-heading">
       <div class="range-scan-head">
@@ -269,18 +303,22 @@
           <span>約需押金 <b id="plan-margin">—</b></span>
         </div>
       </div>
-      <div id="smc-bar" class="smc-bar" data-mode="auto" aria-label="智慧自適應與方案一二三策略即時回測">
+      <div id="smc-bar" class="smc-bar" data-mode="auto" data-asset="fx" aria-label="外匯與貴金屬專屬智慧篩選及六大策略回測">
         <div class="smc-head">
           <div class="smc-title-group">
             <div class="threshold-toggle strategy-switch" role="group" aria-label="策略方案切換">
-              <label><input type="radio" name="strategy-mode" value="auto" checked><span>★ 智慧自適應（分流＋熔斷）</span></label>
-              <label><input type="radio" name="strategy-mode" value="smc"><span>方案一：SMC 獵殺＋FVG</span></label>
-              <label><input type="radio" name="strategy-mode" value="orb"><span>方案二：亞盤 ORB（金銀 ★）</span></label>
-              <label><input type="radio" name="strategy-mode" value="st3"><span>方案三：三重 ST 共振</span></label>
+              <label><input type="radio" name="strategy-mode" value="auto" checked><span id="auto-mode-label">★ FX 智慧篩選（一／三／六）</span></label>
+              <label data-strat-group="fx"><input type="radio" name="strategy-mode" value="smc"><span>方案一：SMC 獵殺 (3R)</span></label>
+              <label data-strat-group="fx"><input type="radio" name="strategy-mode" value="st3"><span>方案三：三重 ST (3R)</span></label>
+              <label data-strat-group="fx"><input type="radio" name="strategy-mode" value="don"><span>方案六：唐奇安壓縮 (3.5R)</span></label>
+              <label data-strat-group="metal" hidden><input type="radio" name="strategy-mode" value="orb"><span>方案二：亞盤 ORB (3R)</span></label>
+              <label data-strat-group="metal" hidden><input type="radio" name="strategy-mode" value="smt"><span>方案四：金銀雙生 SMT (3.5R)</span></label>
+              <label data-strat-group="metal" hidden><input type="radio" name="strategy-mode" value="zwr"><span>方案五：關鍵區影線拒絕 (3.5R)</span></label>
             </div>
+            <label class="indicator smc-cross-toggle" title="開啟後可同時顯示外匯與貴金屬全部 6 套方案以供跨界交叉比對"><input type="checkbox" id="smc-show-all">跨界全開</label>
             <span id="smc-session-badge" class="smc-badge" data-tone="neutral">判讀中…</span>
             <button type="button" id="strategy-compare-hint" class="strategy-compare-hint" hidden title="點擊切換檢視各單一方案明細"></button>
-            <button type="button" id="smc-pending-pill" class="smc-pending-pill" hidden title="點擊將此筆待回踩/持倉結構直接帶入上方 100u 下單參考"></button>
+            <button type="button" id="smc-pending-pill" class="smc-pending-pill" hidden title="點擊將此筆待回踩/持倉的進場價、硬停損 SL 與停利 TP 直接帶入上方 100u 下單參考"></button>
           </div>
           <div class="smc-controls">
             <div class="threshold-toggle" role="group" aria-label="交易時段濾網">
@@ -352,7 +390,7 @@
             <button type="button" id="smc-load-more" class="button button-sm" title="往前抓取更早的歷史 K 線以擴大回測樣本數">＋擴充歷史 K 棒</button>
             <button type="button" id="smc-drawer-toggle" class="button button-sm">展開明細與 R 曲線</button>
           </span>
-          <span id="smc-note" class="smc-note">規則：掃前低/前高或區間流動性 → 位移收復＋CHoCH＋三根 K 失衡缺口 (FVG) → 限價回踩進場 · 硬停損設於獵殺極值外（不提早推保本）</span>
+          <span id="smc-note" class="smc-note">規則：外匯專屬三核（方案一 SMC／方案三 三重ST／方案六 唐奇安壓縮）與貴金屬專屬三核（方案二 亞盤ORB／方案四 金銀雙生SMT／方案五 關鍵區影線拒絕）獨立智慧篩選</span>
         </div>
       </div>
       <div class="chart-frame">
@@ -361,14 +399,14 @@
       </div>
       <div id="osc-legend" class="osc-legend" aria-label="副圖指標說明">
         <span class="osc-legend-item"><span class="indicator-line violet"></span><b class="violet-text">紫線：RSI(14)</b> 相對強弱指標（&gt;70 超買、&lt;30 超賣）</span>
-        <span class="osc-legend-item"><span class="indicator-line orange"></span><b class="orange-text">橘線：ADX(14)</b> 趨勢強度指標（&lt;25 盤整、≥25 趨勢）</span>
+        <span class="osc-legend-item"><span class="indicator-line orange"></span><b class="orange-text">橘線：ADX(14)</b> 趨勢強度指標（&gt;25 盤整、≥25 趨勢）</span>
         <span class="osc-legend-item"><span class="indicator-line amber"></span><b class="amber-text">褐線：EMA(200)</b> 機構多空分水嶺</span>
       </div>
       <section id="backtest-drawer" class="backtest-drawer" aria-label="策略歷史回測明細與資金曲線" hidden>
         <div class="bt-drawer-head">
           <div>
             <h3 id="bt-drawer-title">歷史回測明細與累計 R 曲線</h3>
-            <p class="bt-drawer-sub">已扣除點差並採最嚴格同根 K 棒止損優先；點擊任一筆交易列可自動定位圖表並畫出該筆結構區間與 SL/TP 線</p>
+            <p class="bt-drawer-sub">已扣除點差並採最嚴格同根 K 棒止損優先；點擊任一筆交易列可自動定位圖表並畫出該筆結構區間、硬停損 SL 與停利 TP 線</p>
           </div>
           <div class="bt-kpis">
             <span>總淨風報 <b id="bt-kpi-netr">—</b></span>
@@ -388,6 +426,7 @@
                 <th>進場時間</th>
                 <th>進場價</th>
                 <th>硬停損 SL</th>
+                <th>目標停利 TP</th>
                 <th>出場時間</th>
                 <th>出場價 · 原因</th>
                 <th>單筆 R</th>
@@ -411,14 +450,14 @@
       <header class="guide-head">
         <div>
           <h2 id="guide-title">FX-analysis 實戰使用說明手冊</h2>
-          <p>專為 5 分盤高風報比（1:3）打造：外匯與黃金白銀自動分流、以損定倉試算與無風險覆盤</p>
+          <p>專為 5 分盤高風報比（1:3 ～ 1:3.5）打造：外匯（一／三／六）與貴金屬（二／四／五）分流智慧篩選、以損定倉與無風險覆盤</p>
         </div>
         <button type="button" id="guide-close" class="button button-sm" aria-label="關閉使用說明">✕ 關閉</button>
       </header>
 
       <nav class="guide-tabs" role="tablist" aria-label="使用說明章節">
         <button type="button" class="guide-tab" role="tab" data-guide-tab="sop" aria-selected="true">🚀 3 步實戰流程</button>
-        <button type="button" class="guide-tab" role="tab" data-guide-tab="strategies" aria-selected="false">🧠 四大策略詳解</button>
+        <button type="button" class="guide-tab" role="tab" data-guide-tab="strategies" aria-selected="false">🧠 外匯 vs 金銀六大策略</button>
         <button type="button" class="guide-tab" role="tab" data-guide-tab="metrics" aria-selected="false">📊 指標與數據判讀</button>
         <button type="button" class="guide-tab" role="tab" data-guide-tab="replay" aria-selected="false">⏪ 覆盤練習與掃描</button>
         <button type="button" class="guide-tab" role="tab" data-guide-tab="sources" aria-selected="false">📡 資料源與歷史回推</button>
@@ -429,30 +468,29 @@
           <div class="guide-step-grid">
             <article class="guide-card">
               <span class="guide-step-num">STEP 1 · 挑商品</span>
-              <h3>開啟「方案一二三 ＆ 智慧掃描」</h3>
-              <p>網站最上方分為<strong>「方案一二三 ＆ 智慧掃描」</strong>與<strong>「經典技術分析掃描」</strong>兩座獨立面板。實戰建議在第一座策略掃描選週期 <code>5 分</code>、預設<strong>「★ 智慧自適應」</strong>，按下<strong>「掃描剛成形」</strong>或開啟<strong>「自動持續掃描」</strong>。</p>
+              <h3>開啟「外匯／金銀專屬智慧篩選」</h3>
+              <p>最上方依資產脾氣分為三座獨立掃描器：<strong>「FX 外匯專屬（方案一／三／六）」</strong>、<strong>「金銀貴金屬專屬（方案二／四／五）」</strong>與<strong>「經典技術分析掃描」</strong>。</p>
               <ul>
-                <li>系統會自動巡檢 12 組外匯 ＋ 黃金／白銀共 14 組商品（兩座掃描器共用快取，可同時開啟互不卡頓）。</li>
-                <li>自動<strong>剔除近期連敗的冷盤亂震商品</strong>，只挑出當下勝率領先引擎剛成形的訊號，新訊號會標示 <code>NEW</code> 並響提示音。</li>
+                <li>外匯巡檢 12 組貨幣對；金銀同步對照 <code>XAU/USD</code> ⇄ <code>XAG/USD</code> 雙生走勢。</li>
+                <li>自動<strong>剔除冷盤連敗商品</strong>，且每一筆結果皆清楚標出<strong>進場價、停損 SL 與停利 TP（3R／3.5R）</strong>。</li>
               </ul>
             </article>
             <article class="guide-card">
               <span class="guide-step-num">STEP 2 · 看盤態</span>
-              <h3>檢查時段徽章與派駐看板</h3>
-              <p>點選掃描結果（或直接選商品）後，查看圖表上方的<strong>策略控制列</strong>：</p>
+              <h3>檢查時段徽章與專屬派駐看板</h3>
+              <p>點選掃描結果（或直接選商品）後，圖表策略列會自動切換為該商品專屬的三核面板（勾選<code>跨界全開</code>亦可交叉比對全部 6 套）：</p>
               <ul>
-                <li><strong>時段徽章</strong>：認明綠底 <code>歐盤 Killzone</code>／<code>美盤 Killzone</code>（台灣時間約 14:00–02:00），流動性最佳；黃底 <code>亞盤</code> 建議少做或觀望。</li>
-                <li><strong>派駐看板</strong>：確認顯示綠底 <code>目前派駐：...</code>；若顯示紅底 <code>🛑 冷盤熔斷停手中</code>，代表該商品正處於絞肉機無序盤，請直接換商品休息！</li>
-                <li><strong>擴充樣本</strong>：按右側 <code>＋擴充歷史 K 棒</code>（或將圖表往左拖），讓回測成交至少達 <strong>15～30 筆以上</strong> 再參考勝率與 PF。</li>
+                <li><strong>時段徽章</strong>：優先做綠底 <code>歐盤 Killzone</code>／<code>美盤 Killzone</code>（台灣時間約 14:00–02:00）。</li>
+                <li><strong>派駐看板</strong>：顯示綠底 <code>目前派駐：...</code> 與三套專屬方案的累計 R 數；若紅底 <code>🛑 冷盤熔斷停手中</code> 請換商品觀望。</li>
               </ul>
             </article>
             <article class="guide-card">
               <span class="guide-step-num">STEP 3 · 算倉位</span>
-              <h3>一鍵帶入「以損定倉 1:3」下單</h3>
-              <p>當有剛成形訊號或藍綠色 <code>待回踩掛單</code> 膠囊時，<strong>直接點一下膠囊</strong>（或按上方<strong>「套用策略結構 1:3」</strong>）：</p>
+              <h3>一鍵帶入「以損定倉 1:3 / 1:3.5」</h3>
+              <p>圖表有待回踩／持倉訊號時會<strong>自動標出進場、停損 SL（紅線）、停利 TP（綠線）</strong>；點一下膠囊（或按<strong>「套用策略結構」</strong>）：</p>
               <ul>
-                <li>自動將該筆的<strong>限價掛單價、結構硬停損（SL）、3R 停利（TP）</strong>填入下單參考列，並在圖表畫出三條參考線。</li>
-                <li>自動依 <code>100u 本金 · 5% 單筆風險</code> 算出<strong>建議手數</strong>（停損寬自動縮手數、停損窄自動放大手數，嚴控每筆最多虧 5% 並博取 15% 獲利）。</li>
+                <li>自動將精準掛單價、結構硬停損 SL、<code>3R</code> 或 <code>3.5R</code> 停利 TP 帶入 100u 下單試算列。</li>
+                <li>依 <code>5% 單筆風險</code> 自動計算手數（每筆嚴控虧 5%，獲利目標 +15% ～ +17.5%）。</li>
               </ul>
             </article>
           </div>
@@ -461,49 +499,40 @@
         <section class="guide-panel" data-guide-panel="strategies" hidden>
           <div class="guide-stack">
             <article class="guide-card guide-card-accent">
-              <h3>★ 智慧自適應（FX 盤態分流 ＋ 黃金白銀專屬路由 ＋ 冷盤熔斷）— 預設推薦</h3>
-              <p>不同商品與不同週別會有「震盪掃損」與「單邊趨勢」的輪動。智慧自適應在背景以<strong>零未來函數</strong>同步跑三套影子帳本，每筆進場前只看截至當下已結算的最近 <code>4 筆</code>（或 <code>6 筆</code>）表現：</p>
+              <h3>★ 外匯 vs 貴金屬雙軌專屬智慧篩選（零未來函數 · 含冷盤熔斷）</h3>
+              <p>避免「把過多同質策略塞在一起追運氣噪音」，系統依外匯與貴金屬截然不同的微結構拆分為兩組獨立三核引擎，每筆進場前僅依最近 <code>4／6 筆</code> 已結算影子帳本動態派駐：</p>
               <ul>
-                <li><strong>12 組外匯（FX）</strong>：在震盪掃損期自動派駐「方案一 SMC」，單邊推進期自動派駐「方案三 三重 ST」，若亞盤箱型突破明顯領先則切換至「方案二 ORB」。</li>
-                <li><strong>黃金／白銀（XAU/USD、XAG/USD）</strong>：自動識別貴金屬高動量與深插針特性，優先派駐「方案二 亞盤箱型 ORB（含 ≥1.0×ATR 防插針寬停損）」。</li>
-                <li><strong>🛑 冷盤連敗熔斷</strong>：若所有引擎近幾筆同時虧損跌破熔斷門檻，自動空手停機保護本金，直到影子勝率回溫才恢復發訊號。</li>
+                <li><strong>FX 外匯專屬三核（12 組貨幣對）</strong>：<code>方案一 SMC 獵殺 (3R)</code> ⇄ <code>方案三 三重 ST 共振 (3R)</code> ⇄ <code>方案六 唐奇安窄幅壓縮回踩 (3.5R)</code>。</li>
+                <li><strong>金銀貴金屬專屬三核（XAU/USD、XAG/USD）</strong>：<code>方案二 亞盤箱型 ORB (3R)</code> ⇄ <code>方案四 金銀雙生 SMT 背離＋CISD (3.5R)</code> ⇄ <code>方案五 關鍵區長影線拒絕 001B (3.5R)</code>。</li>
               </ul>
             </article>
             <div class="guide-two-col">
               <article class="guide-card">
-                <h3>方案一：SMC 獵殺 ＋ FVG 回踩（震盪反轉強項）</h3>
-                <p><strong>適合盤態</strong>：假突破多、愛掃散戶停損的商品（如 <code>USD/JPY</code>、<code>AUD/USD</code>）。</p>
+                <h3>【FX 外匯】方案一（SMC 3R）＆ 方案三（三重 ST 3R）</h3>
                 <ul>
-                  <li><strong>進場邏輯</strong>：先刺破前波轉折高低點或 24 根區間極值（掃流動性）→ 強勢實體 K 線收復並完成結構轉換（CHoCH）→ 留下三根 K 線失衡缺口（FVG）→ 掛單等回踩 <code>FVG 50% 中軸</code>（停損更窄）或 <code>缺口邊緣</code>（成交率高）。</li>
-                  <li><strong>掃描階段</strong>：<code>S1 待回踩掛單</code>（剛出現缺口）與 <code>S2 回踩進場</code>（剛碰到掛單價）。</li>
-                  <li><strong>硬停損與出場</strong>：停損守獵殺極值外；可選 <code>固定 3R</code> 或 <code>1.5R減半＋結構移動（不提早拉保本防洗盤）</code>。</li>
+                  <li><strong>方案一 SMC 獵殺＋FVG（3R）</strong>：抓外匯假突破掃流動性後位移收復＋FVG 回踩（<code>S1/S2</code>），適合震盪掃損盤（如 <code>USD/JPY</code>）。</li>
+                  <li><strong>方案三 三重 SuperTrend（3R）</strong>：順 <code>EMA 200</code> 斜率＋<code>ADX ≥ 20</code>，於慢中線穩固下抓快線回檔共振限價回踩（<code>T1/T2</code>），適合乾淨單邊波段。</li>
                 </ul>
               </article>
               <article class="guide-card">
-                <h3>方案二：亞盤箱型 ORB（黃金／白銀強項 ★）</h3>
-                <p><strong>適合盤態</strong>：亞盤縮量蓄力、歐美開盤單邊爆噴的商品（如 <code>XAU/USD</code>、<code>XAG/USD</code>）。</p>
+                <h3>【FX 外匯】方案六：唐奇安窄幅壓縮回踩（3.5R ★）</h3>
                 <ul>
-                  <li><strong>進場邏輯</strong>：鎖定每日 <code>00:00–06:00 UTC</code> 亞盤高低點箱型 → 歐美盤順著 <code>ST(11,2)</code> 與 <code>EMA 200</code> 帶量實體突破箱頂／箱底後，於<strong>箱緣限價回踩</strong>進場（開「突破＋假突破全開」亦會捕捉假刺破箱緣反手單）。</li>
-                  <li><strong>掃描階段</strong>：<code>O1 突破亞盤待回踩</code> 與 <code>O2 回踩亞盤箱緣進場</code>。</li>
-                  <li><strong>金銀防插針保護</strong>：黃金白銀自動放寬最小停損至 <code>≥ 1.0 × ATR(14)</code>，避免毛刺掃損。</li>
+                  <li><strong>核心邏輯</strong>：鎖定過去 36 根高低總寬度壓縮在 <code>&lt; 4.2 × ATR</code> 的窄幅蓄力箱 → 歐美盤順 <code>EMA 200</code> 大實體突破後，<strong>不追高，嚴格在原箱頂／箱底限價等回踩</strong>（<code>C1/C2</code>）。</li>
+                  <li><strong>停損與停利</strong>：硬停損守壓縮箱中軸，目標停利 <code>3.5R</code>（專剋 <code>EUR/USD</code> 假突破絞肉盤）。</li>
                 </ul>
               </article>
               <article class="guide-card">
-                <h3>方案三：三重 SuperTrend 共振（單邊波段強項）</h3>
-                <p><strong>適合盤態</strong>：趨勢乾淨、不太做深幅假突破的商品（如 <code>EUR/USD</code>、<code>GBP/USD</code>）。</p>
+                <h3>【金銀專屬】方案二（亞盤 ORB 3R）＆ 方案四（金銀 SMT 背離 3.5R ★）</h3>
                 <ul>
-                  <li><strong>進場邏輯</strong>：收盤站穩 <code>EMA 200</code> 且斜率同向 ＋ <code>ADX(14) ≥ 20</code> 排除死魚盤 ＋ 慢線 <code>ST(12,3)</code> 與中線 <code>ST(11,2)</code> 穩固同向下，快線 <code>ST(10,1)</code> 回檔翻轉後重新共振 → 預設於<strong>快線中軸限價回踩</strong>進場（比直接追市價風報比高很多）。</li>
-                  <li><strong>掃描階段</strong>：<code>T1 共振待回踩</code> 與 <code>T2 回踩快線進場</code>；硬停損守 <code>ST(11,2)</code> 軌道外。</li>
+                  <li><strong>方案二 亞盤箱型 ORB（3R）</strong>：鎖定 <code>00:00–06:00 UTC</code> 亞盤箱型突破回踩（<code>O1/O2</code>），內建 <code>≥1.0×ATR</code> 防插針寬停損。</li>
+                  <li><strong>方案四 金銀雙生 SMT 背離＋CISD（3.5R）</strong>：當黃金單獨刺破前 18 根低點掃損收回、但白銀穩守前低拒破（機構誘空陷阱）＋ CISD 收盤突破反向 K 開盤價，於 50% 中軸回踩進場（<code>D1/D2</code>），直取 <code>3.5R</code>！</li>
                 </ul>
               </article>
               <article class="guide-card">
-                <h3>經典技術分析掃描（獨立第二面板）</h3>
-                <p>第二座<strong>「基礎型態 · 經典技術分析掃描」</strong>專責掃描 6 種純 K 線價格結構，點選結果會自動在主圖畫出頸線、支撐壓力與等幅滿足點：</p>
+                <h3>【金銀專屬】方案五：關鍵區長影線拒絕 001B（3.5R ★）</h3>
                 <ul>
-                  <li><strong>橫盤箱型</strong>：上下緣交替碰觸各兩次之收斂箱體。</li>
-                  <li><strong>上升／下降三角形</strong>：水平頸線搭配高低點收斂。</li>
-                  <li><strong>破底翻／破頂翻（A1、A2）</strong>：箱型假跌破／假突破後 V 轉站回。</li>
-                  <li><strong>回後買上漲</strong>：多頭結構回檔守前低轉強且量比 ≥ 1.3×。</li>
+                  <li><strong>核心邏輯</strong>：源自 Dukascopy 五年黃金真點差實證正期望值模型——順 <code>EMA50/200</code> 趨勢，回測過去已確認 <code>≥2 次觸碰</code> 的關鍵支撐壓力帶，收出 <code>≥40%</code> 長影線強勢拒絕後回踩進場（<code>Z1/Z2</code>）。</li>
+                  <li><strong>停損與停利</strong>：硬停損守長影線尖端外，目標停利 <code>3.5R</code>（黃金、白銀皆極穩健）。</li>
                 </ul>
               </article>
             </div>
