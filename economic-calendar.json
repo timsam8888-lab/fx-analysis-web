@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-01T12:50:03.996Z",
+  "updatedAt": "2026-12-01T20:19:29.178Z",
   "rangeFrom": "2026-11-24T00:00:00.000Z",
   "rangeTo": "2026-12-26T23:59:59.999Z",
   "count": 77,
@@ -209,9 +209,9 @@
       "category": "jobs",
       "titleEn": "JOLTs Job Openings",
       "titleZh": "美國 JOLTs 職位空缺數",
-      "previous": "7.523M",
+      "previous": "7.525M",
       "forecast": "7.45M",
-      "actual": null,
+      "actual": "7.739M",
       "affectsMetals": true
     },
     {
@@ -226,7 +226,7 @@
       "titleZh": "美國 ISM 製造業 PMI",
       "previous": "55.5",
       "forecast": "55",
-      "actual": null,
+      "actual": "55.4",
       "affectsMetals": true
     },
     {
