@@ -1,0 +1,36 @@
+name: Sync Weekly Economic Calendar
+
+on:
+  schedule:
+    - cron: '15 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync-calendar:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Fetch and normalize weekly macro events
+        run: node scripts/sync-calendar.mjs
+
+      - name: Commit updated calendar if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet -- economic-calendar.json; then
+            git add economic-calendar.json
+            git commit -m "chore(calendar): auto-sync weekly macro events"
+            git push
+          else
+            echo "No changes in economic-calendar.json"
+          fi
