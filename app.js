@@ -1707,6 +1707,169 @@ function generateEarlierDemoBars(pair, interval, oldestBar, count = 200) {
   return older.reverse();
 }
 
+function krakenSlotKey(sec, interval) {
+  const meta = intervalMeta[interval];
+  return meta.intraday ? sec : new Date(sec * 1_000).toISOString().slice(0, 10);
+}
+
+function findPrevOpenEndSec(endSec, stepSec, interval) {
+  let cursor = Math.floor(endSec / stepSec) * stepSec;
+  const maxSteps = Math.ceil((80 * 3_600) / stepSec);
+  for (let i = 0; i < maxSteps; i++) {
+    const slotSec = cursor - stepSec;
+    if (!isFxBarClosed(krakenSlotKey(slotSec, interval), interval)) return cursor;
+    cursor = slotSec;
+  }
+  return cursor;
+}
+
+function stepBackOpenSec(endSec, openBarCount, stepSec, interval) {
+  let cursor = Math.floor(endSec / stepSec) * stepSec;
+  let openFound = 0;
+  const maxSteps = openBarCount + Math.ceil((160 * 3_600) / stepSec);
+  for (let i = 0; i < maxSteps && openFound < openBarCount; i++) {
+    cursor -= stepSec;
+    if (!isFxBarClosed(krakenSlotKey(cursor, interval), interval)) openFound++;
+  }
+  return cursor;
+}
+
+async function fetchKrakenTradeChunk(krakenPair, interval, startSec, endSec, callBudget, signal) {
+  const meta = intervalMeta[interval];
+  const stepSec = meta.intraday ? meta.stepSec : 86_400;
+  let cursorNs = BigInt(Math.max(0, Math.floor(startSec))) * 1_000_000_000n;
+  const buckets = new Map();
+  let calls = 0;
+  let completed = false;
+  let rateLimited = false;
+
+  while (calls < callBudget) {
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    calls++;
+    const url = new URL('https://api.kraken.com/0/public/Trades');
+    url.search = new URLSearchParams({
+      pair: krakenPair,
+      since: cursorNs.toString(),
+      count: '1000',
+    });
+    const response = await fetch(url, { signal });
+    if (!response.ok) {
+      if (response.status === 429) rateLimited = true;
+      break;
+    }
+    const payload = await response.json().catch(() => null);
+    if (Array.isArray(payload?.error) && payload.error.length) {
+      if (payload.error.some((e) => /Too many requests|Rate limit/i.test(String(e)))) {
+        rateLimited = true;
+      }
+      break;
+    }
+    const resultKey = Object.keys(payload?.result || {}).find((key) => key !== 'last');
+    const rows = resultKey ? payload.result[resultKey] : null;
+    if (!Array.isArray(rows) || !rows.length) {
+      completed = true;
+      break;
+    }
+
+    let reachedEnd = false;
+    for (const row of rows) {
+      const price = Number(row[0]);
+      const vol = Number(row[1]);
+      const ts = Number(row[2]);
+      if (!Number.isFinite(price) || !Number.isFinite(ts) || price <= 0) continue;
+      if (ts >= endSec) {
+        reachedEnd = true;
+        break;
+      }
+      if (ts < startSec) continue;
+      const time = meta.intraday
+        ? Math.floor(ts / stepSec) * stepSec
+        : new Date(ts * 1_000).toISOString().slice(0, 10);
+      if (isFxBarClosed(time, interval)) continue;
+      const existing = buckets.get(time);
+      const safeVol = Number.isFinite(vol) && vol > 0 ? vol : 0;
+      if (existing) {
+        existing.high = Math.max(existing.high, price);
+        existing.low = Math.min(existing.low, price);
+        existing.close = price;
+        existing.volume += safeVol;
+      } else {
+        buckets.set(time, { time, open: price, high: price, low: price, close: price, volume: safeVol });
+      }
+    }
+
+    if (reachedEnd || rows.length < 1000) {
+      completed = true;
+      break;
+    }
+    const lastStr = payload?.result?.last;
+    if (!lastStr) break;
+    const nextNs = BigInt(lastStr);
+    if (nextNs <= cursorNs) {
+      completed = true;
+      break;
+    }
+    cursorNs = nextNs;
+  }
+
+  return { buckets, calls, completed, rateLimited };
+}
+
+async function fetchKrakenOlderBars(pair, interval, oldestBar, { maxCalls = 8, targetBars = 240, signal } = {}) {
+  const krakenPair = krakenPairs[pair];
+  if (!krakenPair || !oldestBar) return [];
+  const meta = intervalMeta[interval];
+  const stepSec = meta.intraday ? meta.stepSec : 86_400;
+  const oldestSec = typeof oldestBar.time === 'number'
+    ? oldestBar.time
+    : Math.floor(Date.parse(`${oldestBar.time}T00:00:00Z`) / 1_000);
+
+  const initialChunkMap = { '1m': 60, '3m': 40, '5m': 36, '15m': 24, '30m': 24, '1h': 24, '4h': 18, '1d': 14 };
+  let chunkBars = initialChunkMap[interval] ?? 36;
+  const maxChunkBars = Math.max(chunkBars * 4, 96);
+
+  const collected = new Map();
+  let chunkEnd = findPrevOpenEndSec(oldestSec, stepSec, interval);
+  let callsUsed = 0;
+  let emptyChunks = 0;
+
+  while (callsUsed < maxCalls && collected.size < targetBars && emptyChunks < 2) {
+    const remainingCalls = maxCalls - callsUsed;
+    let chunkStart = stepBackOpenSec(chunkEnd, chunkBars, stepSec, interval);
+    let res = await fetchKrakenTradeChunk(krakenPair, interval, chunkStart, chunkEnd, remainingCalls, signal);
+    callsUsed += res.calls;
+
+    // If the very first chunk was too dense to finish within remainingCalls, retry once with a smaller contiguous slice.
+    if (!res.completed && !res.rateLimited && collected.size === 0 && chunkBars > 8) {
+      const retryBars = Math.max(6, Math.floor(chunkBars / 3));
+      chunkStart = stepBackOpenSec(chunkEnd, retryBars, stepSec, interval);
+      res = await fetchKrakenTradeChunk(krakenPair, interval, chunkStart, chunkEnd, 4, signal);
+      callsUsed += res.calls;
+      chunkBars = retryBars;
+    }
+
+    if (!res.completed) break;
+
+    if (res.buckets.size === 0) {
+      emptyChunks++;
+    } else {
+      emptyChunks = 0;
+      for (const [time, bar] of res.buckets) {
+        if (compareTime(time, oldestBar.time) < 0 && !collected.has(time)) {
+          collected.set(time, sanitizeKrakenBar(bar, interval));
+        }
+      }
+    }
+
+    chunkEnd = findPrevOpenEndSec(chunkStart, stepSec, interval);
+    if (res.rateLimited) break;
+    if (res.calls <= 1) chunkBars = Math.min(maxChunkBars, Math.round(chunkBars * 1.8));
+    else if (res.calls >= 4) chunkBars = Math.max(12, Math.floor(chunkBars * 0.6));
+  }
+
+  return [...collected.values()].sort((a, b) => compareTime(a.time, b.time));
+}
+
 async function fetchOlderBarsBefore(pair, interval, source, oldestBar) {
   if (source === 'demo') {
     return generateEarlierDemoBars(pair, interval, oldestBar, 200);
@@ -1731,6 +1894,13 @@ async function fetchOlderBarsBefore(pair, interval, source, oldestBar) {
       const res = await fetchTwelveData(pair, interval, tdKey || 'demo', undefined, endDate);
       const strictlyOlder = res.candles.filter((b) => compareTime(b.time, oldestBar.time) < 0);
       if (strictlyOlder.length) return strictlyOlder;
+    } catch { /* fall back to Kraken archive / biquote */ }
+  }
+
+  if (krakenPairs[pair]) {
+    try {
+      const krakenOlder = await fetchKrakenOlderBars(pair, interval, oldestBar, { maxCalls: 8, targetBars: 240 });
+      if (krakenOlder.length) return krakenOlder;
     } catch { /* fall back to biquote */ }
   }
 
@@ -2730,7 +2900,10 @@ async function loadCandles(pair, interval, source, signal, fullReload) {
     if (!result) {
       result = await fetchBiquote(pair, interval, signal, { limitOverride: biquoteLimit });
     }
-    const targetBackfill = interval === '3m' ? 515 : (interval === '5m' ? 1500 : 0);
+    const targetBackfillByInterval = {
+      '1m': 1000, '3m': 515, '5m': 1500, '15m': 1000, '30m': 800, '1h': 800, '4h': 600, '1d': 500,
+    };
+    const targetBackfill = targetBackfillByInterval[interval] ?? 0;
     if (fullReload && targetBackfill > 0 && result.candles.length < targetBackfill && (tdKey || twelveDataTrialPairs.has(pair))) {
       try {
         const tdRes = await fetchTwelveData(pair, interval, tdKey || 'demo', signal);
@@ -2740,6 +2913,26 @@ async function loadCandles(pair, interval, source, signal, fullReload) {
           result = { ...result, candles: [...older, ...result.candles].slice(-targetBackfill) };
         }
       } catch { /* keep primary provider bars */ }
+    } else if (
+      fullReload
+      && result.providerLabel === 'Kraken 現貨'
+      && krakenPairs[pair]
+      && interval !== '1d'
+      && result.candles.length > 0
+      && result.candles.length < 480
+    ) {
+      try {
+        const older = await fetchKrakenOlderBars(pair, interval, result.candles[0], {
+          maxCalls: 6,
+          targetBars: 260,
+          signal,
+        });
+        if (older.length) {
+          result = { ...result, candles: [...older, ...result.candles] };
+        }
+      } catch (error) {
+        if (signal?.aborted || error.name === 'AbortError') throw error;
+      }
     }
     return result;
   }
@@ -3496,6 +3689,18 @@ chart.subscribeCrosshairMove(({ time, seriesData, paneIndex }) => {
     displayCandle(bars.at(-1), bars.at(-1)?.time);
   }
 });
+let lastEdgeLoadAt = 0;
+chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+  if (!range || !fullBars.length || replay.loadingOlder || replay.noMoreOlder || selection?.source === 'demo') return;
+  if (range.from <= 10) {
+    const now = Date.now();
+    if (now - lastEdgeLoadAt > 800) {
+      lastEdgeLoadAt = now;
+      void loadOlderHistory({ silent: true });
+    }
+  }
+});
+
 $('reset').addEventListener('click', resetView);
 $('retry').addEventListener('click', () => void refresh(true));
 document.addEventListener('visibilitychange', () => {
