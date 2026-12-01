@@ -3845,5 +3845,46 @@ $('retry').addEventListener('click', () => void refresh(true));
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && selection.source !== 'demo') void refresh(true);
 });
+
+const guideDialog = $('guide-dialog');
+const guideOpenBtn = $('guide-open');
+const guideInlineOpenBtn = $('guide-inline-open');
+const guideCloseBtn = $('guide-close');
+const guideTabBtns = [...document.querySelectorAll('[data-guide-tab]')];
+const guidePanels = [...document.querySelectorAll('[data-guide-panel]')];
+
+function openGuideModal() {
+  if (!guideDialog) return;
+  if (typeof guideDialog.showModal === 'function') {
+    if (!guideDialog.open) guideDialog.showModal();
+  } else {
+    guideDialog.setAttribute('open', '');
+  }
+}
+
+function closeGuideModal() {
+  if (!guideDialog) return;
+  if (typeof guideDialog.close === 'function' && guideDialog.open) guideDialog.close();
+  else guideDialog.removeAttribute('open');
+}
+
+guideOpenBtn?.addEventListener('click', openGuideModal);
+guideInlineOpenBtn?.addEventListener('click', openGuideModal);
+guideCloseBtn?.addEventListener('click', closeGuideModal);
+guideDialog?.addEventListener('click', (event) => {
+  if (event.target === guideDialog) closeGuideModal();
+});
+for (const tabBtn of guideTabBtns) {
+  tabBtn.addEventListener('click', () => {
+    const target = tabBtn.dataset.guideTab;
+    for (const btn of guideTabBtns) {
+      btn.setAttribute('aria-selected', String(btn === tabBtn));
+    }
+    for (const panel of guidePanels) {
+      panel.hidden = panel.dataset.guidePanel !== target;
+    }
+  });
+}
+
 syncOscillatorPane();
 changeSelection();

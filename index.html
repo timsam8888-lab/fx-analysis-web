@@ -5,16 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261201auto">
+  <link rel="stylesheet" href="./style.css?v=20261201guide">
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261201auto"></script>
-  <script defer src="./app.js?v=20261201auto"></script>
+  <script defer src="./range-scan.js?v=20261201guide"></script>
+  <script defer src="./app.js?v=20261201guide"></script>
 </head>
 <body>
   <header class="site-header">
     <div class="shell site-header-inner">
       <a class="wordmark" href="./" aria-label="FX-analysis 首頁"><span class="brand-icon" aria-hidden="true">FX</span> FX-analysis</a>
-      <div class="source-label"><span id="status-dot" class="status-dot" data-state="idle"></span><span id="source-label">即時外匯</span></div>
+      <div class="header-right">
+        <button type="button" id="guide-open" class="header-guide-btn" aria-haspopup="dialog">📖 使用說明</button>
+        <div class="source-label"><span id="status-dot" class="status-dot" data-state="idle"></span><span id="source-label">即時外匯</span></div>
+      </div>
     </div>
   </header>
   <main class="shell">
@@ -122,7 +125,7 @@
             <label class="indicator"><input id="st-lines-toggle" type="checkbox"><span class="indicator-line cyan"></span>SuperTrend 軌道 (12,3 / 11,2)</label>
             <label class="indicator"><input id="bb" type="checkbox"><span class="indicator-line indigo dashed"></span>布林通道 (20, 2σ)</label>
             <label class="indicator"><input id="osc" type="checkbox" checked><span class="indicator-line violet"></span>RSI 14 / <span class="indicator-line orange"></span>ADX 14</label>
-            <label class="indicator"><input id="smc-toggle" type="checkbox" checked><span class="indicator-line teal"></span>策略訊號與回測（方案一／方案三）</label>
+            <label class="indicator"><input id="smc-toggle" type="checkbox" checked><span class="indicator-line teal"></span>策略訊號與回測（智慧自適應／方案一二三）</label>
           </div>
         </fieldset>
       </div>
@@ -132,6 +135,7 @@
           <div class="quote"><strong id="price">—</strong><span id="change"></span></div>
         </div>
         <div class="header-actions">
+          <button type="button" id="guide-inline-open" class="button">使用說明</button>
           <button type="button" id="replay-toggle" class="button" disabled>歷史覆盤</button>
           <button type="button" id="api-key-toggle" class="button">API 設定</button>
           <button type="button" id="reset" class="button" disabled>重設視圖</button>
@@ -374,5 +378,193 @@
     </section>
     <p class="attribution"><a href="https://www.tradingview.com/">TradingView Lightweight Charts™</a> · <a href="./chart-notice.txt">版權聲明</a></p>
   </main>
+
+  <dialog id="guide-dialog" class="guide-dialog" aria-labelledby="guide-title">
+    <div class="guide-inner">
+      <header class="guide-head">
+        <div>
+          <h2 id="guide-title">FX-analysis 實戰使用說明手冊</h2>
+          <p>專為 5 分盤高風報比（1:3）打造：外匯與黃金白銀自動分流、以損定倉試算與無風險覆盤</p>
+        </div>
+        <button type="button" id="guide-close" class="button button-sm" aria-label="關閉使用說明">✕ 關閉</button>
+      </header>
+
+      <nav class="guide-tabs" role="tablist" aria-label="使用說明章節">
+        <button type="button" class="guide-tab" role="tab" data-guide-tab="sop" aria-selected="true">🚀 3 步實戰流程</button>
+        <button type="button" class="guide-tab" role="tab" data-guide-tab="strategies" aria-selected="false">🧠 四大策略詳解</button>
+        <button type="button" class="guide-tab" role="tab" data-guide-tab="metrics" aria-selected="false">📊 指標與數據判讀</button>
+        <button type="button" class="guide-tab" role="tab" data-guide-tab="replay" aria-selected="false">⏪ 覆盤練習與掃描</button>
+        <button type="button" class="guide-tab" role="tab" data-guide-tab="sources" aria-selected="false">📡 資料源與歷史回推</button>
+      </nav>
+
+      <div class="guide-body">
+        <section class="guide-panel" data-guide-panel="sop">
+          <div class="guide-step-grid">
+            <article class="guide-card">
+              <span class="guide-step-num">STEP 1 · 挑商品</span>
+              <h3>開啟「智慧自適應」全自動掃描</h3>
+              <p>在最上方<strong>「型態掃描」</strong>選擇週期 <code>5 分</code>，型態選 <strong>「★ 智慧自適應 · FX分流＋金銀專屬（含熔斷）」</strong>，按下<strong>「掃描剛成形」</strong>或開啟<strong>「自動持續掃描」</strong>。</p>
+              <ul>
+                <li>系統會自動巡檢 12 組外匯 ＋ 黃金／白銀共 14 組商品。</li>
+                <li>自動<strong>剔除近期連敗的冷盤亂震商品</strong>，只挑出當下勝率領先引擎剛成形的訊號，新訊號會標示 <code>NEW</code> 並響提示音。</li>
+              </ul>
+            </article>
+            <article class="guide-card">
+              <span class="guide-step-num">STEP 2 · 看盤態</span>
+              <h3>檢查時段徽章與派駐看板</h3>
+              <p>點選掃描結果（或直接選商品）後，查看圖表上方的<strong>策略控制列</strong>：</p>
+              <ul>
+                <li><strong>時段徽章</strong>：認明綠底 <code>歐盤 Killzone</code>／<code>美盤 Killzone</code>（台灣時間約 14:00–02:00），流動性最佳；黃底 <code>亞盤</code> 建議少做或觀望。</li>
+                <li><strong>派駐看板</strong>：確認顯示綠底 <code>目前派駐：...</code>；若顯示紅底 <code>🛑 冷盤熔斷停手中</code>，代表該商品正處於絞肉機無序盤，請直接換商品休息！</li>
+                <li><strong>擴充樣本</strong>：按右側 <code>＋擴充歷史 K 棒</code>（或將圖表往左拖），讓回測成交至少達 <strong>15～30 筆以上</strong> 再參考勝率與 PF。</li>
+              </ul>
+            </article>
+            <article class="guide-card">
+              <span class="guide-step-num">STEP 3 · 算倉位</span>
+              <h3>一鍵帶入「以損定倉 1:3」下單</h3>
+              <p>當有剛成形訊號或藍綠色 <code>待回踩掛單</code> 膠囊時，<strong>直接點一下膠囊</strong>（或按上方<strong>「套用策略結構 1:3」</strong>）：</p>
+              <ul>
+                <li>自動將該筆的<strong>限價掛單價、結構硬停損（SL）、3R 停利（TP）</strong>填入下單參考列，並在圖表畫出三條參考線。</li>
+                <li>自動依 <code>100u 本金 · 5% 單筆風險</code> 算出<strong>建議手數</strong>（停損寬自動縮手數、停損窄自動放大手數，嚴控每筆最多虧 5% 並博取 15% 獲利）。</li>
+              </ul>
+            </article>
+          </div>
+        </section>
+
+        <section class="guide-panel" data-guide-panel="strategies" hidden>
+          <div class="guide-stack">
+            <article class="guide-card guide-card-accent">
+              <h3>★ 智慧自適應（FX 盤態分流 ＋ 黃金白銀專屬路由 ＋ 冷盤熔斷）— 預設推薦</h3>
+              <p>不同商品與不同週別會有「震盪掃損」與「單邊趨勢」的輪動。智慧自適應在背景以<strong>零未來函數</strong>同步跑三套影子帳本，每筆進場前只看截至當下已結算的最近 <code>4 筆</code>（或 <code>6 筆</code>）表現：</p>
+              <ul>
+                <li><strong>12 組外匯（FX）</strong>：在震盪掃損期自動派駐「方案一 SMC」，單邊推進期自動派駐「方案三 三重 ST」，若亞盤箱型突破明顯領先則切換至「方案二 ORB」。</li>
+                <li><strong>黃金／白銀（XAU/USD、XAG/USD）</strong>：自動識別貴金屬高動量與深插針特性，優先派駐「方案二 亞盤箱型 ORB（含 ≥1.0×ATR 防插針寬停損）」。</li>
+                <li><strong>🛑 冷盤連敗熔斷</strong>：若所有引擎近幾筆同時虧損跌破熔斷門檻，自動空手停機保護本金，直到影子勝率回溫才恢復發訊號。</li>
+              </ul>
+            </article>
+            <div class="guide-two-col">
+              <article class="guide-card">
+                <h3>方案一：SMC 獵殺 ＋ FVG 回踩（震盪反轉強項）</h3>
+                <p><strong>適合盤態</strong>：假突破多、愛掃散戶停損的商品（如 <code>USD/JPY</code>、<code>AUD/USD</code>）。</p>
+                <ul>
+                  <li><strong>進場邏輯</strong>：先刺破前波轉折高低點或 24 根區間極值（掃流動性）→ 強勢實體 K 線收復並完成結構轉換（CHoCH）→ 留下三根 K 線失衡缺口（FVG）→ 掛單等回踩 <code>FVG 50% 中軸</code>（停損更窄）或 <code>缺口邊緣</code>（成交率高）。</li>
+                  <li><strong>掃描階段</strong>：<code>S1 待回踩掛單</code>（剛出現缺口）與 <code>S2 回踩進場</code>（剛碰到掛單價）。</li>
+                  <li><strong>硬停損與出場</strong>：停損守獵殺極值外；可選 <code>固定 3R</code> 或 <code>1.5R減半＋結構移動（不提早拉保本防洗盤）</code>。</li>
+                </ul>
+              </article>
+              <article class="guide-card">
+                <h3>方案二：亞盤箱型 ORB（黃金／白銀強項 ★）</h3>
+                <p><strong>適合盤態</strong>：亞盤縮量蓄力、歐美開盤單邊爆噴的商品（如 <code>XAU/USD</code>、<code>XAG/USD</code>）。</p>
+                <ul>
+                  <li><strong>進場邏輯</strong>：鎖定每日 <code>00:00–06:00 UTC</code> 亞盤高低點箱型 → 歐美盤順著 <code>ST(11,2)</code> 與 <code>EMA 200</code> 帶量實體突破箱頂／箱底後，於<strong>箱緣限價回踩</strong>進場（開「突破＋假突破全開」亦會捕捉假刺破箱緣反手單）。</li>
+                  <li><strong>掃描階段</strong>：<code>O1 突破亞盤待回踩</code> 與 <code>O2 回踩亞盤箱緣進場</code>。</li>
+                  <li><strong>金銀防插針保護</strong>：黃金白銀自動放寬最小停損至 <code>≥ 1.0 × ATR(14)</code>，避免毛刺掃損。</li>
+                </ul>
+              </article>
+              <article class="guide-card">
+                <h3>方案三：三重 SuperTrend 共振（單邊波段強項）</h3>
+                <p><strong>適合盤態</strong>：趨勢乾淨、不太做深幅假突破的商品（如 <code>EUR/USD</code>、<code>GBP/USD</code>）。</p>
+                <ul>
+                  <li><strong>進場邏輯</strong>：收盤站穩 <code>EMA 200</code> 且斜率同向 ＋ <code>ADX(14) ≥ 20</code> 排除死魚盤 ＋ 慢線 <code>ST(12,3)</code> 與中線 <code>ST(11,2)</code> 穩固同向下，快線 <code>ST(10,1)</code> 回檔翻轉後重新共振 → 預設於<strong>快線中軸限價回踩</strong>進場（比直接追市價風報比高很多）。</li>
+                  <li><strong>掃描階段</strong>：<code>T1 共振待回踩</code> 與 <code>T2 回踩快線進場</code>；硬停損守 <code>ST(11,2)</code> 軌道外。</li>
+                </ul>
+              </article>
+              <article class="guide-card">
+                <h3>經典技術型態掃描（輔助參考）</h3>
+                <p>型態掃描同時保留 6 種純價格結構型態，點選結果會自動在圖表畫出頸線、支撐壓力與等幅滿足點：</p>
+                <ul>
+                  <li><strong>橫盤箱型</strong>：上下緣交替碰觸各兩次之收斂箱體。</li>
+                  <li><strong>上升／下降三角形</strong>：水平頸線搭配高低點收斂。</li>
+                  <li><strong>破底翻／破頂翻（A1、A2）</strong>：箱型假跌破／假突破後 V 轉站回。</li>
+                  <li><strong>回後買上漲</strong>：多頭結構回檔守前低轉強且量比 ≥ 1.3×。</li>
+                </ul>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <section class="guide-panel" data-guide-panel="metrics" hidden>
+          <div class="guide-stack">
+            <table class="guide-table">
+              <thead>
+                <tr>
+                  <th>欄位／指標</th>
+                  <th>代表意義與實戰標準</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>累計風報（R） vs 淨點數（pips）</strong></td>
+                  <td><strong>1R ＝ 你單筆願意承擔的固定風險（如 5% 本金）</strong>。若出現「<code>+0.94R</code> 正數、但淨點數 <code>-6.3 pips</code> 負數」，代表賺錢那幾筆停損較窄（手數自動放大）、虧錢那幾筆停損較寬（手數自動縮小）。<strong>只要你照下單參考列的建議手數下單，「累計 R 數」才是你帳戶的真實盈虧！</strong></td>
+                </tr>
+                <tr>
+                  <td><strong>勝率（Win Rate）</strong></td>
+                  <td>因為我們採 <strong>1:3 風報比</strong>（賺 1 筆抵 3 筆停損），理論上勝率超過 <code>25%</code> 即打平，扣除真實買賣點差後只要 <strong><code>≥ 30%～33%</code></strong> 就是穩定正期望值（顯示綠色）。</td>
+                </tr>
+                <tr>
+                  <td><strong>獲利因子 PF（Profit Factor）</strong></td>
+                  <td><strong>總獲利 R ÷ 總虧損 R</strong>。<code>PF &lt; 1.0</code> 代表虧損；<code>PF ≥ 1.15</code> 開始正期望值；<strong><code>PF ≥ 1.40</code></strong> 代表該策略非常契合此商品近期走勢。</td>
+                </tr>
+                <tr>
+                  <td><strong>100u (5%/R) 試算</strong></td>
+                  <td>模擬起始本金 <code>100u</code>、每筆固定拿當下淨值的 <code>5%</code> 當作 <code>1R</code> 複利滾動後的期末資金；點開<strong>「展開明細與 R 曲線」</strong>可看完整資金曲線，<strong>點擊任一筆交易列還能讓主圖自動飛去畫出當時的進出場與 SL/TP 線！</strong></td>
+                </tr>
+                <tr>
+                  <td><strong>主圖：EMA 200 ／ SuperTrend</strong></td>
+                  <td>褐線 <code>EMA 200</code> 為機構多空分水嶺（價格在上偏多、在下偏空）；<code>SuperTrend (12,3 / 11,2)</code> 為 ATR 動態趨勢防守軌道。</td>
+                </tr>
+                <tr>
+                  <td><strong>副圖：RSI(14) ／ ADX(14)</strong></td>
+                  <td>紫線 <code>RSI(14)</code> 看超買（&gt;70）超賣（&lt;30）；橘線 <code>ADX(14)</code> 只看「趨勢力道強弱」（不分多空）：<code>&lt; 20</code> 為死魚盤整、<code>≥ 25</code> 為強勁單邊趨勢。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="guide-panel" data-guide-panel="replay" hidden>
+          <div class="guide-two-col">
+            <article class="guide-card">
+              <h3>⏪ 歷史覆盤（Bar Replay）模擬練盤</h3>
+              <ol>
+                <li>點右上角<strong>「歷史覆盤」</strong>開啟覆盤控制列（內建 <code>100u · 1:500</code> 獨立模擬帳戶，含自動止損止盈與 20% 強平機制）。</li>
+                <li>按<strong>「點圖選起點」</strong>直接點任意一根歷史 K 線切斷未來走勢，或拉動進度滑桿。</li>
+                <li><strong>鍵盤快捷鍵</strong>：<code>空白鍵</code> 自動播放／暫停、<code>→</code> 往後推進一根 K 線、<code>←</code> 倒退一根 K 線。</li>
+                <li>勾選<strong>「即時顯示成形型態」</strong>與<strong>「型態成形自動暫停」</strong>：當覆盤走到 SMC／ORB／ST 訊號剛成形那根 K 線會自動停住並跳出膠囊，<strong>點一下膠囊就能一鍵把結構 SL/3R 與 5% 手數帶入</strong>，再按「模擬做多／模擬做空」驗證後續走勢！</li>
+              </ol>
+            </article>
+            <article class="guide-card">
+              <h3>🔍 自動持續掃描與跨視窗盯盤</h3>
+              <ul>
+                <li>在上方型態掃描按下<strong>「自動持續掃描」</strong>後，系統會依所選週期定時重掃全部 14 組商品（例如 5 分線每 30 秒自動巡檢一次並顯示倒數）。</li>
+                <li>只要偵測到<strong>剛收盤新成形</strong>的型態，會自動置頂標示綠底 <code>NEW</code> 並發出雙音提示音（可取消勾選「提示音」靜音）。</li>
+                <li>點擊任一筆掃描結果，主圖會自動切換過去、切到對應策略面板，並把進場／SL／3R 直接填進下單試算列。</li>
+              </ul>
+            </article>
+          </div>
+        </section>
+
+        <section class="guide-panel" data-guide-panel="sources" hidden>
+          <div class="guide-two-col">
+            <article class="guide-card">
+              <h3>📡 四種資料來源差異</h3>
+              <ul>
+                <li><strong>自動行情（預設推薦）</strong>：<code>EUR/USD</code>、<code>GBP/USD</code>、<code>USD/CAD</code>、<code>AUD/USD</code>、<code>USD/CHF</code>、<code>EUR/GBP</code> 自動連線 <strong>Kraken 現貨 WebSocket 每秒即時跳動</strong>；其餘商品與黃金白銀自動使用 <code>biquote</code> 每 10 秒更新，免填任何金鑰即可看全部 14 組商品。</li>
+                <li><strong>無限往前回推歷史 K 線</strong>：直接把 K 線圖<strong>往左拖曳到邊緣</strong>，或按策略列的 <code>＋擴充歷史 K 棒</code>，系統會自動透過 Twelve Data 或 Kraken 歷史成交檔案跨過週末休市一路往更早日期補載！</li>
+              </ul>
+            </article>
+            <article class="guide-card">
+              <h3>🔑 進階 API 設定（選填，僅存在你自己的瀏覽器）</h3>
+              <ul>
+                <li>若你想對黃金（<code>XAU/USD</code>）、白銀或交叉盤回測數千根更長歷史，可點右上角<strong>「API 設定」</strong>：</li>
+                <li><strong>Twelve Data</strong>：免費註冊取得 API Key 貼上即可解鎖全商品長歷史分頁。</li>
+                <li><strong>OANDA（專業即時）</strong>：將資料來源切為 <code>OANDA</code>，選擇模擬（Practice）或正式帳號並貼上 v20 Access Token，即可享受全商品專業經紀商報價與長歷史回推。</li>
+              </ul>
+            </article>
+          </div>
+        </section>
+      </div>
+    </div>
+  </dialog>
 </body>
 </html>

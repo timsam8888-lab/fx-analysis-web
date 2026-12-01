@@ -212,12 +212,41 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 #freshness[data-stale="true"] { color: #86511e; }
 .attribution { margin: 12px 0 25px; color: var(--muted); font-size: .8125rem; text-align: right; }
 .attribution a { color: inherit; }
+.header-right { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.header-guide-btn { display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px; border-radius: 999px; border: 1px solid #3c567a; background: #1e3352; color: #f1f5fb; font-size: .8125rem; font-weight: 700; transition: background .15s, border-color .15s; }
+.header-guide-btn:hover { background: #294670; border-color: #6386b8; }
+.guide-dialog { width: min(920px, calc(100vw - 24px)); max-height: min(86vh, 780px); padding: 0; border: 1px solid #cfd9e5; border-radius: 15px; background: #fff; color: #182435; box-shadow: 0 22px 54px #0b192c38; overflow: hidden; }
+.guide-dialog::backdrop { background: #0f1d3078; backdrop-filter: blur(2px); }
+.guide-inner { display: flex; flex-direction: column; max-height: min(86vh, 780px); }
+.guide-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 18px 22px 14px; border-bottom: 1px solid var(--border); background: #f8fafd; }
+.guide-head h2 { margin: 0; font-size: 1.15rem; color: #15253b; }
+.guide-head p { margin: 4px 0 0; font-size: .8125rem; color: var(--muted); }
+.guide-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 22px; border-bottom: 1px solid var(--border); background: #f1f5fb; }
+.guide-tab { padding: 6px 12px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: #47586e; font-size: .82rem; font-weight: 700; }
+.guide-tab:hover { background: #e3ecf8; color: #1e3a63; }
+.guide-tab[aria-selected="true"] { background: #fff; border-color: #c7d6ea; color: var(--accent); box-shadow: 0 1px 3px #162b4614; }
+.guide-body { padding: 18px 22px 22px; overflow-y: auto; line-height: 1.6; font-size: .86rem; color: #26384f; }
+.guide-step-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.guide-two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.guide-stack { display: grid; gap: 12px; }
+.guide-card { padding: 14px 16px; border: 1px solid #dde6f1; border-radius: 11px; background: #fbfcfe; }
+.guide-card-accent { border-color: #a9d9cb; background: linear-gradient(180deg, #f2fbf7 0%, #f7faff 100%); }
+.guide-step-num { display: inline-block; margin-bottom: 6px; padding: 2px 8px; border-radius: 999px; background: #e3edff; color: var(--accent); font-size: .72rem; font-weight: 800; letter-spacing: .03em; }
+.guide-card h3 { margin: 0 0 6px; font-size: .95rem; color: #16263b; }
+.guide-card p { margin: 0 0 8px; }
+.guide-card ul, .guide-card ol { margin: 0; padding-left: 18px; display: grid; gap: 5px; }
+.guide-body code { padding: 1px 5px; border-radius: 4px; background: #eaf0f8; color: #1b3b6f; font-size: .8rem; font-weight: 650; }
+.guide-table { width: 100%; border-collapse: collapse; border: 1px solid #dde6f1; border-radius: 9px; overflow: hidden; background: #fff; font-size: .84rem; }
+.guide-table th { background: #f2f6fc; color: #364a63; text-align: left; padding: 9px 12px; border-bottom: 1px solid #dde6f1; white-space: nowrap; }
+.guide-table td { padding: 10px 12px; border-bottom: 1px solid #eef2f8; vertical-align: top; }
+.guide-table tr:last-child td { border-bottom: none; }
 @media (max-width: 920px) {
   .toolbar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .pair-control { grid-column: 1; grid-row: 1; }
   .source-control { grid-column: 2; grid-row: 1; }
   .period-control { grid-column: 1 / -1; grid-row: 2; }
   .indicator-control { grid-column: 1 / -1; grid-row: 3; }
+  .guide-step-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 760px) {
   .shell { padding-inline: 14px; }
@@ -230,4 +259,6 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
   .threshold-toggle, .order-plan-chart-toggle, .smc-drawer-btn { margin-left: 0; }
   .ohlc { padding-inline: 13px; gap: 3px 9px; }
   .chart-frame { margin-inline: 4px; }
+  .guide-two-col { grid-template-columns: 1fr; }
+  .guide-head, .guide-tabs, .guide-body { padding-inline: 14px; }
 }
