@@ -4508,5 +4508,118 @@ for (const tabBtn of guideTabBtns) {
   });
 }
 
+function initPanelVisibilityControls() {
+  const STORAGE_KEY = 'fx_panel_visibility_v1';
+  const toggleBtn = $('layout-toggle-btn');
+  const panel = $('layout-panel');
+  const countPill = $('layout-count-pill');
+  const showAllBtn = $('layout-show-all');
+  const cleanModeBtn = $('layout-clean-mode');
+  const workspaceEl = document.querySelector('.workspace');
+  const checkboxes = [...document.querySelectorAll('[data-panel-toggle]')];
+  if (!toggleBtn || !panel || !checkboxes.length) return;
+
+  const targetSelectors = {
+    pageHeading: ['.page-heading'],
+    macro: ['#macro-radar'],
+    fxScan: ['.fx-strat-scan'],
+    metalScan: ['.metal-strat-scan'],
+    basicScan: ['.basic-scan'],
+    toolbar: ['.toolbar'],
+    headerActions: ['.header-actions'],
+    ohlc: ['.ohlc'],
+    orderPlan: ['#order-plan-bar'],
+    smcBar: ['#smc-bar', '#backtest-drawer'],
+    oscLegend: ['#osc-legend'],
+    chartFooter: ['.chart-footer'],
+  };
+
+  const keys = Object.keys(targetSelectors);
+  const visibility = Object.fromEntries(keys.map((k) => [k, true]));
+
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      if (saved && typeof saved === 'object') {
+        for (const k of keys) {
+          if (typeof saved[k] === 'boolean') visibility[k] = saved[k];
+        }
+      }
+    }
+  } catch { /* ignore storage errors */ }
+
+  function save() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(visibility)); } catch { /* ignore */ }
+  }
+
+  function applyVisibility() {
+    let enabledCount = 0;
+    for (const key of keys) {
+      const shown = visibility[key] !== false;
+      if (shown) enabledCount += 1;
+      for (const sel of targetSelectors[key]) {
+        const el = document.querySelector(sel);
+        if (el) el.classList.toggle('panel-user-hidden', !shown);
+      }
+    }
+    for (const cb of checkboxes) {
+      const key = cb.dataset.panelToggle;
+      if (key in visibility) cb.checked = visibility[key] !== false;
+    }
+    if (countPill) countPill.textContent = `${enabledCount}/${keys.length}`;
+    if (workspaceEl) {
+      const isClean = enabledCount === 0;
+      workspaceEl.classList.toggle('is-clean-view', isClean);
+    }
+  }
+
+  function setMenuOpen(open) {
+    panel.hidden = !open;
+    toggleBtn.setAttribute('aria-expanded', String(open));
+  }
+
+  toggleBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    setMenuOpen(panel.hidden);
+  });
+
+  panel.addEventListener('click', (event) => event.stopPropagation());
+
+  document.addEventListener('click', () => {
+    if (!panel.hidden) setMenuOpen(false);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !panel.hidden) setMenuOpen(false);
+  });
+
+  for (const cb of checkboxes) {
+    cb.addEventListener('change', () => {
+      const key = cb.dataset.panelToggle;
+      if (!(key in visibility)) return;
+      visibility[key] = cb.checked;
+      save();
+      applyVisibility();
+    });
+  }
+
+  showAllBtn?.addEventListener('click', () => {
+    for (const k of keys) visibility[k] = true;
+    save();
+    applyVisibility();
+  });
+
+  cleanModeBtn?.addEventListener('click', () => {
+    for (const k of keys) visibility[k] = false;
+    save();
+    applyVisibility();
+  });
+
+  applyVisibility();
+}
+
+initPanelVisibilityControls();
 syncOscillatorPane();
 changeSelection();
+

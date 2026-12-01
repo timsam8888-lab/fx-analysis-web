@@ -386,3 +386,28 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
   .macro-day-body { max-height: none; }
 }
 
+/* Panel Visibility Controls (Keep Instrument, Quote & K-Line Always Visible) */
+.panel-user-hidden { display: none !important; }
+.layout-menu-wrap { position: relative; }
+.header-layout-btn { background: #1a3a5c; border-color: #466996; }
+.header-layout-btn[aria-expanded="true"] { background: #265180; border-color: #7ca3d6; }
+.layout-count-pill { padding: 1px 6px; border-radius: 999px; background: #0f2138; color: #8ad8c4; font-size: .72rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.layout-panel { position: absolute; right: 0; top: calc(100% + 9px); z-index: 60; width: min(560px, calc(100vw - 24px)); padding: 14px 16px; border-radius: 13px; border: 1px solid #c7d5e8; background: #fff; color: #182435; box-shadow: 0 18px 42px #0b192c38; }
+.layout-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding-bottom: 10px; margin-bottom: 10px; border-bottom: 1px solid #e6edf6; }
+.layout-panel-head strong { display: block; font-size: .92rem; color: #132238; }
+.layout-panel-head span { display: block; margin-top: 2px; font-size: .75rem; color: var(--muted); }
+.layout-quick-actions { display: inline-flex; gap: 6px; flex-shrink: 0; }
+.layout-panel-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px 10px; }
+.layout-opt { display: flex; align-items: center; gap: 7px; padding: 6px 8px; border-radius: 8px; border: 1px solid #e5ecf5; background: #f8fafd; font-size: .8rem; font-weight: 600; color: #22344a; transition: background .12s, border-color .12s; }
+.layout-opt:hover { background: #eef4fc; border-color: #c5d7ee; }
+.layout-opt input { width: 15px; height: 15px; accent-color: #245bc0; margin: 0; flex-shrink: 0; }
+.layout-panel-foot { margin: 10px 0 0; font-size: .74rem; color: var(--muted); }
+.workspace.is-clean-view { margin-top: 14px; }
+.workspace.is-clean-view #chart { height: clamp(500px, 72vh, 760px); }
+
+@media (max-width: 640px) {
+  .layout-panel { right: -48px; }
+  .layout-panel-grid { grid-template-columns: 1fr; }
+}
+
+
