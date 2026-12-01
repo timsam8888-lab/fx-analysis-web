@@ -105,7 +105,7 @@ const oandaHosts = {
 };
 const intervalMeta = {
   '1m': { label: '1分線', intraday: true, stepSec: 60, initialBars: 120, td: '1min', tdSize: '500', kraken: '1', oanda: 'M1', oandaCount: '1000', maxWick: 0.008 },
-  '3m': { label: '3分線', intraday: true, stepSec: 180, initialBars: 120, td: '1min', tdSize: '900', kraken: '1', oanda: 'M1', oandaCount: '1500', maxWick: 0.009, aggregateFrom: '1m' },
+  '3m': { label: '3分線', intraday: true, stepSec: 180, initialBars: 120, visibleBars: 60, td: '1min', tdSize: '1545', kraken: '1', oanda: 'M1', oandaCount: '1545', maxWick: 0.009, aggregateFrom: '1m' },
   '5m': { label: '5分線', intraday: true, stepSec: 300, initialBars: 120, td: '5min', tdSize: '500', kraken: '5', oanda: 'M5', oandaCount: '1000', maxWick: 0.01 },
   '15m': { label: '15分線', intraday: true, stepSec: 900, initialBars: 120, td: '15min', tdSize: '500', kraken: '15', oanda: 'M15', oandaCount: '1000', maxWick: 0.011 },
   '30m': { label: '30分線', intraday: true, stepSec: 1800, initialBars: 120, td: '30min', tdSize: '500', kraken: '30', oanda: 'M30', oandaCount: '1000', maxWick: 0.012 },
@@ -613,10 +613,15 @@ function applyAnalysisToChart(incremental = false) {
 
 const defaultVisibleBars = 50;
 
+function getDefaultVisibleBars() {
+  return intervalMeta[selection?.interval]?.visibleBars ?? defaultVisibleBars;
+}
+
 function resetView() {
-  if (bars.length > defaultVisibleBars) {
+  const visibleCount = getDefaultVisibleBars();
+  if (bars.length > visibleCount) {
     chart.timeScale().setVisibleLogicalRange({
-      from: bars.length - defaultVisibleBars,
+      from: bars.length - visibleCount,
       to: bars.length + 3,
     });
   } else {
@@ -1257,7 +1262,7 @@ function setReplayIndex(nextIndex, { slideWindow = true } = {}) {
   }
 
   if (slideWindow && delta !== 0) {
-    const span = prevRange ? Math.max(15, prevRange.to - prevRange.from) : defaultVisibleBars + 8;
+    const span = prevRange ? Math.max(15, prevRange.to - prevRange.from) : getDefaultVisibleBars() + 8;
     const rightPad = prevRange && prevRange.to > prevIndex ? Math.min(18, Math.max(2, prevRange.to - prevIndex)) : 8;
     const newTo = clamped + rightPad;
     const newFrom = Math.max(0, newTo - span);
@@ -1336,7 +1341,7 @@ function startReplay() {
   drawVisibleBars(fullBars.slice(0, replay.index), true);
   applySuggestedReplayLots();
   chart.timeScale().setVisibleLogicalRange({
-    from: Math.max(0, replay.index - Math.min(defaultVisibleBars, replay.index)),
+    from: Math.max(0, replay.index - Math.min(getDefaultVisibleBars(), replay.index)),
     to: replay.index + 8,
   });
   updateReplayUi();
@@ -1452,7 +1457,8 @@ function demoBars(pair, interval) {
     const scale = Math.sqrt(step / 86_400);
     let cursor = Math.floor(Date.now() / 1_000 / step) * step;
     const times = [];
-    while (times.length < 500) {
+    const demoCount = interval === '3m' ? 515 : 500;
+    while (times.length < demoCount) {
       if (!isFxBarClosed(cursor, interval)) times.push(cursor);
       cursor -= step;
     }
@@ -1972,14 +1978,29 @@ async function loadCandles(pair, interval, source, signal, fullReload) {
     const preferred = [];
     if (krakenPairs[pair]) preferred.push(() => fetchKraken(pair, interval, signal));
     if (tdKey) preferred.push(() => fetchTwelveData(pair, interval, tdKey, signal));
+    let result = null;
     for (const fetchPreferred of preferred) {
       try {
-        return await fetchPreferred();
+        result = await fetchPreferred();
+        break;
       } catch (error) {
         if (signal?.aborted || error.name === 'AbortError') throw error;
       }
     }
-    return fetchBiquote(pair, interval, signal, { limitOverride: biquoteLimit });
+    if (!result) {
+      result = await fetchBiquote(pair, interval, signal, { limitOverride: biquoteLimit });
+    }
+    if (fullReload && interval === '3m' && result.candles.length < 515 && (tdKey || twelveDataTrialPairs.has(pair))) {
+      try {
+        const tdRes = await fetchTwelveData(pair, '3m', tdKey || 'demo', signal);
+        const firstTime = result.candles[0]?.time;
+        const older = tdRes.candles.filter((b) => compareTime(b.time, firstTime) < 0);
+        if (older.length) {
+          result = { ...result, candles: [...older, ...result.candles].slice(-515) };
+        }
+      } catch { /* keep primary provider bars */ }
+    }
+    return result;
   }
 
   if (!tdKey && !krakenPairs[pair] && !twelveDataTrialPairs.has(pair)) {
@@ -2601,7 +2622,7 @@ chart.subscribeClick(({ time }) => {
   replay.pickStart = false;
   setReplayIndex(idx + 1);
   chart.timeScale().setVisibleLogicalRange({
-    from: Math.max(0, replay.index - Math.min(defaultVisibleBars, replay.index)),
+    from: Math.max(0, replay.index - Math.min(getDefaultVisibleBars(), replay.index)),
     to: replay.index + 8,
   });
 });
