@@ -1162,6 +1162,7 @@ function backtestSmcStrategy(bars, {
           ...pending,
           fillIdx: t,
           fillTime: bar.time,
+          entryTime: bar.time,
           trailSl: pending.slPrice,
           trimmed: false,
           realizedR: 0,
@@ -1675,6 +1676,7 @@ function backtestTripleStStrategy(bars, {
           ...pending,
           fillIdx: t,
           fillTime: bar.time,
+          entryTime: bar.time,
           trailSl: pending.slPrice,
           trimmed: false,
           realizedR: 0,
@@ -1713,6 +1715,7 @@ function backtestTripleStStrategy(bars, {
               ...built,
               fillIdx: t,
               fillTime: bar.time,
+              entryTime: bar.time,
               trailSl: built.slPrice,
               trimmed: false,
               realizedR: 0,
@@ -2539,9 +2542,10 @@ function backtestAdaptiveStrategy(bars, {
   const openPosition = !liveRoute.circuitBroken ? (activeEngineRes?.openPosition ?? null) : null;
   const activePending = !liveRoute.circuitBroken && !openPosition ? (activeEngineRes?.activePending ?? null) : null;
 
-  if (openPosition) {
+  const openEntryTime = openPosition ? (openPosition.entryTime ?? openPosition.fillTime) : null;
+  if (openPosition && openEntryTime != null) {
     markers.push({
-      time: openPosition.entryTime,
+      time: openEntryTime,
       position: openPosition.dir === 1 ? 'belowBar' : 'aboveBar',
       color: openPosition.dir === 1 ? '#0f766e' : '#be123c',
       shape: openPosition.dir === 1 ? 'arrowUp' : 'arrowDown',
