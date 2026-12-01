@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261201fxmetal">
+  <link rel="stylesheet" href="./style.css?v=20261201macro">
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261201fxmetal"></script>
-  <script defer src="./app.js?v=20261201fxmetal"></script>
+  <script defer src="./range-scan.js?v=20261201macro"></script>
+  <script defer src="./macro-calendar.js?v=20261201macro"></script>
+  <script defer src="./app.js?v=20261201macro"></script>
 </head>
 <body>
   <header class="site-header">
@@ -25,6 +26,61 @@
       <h1>外匯 ＆ 貴金屬技術分析</h1>
       <p id="refresh-note">每 1 秒自動更新（即時串流）</p>
     </div>
+    <section id="macro-radar" class="range-scan macro-radar" aria-labelledby="macro-radar-heading">
+      <div class="macro-radar-head">
+        <h2 id="macro-radar-heading">
+          <span class="scan-badge scan-badge-macro">每週大事雷達</span>
+          升息決議 · 非農 · CPI 週曆（週一～週五）
+        </h2>
+        <div class="macro-tab-group" role="tablist" aria-label="財經日曆週次切換">
+          <button type="button" class="macro-tab is-active" role="tab" data-macro-tab="this-week" aria-selected="true">📅 本週大事（週一～五）</button>
+          <button type="button" class="macro-tab" role="tab" data-macro-tab="next-week" aria-selected="false">⏭️ 下週預告（升息／CPI）</button>
+          <button type="button" class="macro-tab" role="tab" data-macro-tab="central-banks" aria-selected="false">🏦 未來 3 週央行＆非農總覽</button>
+        </div>
+        <div class="macro-head-actions">
+          <button type="button" id="macro-tz-toggle" class="button button-sm" title="切換顯示台灣時間 (GMT+8) 或瀏覽器所在時區">🕒 台灣時間 (GMT+8)</button>
+          <button type="button" id="macro-collapse-btn" class="button button-sm" aria-expanded="true">收合週曆 ▲</button>
+        </div>
+      </div>
+
+      <div id="macro-alert-banner" class="macro-alert-banner" data-level="calm" role="status" aria-live="polite">
+        正在載入本週全球央行升息與非農重大財經日曆…
+      </div>
+
+      <div id="macro-radar-body" class="macro-radar-body">
+        <div class="macro-subbar">
+          <div class="macro-meta">
+            <span id="macro-range-label" class="macro-range-label">—</span>
+            <span id="macro-count-badge" class="macro-count-badge">—</span>
+          </div>
+          <div class="threshold-toggle macro-filter-toggle" role="group" aria-label="財經事件重要度篩選">
+            <label><input type="radio" name="macro-filter" value="high" checked><span>🔥 核彈級大事 (★★★)</span></label>
+            <label><input type="radio" name="macro-filter" value="pair"><span id="macro-filter-pair-label">🎯 僅看 EUR/USD 相關</span></label>
+            <label><input type="radio" name="macro-filter" value="all"><span>📋 含次要數據 (★★☆)</span></label>
+          </div>
+          <button type="button" id="macro-sop-toggle" class="macro-sop-btn" aria-expanded="false">💡 發生大事該「觀望」還是「設好停損」？點看三階段鐵律 ▼</button>
+        </div>
+
+        <div id="macro-sop-box" class="macro-sop-box" hidden>
+          <div class="macro-sop-grid">
+            <div class="macro-sop-card warn">
+              <strong>❌ 為什麼大數據「只設好停損」也沒用？</strong>
+              <p>在 <code>1:500</code> 高槓桿下，非農、CPI、升／降息公佈瞬間會出現<b>流動性真空跳空（Slippage）</b>與<b>買賣點差暴增 5～20 倍</b>：券商硬停損會滑價成交在極端價位（原本算好虧 <code>5%</code> 可能瞬間滑成 <code>-15%～-25%</code>），或價格沒碰到就被撐開的點差隔空雙巴掃出場！</p>
+            </div>
+            <div class="macro-sop-card stop">
+              <strong>🛑 公佈前 30 分 ～ 後 15 分：絕對觀望！</strong>
+              <p><b>空手者</b>：停止開新倉，並<b>撤除所有未成交限價掛單</b>。<br><b>已持倉者</b>：若有浮盈先減倉一半並將停損移至<b>保本價（Break-Even）</b>；若微幅浮虧建議先離場，<b>絕不帶著原始窄停損賭數據方向</b>。</p>
+            </div>
+            <div class="macro-sop-card go">
+              <strong>🎯 公佈後 15 ～ 45 分鐘：黃金狙擊時刻！</strong>
+              <p>等第一波上下插針把市場多空流動性掃光、<b>點差縮回正常</b>後，再用本系統的<b>方案一（SMC 獵殺）</b>、<b>方案四（金銀 SMT 背離）</b>或<b>方案五（關鍵區影線拒絕）</b>掛單進場——<b>這時設好硬停損才真正安全有效</b>，最容易抓到 <code>3R～3.5R</code> 主波段！</p>
+            </div>
+          </div>
+        </div>
+
+        <div id="macro-week-grid" class="macro-week-grid" aria-label="週一至週五重大財經事件表"></div>
+      </div>
+    </section>
     <section class="range-scan strategy-scan fx-strat-scan" aria-labelledby="strat-scan-heading">
       <div class="range-scan-head">
         <h2 id="strat-scan-heading"><span class="scan-badge scan-badge-strat">FX 外匯專屬</span>方案一／三／六 ＆ 智慧篩選</h2>
@@ -302,6 +358,7 @@
           <span>停利 TP <b id="plan-tp" data-tone="good">—</b></span>
           <span>約需押金 <b id="plan-margin">—</b></span>
         </div>
+        <div id="plan-news-warn" class="plan-news-warn" hidden role="status"></div>
       </div>
       <div id="smc-bar" class="smc-bar" data-mode="auto" data-asset="fx" aria-label="外匯與貴金屬專屬智慧篩選及六大策略回測">
         <div class="smc-head">
@@ -457,6 +514,7 @@
 
       <nav class="guide-tabs" role="tablist" aria-label="使用說明章節">
         <button type="button" class="guide-tab" role="tab" data-guide-tab="sop" aria-selected="true">🚀 3 步實戰流程</button>
+        <button type="button" class="guide-tab" role="tab" data-guide-tab="macro" aria-selected="false">📅 升息非農避險鐵律</button>
         <button type="button" class="guide-tab" role="tab" data-guide-tab="strategies" aria-selected="false">🧠 外匯 vs 金銀六大策略</button>
         <button type="button" class="guide-tab" role="tab" data-guide-tab="metrics" aria-selected="false">📊 指標與數據判讀</button>
         <button type="button" class="guide-tab" role="tab" data-guide-tab="replay" aria-selected="false">⏪ 覆盤練習與掃描</button>
@@ -493,6 +551,46 @@
                 <li>依 <code>5% 單筆風險</code> 自動計算手數（每筆嚴控虧 5%，獲利目標 +15% ～ +17.5%）。</li>
               </ul>
             </article>
+          </div>
+        </section>
+
+        <section class="guide-panel" data-guide-panel="macro" hidden>
+          <div class="guide-stack">
+            <article class="guide-card guide-card-accent">
+              <h3>📅 遇到「升／降息決議、非農就業 (NFP)、美國 CPI」：要觀望還是設好停損就可以？</h3>
+              <p><strong>標準鐵律：公佈前 30 分鐘～公佈後 15 分鐘，務必選擇「空手觀望／撤除未成交掛單」，絕對不能只靠「設好停損」硬扛！</strong></p>
+              <ul>
+                <li><strong>致命陷阱一 · 流動性真空與滑價跳空（Slippage）</strong>：大數據公佈那一秒銀行掛單會瞬間抽乾，價格直接跳空越過你的停損價；券商停損單會變成市價成交在最極端位置——原本算好虧 <code>5% (5u)</code>，在 <code>1:500</code> 槓桿下可能瞬間滑價變成虧 <code>15%～25%</code>！</li>
+                <li><strong>致命陷阱二 · 點差瞬間暴增 5～20 倍（Spread Widening）</strong>：即使 K 線價格沒碰到停損價，光靠瞬間撐大的買賣價差就會把多空窄停損「隔空雙巴洗出場」。</li>
+              </ul>
+            </article>
+            <div class="guide-step-grid">
+              <article class="guide-card">
+                <span class="guide-step-num">階段 1 · 公佈前 30 分鐘</span>
+                <h3>🛑 清場與保本防守</h3>
+                <ul>
+                  <li>空手者<strong>停止開新倉</strong>，並把所有未成交的限價掛單先撤掉。</li>
+                  <li>手上若有<strong>浮盈單</strong>：先平倉一半落袋，剩下一半把停損移到<strong>保本價（進場價）</strong>。</li>
+                  <li>手上若是<strong>浮虧單</strong>：建議在數據前先小賠離場，絕不賭數據方向。</li>
+                </ul>
+              </article>
+              <article class="guide-card">
+                <span class="guide-step-num">階段 2 · 公佈當下～後 15 分</span>
+                <h3>⚡ 靜待雙向插針洗盤</h3>
+                <ul>
+                  <li>第一根與第二根 5 分 K 線通常是演算法對殺的「上下長針掃流動性」。</li>
+                  <li>此時頂部雷達與下單列會亮起紅底 <code>🛑 禁航區</code>，請只看不做。</li>
+                </ul>
+              </article>
+              <article class="guide-card">
+                <span class="guide-step-num">階段 3 · 公佈後 15～45 分鐘</span>
+                <h3>🎯 黃金狙擊窗（設停損才有效！）</h3>
+                <ul>
+                  <li>等第一波掃損針收完、<strong>券商點差縮回正常</strong>後，市場真實方向才會走出。</li>
+                  <li>這時用<strong>方案一（SMC 獵殺）</strong>、<strong>方案四（金銀 SMT 背離）</strong>或<strong>方案五（關鍵區長影線拒絕）</strong>掛單回踩進場，<strong>設好硬停損就能安全鎖住 5% 風險去抓 3R～3.5R 主升／主跌段！</strong></li>
+                </ul>
+              </article>
+            </div>
           </div>
         </section>
 

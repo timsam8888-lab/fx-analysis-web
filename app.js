@@ -3644,6 +3644,7 @@ function changeSelection() {
     source: sourceInput.value,
   };
   syncAssetStrategyTabs(selection.pair);
+  window.MacroRadar?.setPair?.(selection.pair);
   if (prevPair && prevPair !== selection.pair) {
     planEntryInput.value = '';
     customSmcPlan = null;
