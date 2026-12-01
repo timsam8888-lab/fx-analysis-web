@@ -5,17 +5,47 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261201macro">
+  <link rel="stylesheet" href="./style.css?v=20261201layout">
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261201macro"></script>
-  <script defer src="./macro-calendar.js?v=20261201macro"></script>
-  <script defer src="./app.js?v=20261201macro"></script>
+  <script defer src="./range-scan.js?v=20261201layout"></script>
+  <script defer src="./macro-calendar.js?v=20261201layout"></script>
+  <script defer src="./app.js?v=20261201layout"></script>
 </head>
 <body>
   <header class="site-header">
     <div class="shell site-header-inner">
       <a class="wordmark" href="./" aria-label="FX-analysis 首頁"><span class="brand-icon" aria-hidden="true">FX</span> FX-analysis</a>
       <div class="header-right">
+        <div class="layout-menu-wrap">
+          <button type="button" id="layout-toggle-btn" class="header-guide-btn header-layout-btn" aria-expanded="false" aria-controls="layout-panel" title="自訂開啟或隱藏各功能面板（商品名稱、報價與 K 線圖永遠保留）">🎛️ 版面顯示 <span id="layout-count-pill" class="layout-count-pill">12/12</span></button>
+          <div id="layout-panel" class="layout-panel" role="dialog" aria-label="版面模組顯示設定" hidden>
+            <div class="layout-panel-head">
+              <div>
+                <strong>版面顯示設定</strong>
+                <span>固定保留：商品名稱、報價資訊、K 線主圖</span>
+              </div>
+              <div class="layout-quick-actions">
+                <button type="button" id="layout-show-all" class="button button-sm button-primary">全部開啟</button>
+                <button type="button" id="layout-clean-mode" class="button button-sm">純淨看盤</button>
+              </div>
+            </div>
+            <div class="layout-panel-grid">
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="pageHeading" checked><span>🏷️ 頁面標題與更新提示</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="macro" checked><span>📅 每週大事雷達（升息／非農）</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="fxScan" checked><span>🟢 FX 外匯專屬掃描（一／三／六）</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="metalScan" checked><span>🟡 金銀貴金屬掃描（二／四／五）</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="basicScan" checked><span>🔵 基礎型態掃描（經典技術）</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="toolbar" checked><span>🎛️ 商品／週期／指標工具列</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="headerActions" checked><span>🛠️ 圖表按鈕（覆盤／API／重設）</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="ohlc" checked><span>📊 K 線 OHLC 與 RSI／ADX 列</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="orderPlan" checked><span>💰 下單參考與 SL／TP 試算列</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="smcBar" checked><span>🧠 智慧篩選與策略回測列</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="oscLegend" checked><span>📉 副圖指標圖例說明</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="chartFooter" checked><span>ℹ️ 圖表底部區間與更新時間</span></label>
+            </div>
+            <p class="layout-panel-foot">預設全部開啟，勾選狀態會自動儲存於本機瀏覽器。</p>
+          </div>
+        </div>
         <button type="button" id="guide-open" class="header-guide-btn" aria-haspopup="dialog">📖 使用說明</button>
         <div class="source-label"><span id="status-dot" class="status-dot" data-state="idle"></span><span id="source-label">即時外匯</span></div>
       </div>
