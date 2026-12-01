@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、SMA 20、布林通道、RSI、ADX、型態掃描與下單 SL/TP 試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261130r">
+  <link rel="stylesheet" href="./style.css?v=20261130s">
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261130w"></script>
-  <script defer src="./app.js?v=20261130ar"></script>
+  <script defer src="./app.js?v=20261130as"></script>
 </head>
 <body>
   <header class="site-header">
@@ -165,6 +165,11 @@
           <span id="replay-pos" class="replay-stat">空手</span>
           <span id="replay-pnl" class="replay-stat">累計 <b>0 筆</b></span>
           <span id="replay-notice" class="replay-notice" hidden></span>
+        </div>
+        <div class="replay-row replay-pattern-row">
+          <label class="indicator sim-sltp-toggle"><input type="checkbox" id="replay-detect" checked>即時顯示成形型態</label>
+          <label class="indicator sim-sltp-toggle"><input type="checkbox" id="replay-pause-hit">型態成形自動暫停</label>
+          <div id="replay-pattern-badges" class="replay-pattern-badges" aria-live="polite"></div>
         </div>
       </div>
       <form id="api-key-panel" class="api-key-panel" hidden>

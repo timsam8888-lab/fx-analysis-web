@@ -65,6 +65,9 @@ const simBuyBtn = $('sim-buy');
 const simSellBtn = $('sim-sell');
 const simCloseBtn = $('sim-close');
 const simResetBtn = $('sim-reset');
+const replayDetectToggle = $('replay-detect');
+const replayPauseHitToggle = $('replay-pause-hit');
+const replayPatternBadgesEl = $('replay-pattern-badges');
 
 const quoteDigits = {
   'EUR/USD': 5, 'USD/JPY': 3,
@@ -243,6 +246,7 @@ let bars = [];
 let analysis = null;
 let lastMarkerSignature = '';
 let selectedRange;
+let lastRangeLineSig = '';
 const rangePriceLines = [];
 const slopedChannelSeries = [];
 const replayPosLines = [];
@@ -258,6 +262,10 @@ const replay = {
   position: null,
   trades: [],
   markers: [],
+  patterns: [],
+  selectedPatternIdx: 0,
+  seenPatternKeys: new Set(),
+  patternMarker: null,
   notice: '',
   loadingOlder: false,
   noMoreOlder: false,
@@ -601,12 +609,15 @@ function applyAnalysisToChart(incremental = false) {
     adxSeries?.setData(analysis.adxPoints);
   }
 
-  const activeMarkers = replay.active
-    ? replay.markers.filter((m) => compareTime(m.time, bars.at(-1).time) <= 0).sort((a, b) => compareTime(a.time, b.time))
+  const combinedMarkers = replay.active
+    ? [
+        ...replay.markers.filter((m) => compareTime(m.time, bars.at(-1).time) <= 0),
+        ...(!replay.pickStart && replay.patternMarker && compareTime(replay.patternMarker.time, bars.at(-1).time) <= 0 ? [replay.patternMarker] : []),
+      ].sort((a, b) => compareTime(a.time, b.time))
     : [];
-  const sig = `${replay.active ? 'R' : 'L'}:${activeMarkers.length}:${activeMarkers.at(-1)?.time ?? ''}:${activeMarkers.at(-1)?.text ?? ''}`;
+  const sig = `${replay.active ? 'R' : 'L'}:${combinedMarkers.length}:${combinedMarkers.at(-1)?.time ?? ''}:${combinedMarkers.at(-1)?.text ?? ''}:${replay.patternMarker?.time ?? ''}:${replay.patternMarker?.text ?? ''}`;
   if (sig !== lastMarkerSignature) {
-    candleMarkers.setMarkers(activeMarkers);
+    candleMarkers.setMarkers(combinedMarkers);
     lastMarkerSignature = sig;
   }
 }
@@ -792,15 +803,32 @@ function drawVisibleBars(visibleData, keepView = false) {
   $('reset').disabled = !bars.length;
 }
 
+function clearRangeLines() {
+  for (const line of rangePriceLines.splice(0)) candles.removePriceLine(line);
+  for (const series of slopedChannelSeries.splice(0)) chart.removeSeries(series);
+  lastRangeLineSig = '';
+}
+
 function syncRangeLines() {
-  if (!selectedRange || replay.active) {
-    for (const line of rangePriceLines.splice(0)) candles.removePriceLine(line);
-    for (const series of slopedChannelSeries.splice(0)) chart.removeSeries(series);
+  const activeRange = replay.active
+    ? (!replay.pickStart && replayDetectToggle.checked ? (replay.patterns[replay.selectedPatternIdx] ?? null) : null)
+    : selectedRange;
+  if (!activeRange || !bars.length) {
+    clearRangeLines();
     return;
   }
-  if (!bars.length || rangePriceLines.length || slopedChannelSeries.length) return;
 
-  const { channel, guideLines } = selectedRange;
+  const { channel, guideLines } = activeRange;
+  const sig = [
+    activeRange.kind ?? '',
+    Number(activeRange.upper).toFixed(6),
+    Number(activeRange.lower).toFixed(6),
+    channel ? `${channel.startTime}:${channel.endTime}:${Number(channel.upper).toFixed(6)}:${Number(channel.lower).toFixed(6)}` : 'box',
+    Array.isArray(guideLines) ? guideLines.map((g) => `${g.title}:${Number(g.price).toFixed(6)}`).join(',') : '',
+  ].join('|');
+  if (sig === lastRangeLineSig && (rangePriceLines.length || slopedChannelSeries.length)) return;
+  clearRangeLines();
+
   if (channel) {
     for (const [edge, color] of [['upper', '#0f766e'], ['lower', '#a8681c']]) {
       const series = chart.addSeries(library.LineSeries, {
@@ -809,7 +837,7 @@ function syncRangeLines() {
       });
       series.setData([
         { time: channel.startTime, value: channel[edge] },
-        { time: channel.endTime, value: selectedRange[edge] },
+        { time: channel.endTime, value: activeRange[edge] },
       ]);
       slopedChannelSeries.push(series);
     }
@@ -820,14 +848,16 @@ function syncRangeLines() {
         }));
       }
     }
+    lastRangeLineSig = sig;
     return;
   }
 
-  for (const [price, title] of [[selectedRange.upper, '盤整上緣'], [selectedRange.lower, '盤整下緣']]) {
+  for (const [price, title] of [[activeRange.upper, '盤整上緣'], [activeRange.lower, '盤整下緣']]) {
     rangePriceLines.push(candles.createPriceLine({
       price, title, color: '#0f766e', lineWidth: 2, lineStyle: library.LineStyle.Dashed,
     }));
   }
+  lastRangeLineSig = sig;
 }
 
 function renderBars(data) {
@@ -1229,7 +1259,144 @@ async function loadOlderHistory({ silent = false } = {}) {
   }
 }
 
-function setReplayIndex(nextIndex, { slideWindow = true } = {}) {
+const replayPatternMarkerMeta = {
+  box: { text: '箱型', position: 'aboveBar', shape: 'circle', color: '#0f766e', bear: false },
+  'ascending-triangle': { text: '升三角', position: 'belowBar', shape: 'arrowUp', color: '#087a67', bear: false },
+  'descending-triangle': { text: '降三角', position: 'aboveBar', shape: 'arrowDown', color: '#b53247', bear: true },
+  'false-breakdown': { text: '破底翻', position: 'belowBar', shape: 'arrowUp', color: '#087a67', bear: false },
+  'false-breakout': { text: '破頂翻', position: 'aboveBar', shape: 'arrowDown', color: '#b53247', bear: true },
+  'pullback-buy': { text: '回買', position: 'belowBar', shape: 'arrowUp', color: '#087a67', bear: false },
+};
+
+function buildReplayPatternMarker(pattern) {
+  if (!pattern || pattern.formationTime == null) return null;
+  const meta = replayPatternMarkerMeta[pattern.kind] ?? { text: '型態', position: 'aboveBar', shape: 'circle', color: '#0f766e' };
+  return {
+    time: pattern.formationTime,
+    position: meta.position,
+    color: meta.color,
+    shape: meta.shape,
+    text: meta.text,
+  };
+}
+
+function renderReplayPatternBadges() {
+  if (!replayPatternBadgesEl) return;
+  replayPatternBadgesEl.textContent = '';
+  if (!replay.active || !replayDetectToggle.checked) {
+    const span = document.createElement('span');
+    span.className = 'replay-pattern-empty';
+    span.textContent = '已關閉即時型態偵測';
+    replayPatternBadgesEl.appendChild(span);
+    return;
+  }
+  if (!replay.patterns.length) {
+    const span = document.createElement('span');
+    span.className = 'replay-pattern-empty';
+    span.textContent = '目前 K 線尚無剛成形型態';
+    replayPatternBadgesEl.appendChild(span);
+    return;
+  }
+  replay.patterns.forEach((pat, idx) => {
+    const btn = document.createElement('button');
+    const isBear = Boolean(replayPatternMarkerMeta[pat.kind]?.bear);
+    btn.type = 'button';
+    btn.className = `replay-pattern-pill${isBear ? ' is-bear' : ''}`;
+    btn.dataset.selected = String(idx === replay.selectedPatternIdx);
+    const label = scanPatternLabels[pat.kind] ?? pat.kind;
+    const stage = pat.stage ? ` ${pat.stage}` : '';
+    btn.textContent = `${label}${stage} · ${valueText(pat.lower)}–${valueText(pat.upper)}`;
+    btn.title = '點擊切換圖上顯示的型態參考線';
+    btn.addEventListener('click', () => {
+      replay.selectedPatternIdx = idx;
+      replay.patternMarker = buildReplayPatternMarker(pat);
+      syncRangeLines();
+      lastMarkerSignature = '';
+      applyAnalysisToChart(false);
+      renderReplayPatternBadges();
+    });
+    replayPatternBadgesEl.appendChild(btn);
+  });
+}
+
+function detectReplayPatterns({ fromStepForward = false } = {}) {
+  if (!replay.active || replay.pickStart || !replayDetectToggle.checked || bars.length < 15 || !selection) {
+    replay.patterns = [];
+    replay.selectedPatternIdx = 0;
+    replay.patternMarker = null;
+    syncRangeLines();
+    renderReplayPatternBadges();
+    return;
+  }
+
+  const meta = intervalMeta[selection.interval];
+  const slice = bars.slice(-160);
+  const step = meta.intraday ? meta.stepSec : 86_400;
+  const toDayStr = (sec) => new Date(sec * 1_000).toISOString().slice(0, 10);
+  const scanData = meta.intraday
+    ? slice
+    : slice.map((b) => ({ ...b, time: Math.floor(Date.parse(`${b.time}T00:00:00Z`) / 1_000) }));
+  const latestSec = scanData.at(-1)?.time;
+  if (!Number.isFinite(latestSec)) return;
+  const asOf = latestSec + step;
+  const isClosed = meta.intraday
+    ? (slot) => isFxBarClosed(slot, selection.interval)
+    : (slot) => { const d = new Date(slot * 1_000).getUTCDay(); return d === 0 || d === 6; };
+
+  const prevSelectedKind = replay.patterns[replay.selectedPatternIdx]?.kind;
+  const found = [];
+  const newlyFormed = [];
+
+  for (const kind of Object.keys(patternScanners)) {
+    try {
+      const res = patternScanners[kind](scanData, step, asOf, isClosed);
+      if (!res?.match) continue;
+      const m = res.match;
+      const channel = m.channel
+        ? (meta.intraday ? m.channel : { ...m.channel, startTime: toDayStr(m.channel.startTime), endTime: toDayStr(m.channel.endTime) })
+        : undefined;
+      const formedBarSec = m.formedAt - step;
+      const formationTime = meta.intraday ? formedBarSec : toDayStr(formedBarSec);
+      const entry = { ...m, kind, channel, formationTime };
+      found.push(entry);
+      const key = `${kind}:${m.formedAt}`;
+      if (!replay.seenPatternKeys.has(key)) {
+        replay.seenPatternKeys.add(key);
+        newlyFormed.push(entry);
+      }
+    } catch { /* ignore scanner edge error */ }
+  }
+
+  replay.patterns = found;
+  if (found.length) {
+    if (newlyFormed.length) {
+      replay.selectedPatternIdx = found.indexOf(newlyFormed[0]);
+    } else {
+      const keepIdx = prevSelectedKind ? found.findIndex((p) => p.kind === prevSelectedKind) : -1;
+      replay.selectedPatternIdx = keepIdx >= 0 ? keepIdx : 0;
+    }
+    replay.patternMarker = buildReplayPatternMarker(found[replay.selectedPatternIdx]);
+  } else {
+    replay.selectedPatternIdx = 0;
+    replay.patternMarker = null;
+  }
+
+  if (fromStepForward && newlyFormed.length) {
+    const names = newlyFormed.map((p) => `${scanPatternLabels[p.kind] ?? p.kind}${p.stage ? ` ${p.stage}` : ''}`).join('、');
+    if ($('range-scan-sound')?.checked) playScanAlert();
+    if (replayPauseHitToggle.checked && replay.playing) {
+      stopReplayPlay();
+      replay.notice = `型態成形：${names}（已自動暫停）`;
+    } else if (!replay.notice) {
+      replay.notice = `型態成形：${names}`;
+    }
+  }
+
+  syncRangeLines();
+  renderReplayPatternBadges();
+}
+
+function setReplayIndex(nextIndex, { slideWindow = true, notifyPatterns = true } = {}) {
   if (!replay.active || !fullBars.length) return;
   const prevIndex = replay.index;
   const prevRange = chart.timeScale().getVisibleLogicalRange();
@@ -1238,6 +1405,8 @@ function setReplayIndex(nextIndex, { slideWindow = true } = {}) {
   const delta = clamped - prevIndex;
   const steppingForwardByOne = delta === 1 && bars.length === prevIndex;
   replay.index = clamped;
+  if (delta < 0) replay.seenPatternKeys.clear();
+  if (delta !== 0 && replay.notice.startsWith('型態成形：')) replay.notice = '';
 
   if (steppingForwardByOne) {
     const nextBar = fullBars[clamped - 1];
@@ -1253,12 +1422,15 @@ function setReplayIndex(nextIndex, { slideWindow = true } = {}) {
     if (evaluateReplayBarPosition(nextBar)) {
       lastMarkerSignature = '';
     }
+    detectReplayPatterns({ fromStepForward: notifyPatterns });
     analysis = computeTechnicalAnalysis(bars);
     applyAnalysisToChart(false);
     updateSummaryHeader();
   } else {
     hoveredTime = undefined;
     drawVisibleBars(fullBars.slice(0, clamped), true);
+    detectReplayPatterns({ fromStepForward: notifyPatterns && delta > 0 });
+    applyAnalysisToChart(false);
   }
 
   if (slideWindow && delta !== 0) {
@@ -1294,6 +1466,7 @@ function toggleReplayPlay() {
     updateReplayUi();
     return;
   }
+  if (replayDetectToggle.checked && $('range-scan-sound')?.checked) unlockScanAudio();
   if (replay.index >= fullBars.length) {
     setReplayIndex(replayMinIndex(), { slideWindow: true });
   }
@@ -1333,12 +1506,19 @@ function startReplay() {
   replay.position = null;
   replay.trades = [];
   replay.markers = [];
+  replay.patterns = [];
+  replay.selectedPatternIdx = 0;
+  replay.seenPatternKeys.clear();
+  replay.patternMarker = null;
   replay.notice = '';
   clearReplayPosLines();
+  clearRangeLines();
   const defaultIdx = Math.max(replayMinIndex(), Math.floor(fullBars.length * 0.65));
   replay.index = defaultIdx;
   hoveredTime = undefined;
   drawVisibleBars(fullBars.slice(0, replay.index), true);
+  detectReplayPatterns({ fromStepForward: false });
+  applyAnalysisToChart(false);
   applySuggestedReplayLots();
   chart.timeScale().setVisibleLogicalRange({
     from: Math.max(0, replay.index - Math.min(getDefaultVisibleBars(), replay.index)),
@@ -1355,9 +1535,14 @@ function exitReplay(redrawFull = true) {
   replay.position = null;
   replay.trades = [];
   replay.markers = [];
+  replay.patterns = [];
+  replay.selectedPatternIdx = 0;
+  replay.seenPatternKeys.clear();
+  replay.patternMarker = null;
   replay.notice = '';
   replay.loadingOlder = false;
   clearReplayPosLines();
+  clearRangeLines();
   replayBar.hidden = true;
   replayToggle.dataset.active = 'false';
   replayToggle.textContent = '歷史覆盤';
@@ -2604,11 +2789,21 @@ replayPickBtn.addEventListener('click', () => {
   stopReplayPlay();
   replay.pickStart = !replay.pickStart;
   if (replay.pickStart) {
+    clearRangeLines();
     drawVisibleBars(fullBars, true);
   } else {
     drawVisibleBars(fullBars.slice(0, replay.index), true);
+    detectReplayPatterns({ fromStepForward: false });
+    applyAnalysisToChart(false);
   }
   updateReplayUi();
+});
+replayDetectToggle.addEventListener('change', () => {
+  if (!replay.active) return;
+  replay.seenPatternKeys.clear();
+  detectReplayPatterns({ fromStepForward: false });
+  lastMarkerSignature = '';
+  applyAnalysisToChart(false);
 });
 simBuyBtn.addEventListener('click', () => simOpen(1));
 simSellBtn.addEventListener('click', () => simOpen(-1));
@@ -2620,7 +2815,8 @@ chart.subscribeClick(({ time }) => {
   const idx = fullBars.findIndex((bar) => sameTime(bar.time, time));
   if (idx < 0) return;
   replay.pickStart = false;
-  setReplayIndex(idx + 1);
+  replay.seenPatternKeys.clear();
+  setReplayIndex(idx + 1, { notifyPatterns: false });
   chart.timeScale().setVisibleLogicalRange({
     from: Math.max(0, replay.index - Math.min(getDefaultVisibleBars(), replay.index)),
     to: replay.index + 8,

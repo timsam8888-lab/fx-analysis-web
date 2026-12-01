@@ -127,7 +127,7 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 .button[data-active="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .replay-bar { margin: 0 22px 10px; padding: 10px 14px; border: 1px solid #c9d8ec; border-radius: 10px; background: #f2f7ff; display: grid; gap: 8px; font-size: .8125rem; }
 .replay-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.replay-trade-row, .replay-account-row { padding-top: 7px; border-top: 1px solid #dce6f5; }
+.replay-trade-row, .replay-account-row, .replay-pattern-row { padding-top: 7px; border-top: 1px solid #dce6f5; }
 .replay-tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; background: #245bc0; color: #fff; font-size: .75rem; font-weight: 700; }
 .replay-sub { color: #364a63; font-weight: 700; font-size: .78rem; }
 .sim-lots-wrap { display: inline-flex; align-items: center; gap: 5px; color: #364a63; font-weight: 650; font-size: .78rem; }
@@ -143,6 +143,14 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 .replay-stat b[data-tone="bad"], .replay-ret[data-tone="bad"] { color: var(--down); }
 .replay-ret { font-weight: 650; }
 .replay-notice { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; background: #fef3e2; color: #9a5b13; font-size: .75rem; font-weight: 650; }
+.replay-pattern-badges { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.replay-pattern-empty { color: var(--muted); font-size: .78rem; }
+.replay-pattern-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid #7ec9b8; border-radius: 999px; background: #e8f8f3; color: #066353; font-size: .78rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.replay-pattern-pill:hover { background: #d4f2e8; }
+.replay-pattern-pill[data-selected="true"] { background: #0a8c76; border-color: #0a8c76; color: #fff; }
+.replay-pattern-pill.is-bear { border-color: #ebb4bd; background: #fdebed; color: #a1273b; }
+.replay-pattern-pill.is-bear:hover { background: #fad8dc; }
+.replay-pattern-pill.is-bear[data-selected="true"] { background: #b53247; border-color: #b53247; color: #fff; }
 .osc-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 20px; padding: 8px 22px 4px; font-size: .8125rem; color: var(--muted); }
 .osc-legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .osc-legend-item b { font-weight: 700; }
