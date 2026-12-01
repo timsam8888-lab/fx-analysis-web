@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261201layout">
+  <link rel="stylesheet" href="./style.css?v=20261201sidecard">
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261201layout"></script>
-  <script defer src="./macro-calendar.js?v=20261201layout"></script>
-  <script defer src="./app.js?v=20261201layout"></script>
+  <script defer src="./range-scan.js?v=20261201sidecard"></script>
+  <script defer src="./macro-calendar.js?v=20261201sidecard"></script>
+  <script defer src="./app.js?v=20261201sidecard"></script>
 </head>
 <body>
   <header class="site-header">
@@ -279,7 +279,7 @@
       <div class="market-header">
         <div>
           <div class="instrument"><h2 id="instrument">EUR/USD</h2><span id="interval-label">日線</span></div>
-          <div class="quote"><strong id="price">—</strong><span id="change"></span></div>
+          <div class="quote"><strong id="price">—</strong><span id="change"></span><button type="button" id="ssc-reopen-btn" class="button button-sm button-teal ssc-reopen-btn" hidden>🎯 下單小卡</button></div>
         </div>
         <div class="header-actions">
           <button type="button" id="guide-inline-open" class="button">使用說明</button>
@@ -480,9 +480,94 @@
           <span id="smc-note" class="smc-note">規則：外匯專屬三核（方案一 SMC／方案三 三重ST／方案六 唐奇安壓縮）與貴金屬專屬三核（方案二 亞盤ORB／方案四 金銀雙生SMT／方案五 關鍵區影線拒絕）獨立智慧篩選</span>
         </div>
       </div>
-      <div class="chart-frame">
-        <div id="chart" class="has-oscillator" role="img" aria-label="外匯 K 線、SMC / SuperTrend 與 RSI/ADX 副圖"></div>
-        <div id="chart-message" class="chart-message" aria-live="polite"><span id="message-text">正在載入行情…</span><button type="button" id="retry" class="button" hidden>重試載入</button></div>
+      <div id="chart-stage" class="chart-stage">
+        <div class="chart-frame">
+          <div id="chart" class="has-oscillator" role="img" aria-label="外匯 K 線、SMC / SuperTrend 與 RSI/ADX 副圖"></div>
+          <div id="chart-message" class="chart-message" aria-live="polite"><span id="message-text">正在載入行情…</span><button type="button" id="retry" class="button" hidden>重試載入</button></div>
+        </div>
+        <aside id="signal-side-card" class="signal-side-card" aria-label="掃描訊號進場與下單金額小卡" hidden>
+          <div class="ssc-head">
+            <div class="ssc-title-wrap">
+              <div class="ssc-pair-row">
+                <strong id="ssc-pair">EUR/USD</strong>
+                <span id="ssc-interval" class="ssc-interval">5分線</span>
+                <span id="ssc-dir-badge" class="ssc-dir-badge is-buy">做多 BUY ▲</span>
+              </div>
+              <div id="ssc-strat-name" class="ssc-strat-name">策略訊號</div>
+            </div>
+            <button type="button" id="ssc-close" class="ssc-close-btn" aria-label="關閉右側下單小卡" title="關閉下單小卡">✕</button>
+          </div>
+
+          <div class="ssc-capital-bar" aria-label="本金與槓桿風險設定">
+            <label class="ssc-cap-field">
+              <span>總本金 (u)</span>
+              <input id="ssc-equity-input" type="number" min="10" max="1000000" step="10" value="100">
+            </label>
+            <label class="ssc-cap-field">
+              <span>槓桿倍數</span>
+              <select id="ssc-lev-select">
+                <option value="500" selected>500x</option>
+                <option value="200">200x</option>
+                <option value="100">100x</option>
+                <option value="50">50x</option>
+              </select>
+            </label>
+            <label class="ssc-cap-field">
+              <span>單筆風險</span>
+              <select id="ssc-risk-select">
+                <option value="2">2%</option>
+                <option value="3">3%</option>
+                <option value="5" selected>5%</option>
+                <option value="10">10%</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="ssc-metrics-stack">
+            <div class="ssc-box ssc-box-entry">
+              <div class="ssc-box-top">
+                <span class="ssc-label">📍 進場價格</span>
+                <span id="ssc-entry-mode" class="ssc-tag">限價掛單</span>
+                <button type="button" class="ssc-copy-btn" data-copy-target="ssc-entry-val">複製</button>
+              </div>
+              <strong id="ssc-entry-val" class="ssc-big-val">—</strong>
+              <span id="ssc-entry-sub" class="ssc-sub">現價 —</span>
+            </div>
+
+            <div class="ssc-box ssc-box-u">
+              <div class="ssc-box-top">
+                <span class="ssc-label">💵 要下多少 u（投入保證金）</span>
+                <button type="button" class="ssc-copy-btn" data-copy-target="ssc-margin-raw">複製</button>
+              </div>
+              <strong id="ssc-margin-u" class="ssc-big-val">— u</strong>
+              <span id="ssc-margin-raw" hidden></span>
+              <span id="ssc-notional-sub" class="ssc-sub">總倉位價值 — u · MT4/5 約 — 手</span>
+              <span id="ssc-cap-warn" class="ssc-cap-warn" hidden></span>
+            </div>
+
+            <div class="ssc-box ssc-box-tp">
+              <div class="ssc-box-top">
+                <span class="ssc-label">🎯 停利 TP</span>
+                <span id="ssc-rr-tag" class="ssc-tag ssc-tag-good">3R</span>
+                <button type="button" class="ssc-copy-btn" data-copy-target="ssc-tp-val">複製</button>
+              </div>
+              <strong id="ssc-tp-val" class="ssc-big-val">—</strong>
+              <span id="ssc-tp-sub" class="ssc-sub ssc-sub-good">預計獲利 +— u</span>
+            </div>
+
+            <div class="ssc-box ssc-box-sl">
+              <div class="ssc-box-top">
+                <span class="ssc-label">🛑 停損 SL</span>
+                <span class="ssc-tag ssc-tag-bad">硬停損</span>
+                <button type="button" class="ssc-copy-btn" data-copy-target="ssc-sl-val">複製</button>
+              </div>
+              <strong id="ssc-sl-val" class="ssc-big-val">—</strong>
+              <span id="ssc-sl-sub" class="ssc-sub ssc-sub-bad">最大虧損 −— u</span>
+            </div>
+          </div>
+
+          <div id="ssc-news-warn" class="ssc-news-warn" hidden></div>
+        </aside>
       </div>
       <div id="osc-legend" class="osc-legend" aria-label="副圖指標說明">
         <span class="osc-legend-item"><span class="indicator-line violet"></span><b class="violet-text">紫線：RSI(14)</b> 相對強弱指標（&gt;70 超買、&lt;30 超賣）</span>

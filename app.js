@@ -381,6 +381,8 @@ let analysis = null;
 let lastMarkerSignature = '';
 let selectedRange;
 let customSmcPlan = null;
+let activeSideSignal = null;
+let sideCardOpen = false;
 let lastRangeLineSig = '';
 let lastSmcZoneSig = '';
 const rangePriceLines = [];
@@ -1008,7 +1010,23 @@ function focusSmcTradeOnChart(trade) {
     from: Math.max(0, anchorStart - pad),
     to: Math.min(bars.length + 3, rightIdx + pad),
   });
-  $('chart').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  if (selection && Number.isFinite(trade.entry) && Number.isFinite(trade.slPrice) && Number.isFinite(trade.tpPrice)) {
+    activeSideSignal = {
+      pair: selection.pair,
+      interval: selection.interval,
+      dir: trade.dir === 1 ? 'buy' : 'sell',
+      entry: trade.entry,
+      sl: trade.slPrice,
+      tp: trade.tpPrice,
+      rr: rrVal,
+      title: `回測 #${trade.id} · ${trade.model}`,
+      stageText: trade.sessionZone || '',
+      isLimit: true,
+    };
+    sideCardOpen = true;
+    renderSignalSideCard();
+  }
+  ($('chart-stage') || $('chart')).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 function renderRCurveSvg(trades) {
@@ -1535,6 +1553,7 @@ function updateOrderPlan() {
     }
     $('plan-margin').removeAttribute('data-tone');
     clearOrderPlanLines();
+    renderSignalSideCard();
     return;
   }
 
@@ -1569,6 +1588,7 @@ function updateOrderPlan() {
   }
 
   syncOrderPlanLines({ dir, entryPrice: price, isCustom: validCustom || isSmc, slPrice, tpPrice, riskPctText, rewardPctText });
+  renderSignalSideCard();
 }
 
 function updateSummaryHeader() {
@@ -3628,7 +3648,7 @@ async function refresh(fullReload = true) {
   }
 }
 
-function changeSelection() {
+function changeSelection(opts = {}) {
   activeRequest?.abort();
   activeRequest = undefined;
   stopKrakenStream();
@@ -3648,6 +3668,10 @@ function changeSelection() {
   if (prevPair && prevPair !== selection.pair) {
     planEntryInput.value = '';
     customSmcPlan = null;
+    if (!opts.preserveSideCard) {
+      activeSideSignal = null;
+      sideCardOpen = false;
+    }
   }
   const meta = intervalMeta[selection.interval];
   hoveredTime = undefined;
@@ -3721,18 +3745,29 @@ function openRangeMatch(result) {
     for (const input of strategyModeInputs) input.checked = input.value === targetMode;
     if (targetMode === 'st3' && stLinesToggle) stLinesToggle.checked = true;
   }
-  changeSelection();
+
+  const sideSig = buildSideSignalFromMatch(result);
+  activeSideSignal = sideSig;
+  sideCardOpen = Boolean(sideSig);
+
+  changeSelection({ preserveSideCard: true });
   selectedRange = result;
   if (result.smcPlan) {
     const prefix = getPatternKindPrefix(result.kind);
     const rrVal = result.smcPlan.rr ?? result.rr ?? 3;
     const label = `${prefix} ${result.stage ?? ''} 1:${rrVal}`.replace(/\s+/g, ' ').trim();
     applySmcPlanToOrderBar(result.smcPlan, label);
+  } else if (sideSig) {
+    applySmcPlanToOrderBar(
+      { dir: sideSig.dir, entry: sideSig.entry, sl: sideSig.sl, tp: sideSig.tp, rr: sideSig.rr },
+      sideSig.title,
+    );
   } else {
     customSmcPlan = null;
     planEntryInput.value = '';
   }
-  $('chart').scrollIntoView({ block: 'nearest' });
+  renderSignalSideCard();
+  ($('chart-stage') || $('chart')).scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 let sharedScanAudioCtx = null;
@@ -4327,7 +4362,10 @@ smcDrawerToggle?.addEventListener('click', () => {
 for (const btn of [planApplySmcBtn, smcPendingPill]) {
   btn?.addEventListener('click', () => {
     const candidate = getAvailableSmcCandidate();
-    if (candidate) applySmcPlanToOrderBar(candidate);
+    if (candidate) {
+      applySmcPlanToOrderBar(candidate);
+      openSideCardFromCandidate(candidate);
+    }
   });
 }
 for (const input of [...planDirInputs, ...planPresetInputs, planLinesToggle]) {
@@ -4619,7 +4657,286 @@ function initPanelVisibilityControls() {
   applyVisibility();
 }
 
+function buildSideSignalFromMatch(result) {
+  if (!result || !result.pair) return null;
+  const pip = pipSizes[result.pair] ?? 0.0001;
+  const patName = scanPatternLabels[result.kind] || result.kind || '策略訊號';
+
+  if (result.smcPlan && Number.isFinite(result.smcPlan.entry) && Number.isFinite(result.smcPlan.sl) && Number.isFinite(result.smcPlan.tp)) {
+    const entry = result.smcPlan.entry;
+    const sl = result.smcPlan.sl;
+    const tp = result.smcPlan.tp;
+    const slDist = Math.abs(entry - sl);
+    const tpDist = Math.abs(tp - entry);
+    const rr = result.smcPlan.rr ?? result.rr ?? (slDist > 0 ? Number((tpDist / slDist).toFixed(1)) : 3);
+    const isFilledStage = /^(S2|O2|T2|D2|Z2|C2)$/.test(result.stage || '');
+    return {
+      pair: result.pair,
+      interval: result.interval,
+      dir: result.smcPlan.dir === 'sell' ? 'sell' : 'buy',
+      entry,
+      sl,
+      tp,
+      rr,
+      title: patName,
+      stageText: result.stageLabel || '',
+      isLimit: !isFilledStage,
+    };
+  }
+
+  // Fallback support for classic basic patterns so clicking any scan item works cleanly
+  if (result.kind === 'false-breakdown' && Number.isFinite(result.extreme) && Number.isFinite(result.target)) {
+    const entry = result.stage === 'A1' ? result.lower : result.upper;
+    const sl = Math.min(result.extreme, entry - pip * 3);
+    const tp = result.target;
+    const rr = Math.abs(entry - sl) > 0 ? Number((Math.abs(tp - entry) / Math.abs(entry - sl)).toFixed(1)) : 2;
+    return { pair: result.pair, interval: result.interval, dir: 'buy', entry, sl, tp, rr, title: patName, stageText: result.stageLabel || '', isLimit: false };
+  }
+  if (result.kind === 'false-breakout' && Number.isFinite(result.extreme) && Number.isFinite(result.target)) {
+    const entry = result.stage === 'A1' ? result.upper : result.lower;
+    const sl = Math.max(result.extreme, entry + pip * 3);
+    const tp = result.target;
+    const rr = Math.abs(entry - sl) > 0 ? Number((Math.abs(tp - entry) / Math.abs(entry - sl)).toFixed(1)) : 2;
+    return { pair: result.pair, interval: result.interval, dir: 'sell', entry, sl, tp, rr, title: patName, stageText: result.stageLabel || '', isLimit: false };
+  }
+  if (result.kind === 'ascending-triangle' && Number.isFinite(result.upper) && Number.isFinite(result.lower) && Number.isFinite(result.target)) {
+    const entry = result.upper;
+    const sl = result.lower;
+    const tp = result.target;
+    const rr = Math.abs(entry - sl) > 0 ? Number((Math.abs(tp - entry) / Math.abs(entry - sl)).toFixed(1)) : 2;
+    return { pair: result.pair, interval: result.interval, dir: 'buy', entry, sl, tp, rr, title: patName, stageText: '突破頸線參考', isLimit: true };
+  }
+  if (result.kind === 'descending-triangle' && Number.isFinite(result.upper) && Number.isFinite(result.lower) && Number.isFinite(result.target)) {
+    const entry = result.lower;
+    const sl = result.upper;
+    const tp = result.target;
+    const rr = Math.abs(entry - sl) > 0 ? Number((Math.abs(tp - entry) / Math.abs(entry - sl)).toFixed(1)) : 2;
+    return { pair: result.pair, interval: result.interval, dir: 'sell', entry, sl, tp, rr, title: patName, stageText: '跌破頸線參考', isLimit: true };
+  }
+  if (result.kind === 'pullback-buy' && Number.isFinite(result.upper) && Number.isFinite(result.lower)) {
+    const entry = result.upper;
+    const sl = result.lower;
+    const risk = Math.max(pip * 5, entry - sl);
+    const tp = entry + risk * 3;
+    return { pair: result.pair, interval: result.interval, dir: 'buy', entry, sl, tp, rr: 3, title: patName, stageText: '前低防守參考', isLimit: true };
+  }
+  if (result.kind === 'box' && Number.isFinite(result.upper) && Number.isFinite(result.lower)) {
+    const width = Math.max(pip * 5, result.upper - result.lower);
+    const entry = result.lower;
+    const sl = entry - width * 0.5;
+    const tp = result.upper;
+    return { pair: result.pair, interval: result.interval, dir: 'buy', entry, sl, tp, rr: 2, title: patName, stageText: '箱底低接參考', isLimit: true };
+  }
+  return null;
+}
+
+function openSideCardFromCandidate(candidate) {
+  if (!candidate || !selection) return;
+  const slDist = Math.abs(candidate.entry - candidate.sl);
+  const tpDist = Math.abs(candidate.tp - candidate.entry);
+  const rr = candidate.rr ?? (slDist > 0 ? Number((tpDist / slDist).toFixed(1)) : 3);
+  activeSideSignal = {
+    pair: selection.pair,
+    interval: selection.interval,
+    dir: candidate.dir === 'sell' ? 'sell' : 'buy',
+    entry: candidate.entry,
+    sl: candidate.sl,
+    tp: candidate.tp,
+    rr,
+    title: candidate.label || getStrategyDisplayName(getStrategyMode()),
+    stageText: '',
+    isLimit: !String(candidate.label || '').includes('持倉'),
+  };
+  sideCardOpen = true;
+  renderSignalSideCard();
+}
+
+function renderSignalSideCard() {
+  const stageEl = $('chart-stage');
+  const cardEl = $('signal-side-card');
+  const reopenBtn = $('ssc-reopen-btn');
+  if (!stageEl || !cardEl) return;
+
+  const hasMatchingSig = Boolean(activeSideSignal && (!selection || activeSideSignal.pair === selection.pair));
+  const liveCandidate = getAvailableSmcCandidate();
+
+  if (reopenBtn) {
+    reopenBtn.hidden = sideCardOpen || (!hasMatchingSig && !liveCandidate);
+  }
+
+  if (!sideCardOpen || !hasMatchingSig) {
+    cardEl.hidden = true;
+    stageEl.classList.remove('has-side-card');
+    return;
+  }
+
+  cardEl.hidden = false;
+  stageEl.classList.add('has-side-card');
+
+  const sig = activeSideSignal;
+  const pair = sig.pair;
+  const digits = quoteDigits[pair] ?? 5;
+  const pip = pipSizes[pair] ?? 0.0001;
+  const isBuy = sig.dir !== 'sell';
+  cardEl.dataset.dir = isBuy ? 'buy' : 'sell';
+
+  $('ssc-pair').textContent = pair;
+  $('ssc-interval').textContent = intervalMeta[sig.interval]?.label || sig.interval || '';
+  const dirBadge = $('ssc-dir-badge');
+  dirBadge.textContent = isBuy ? '做多 BUY ▲' : '做空 SELL ▼';
+  dirBadge.className = `ssc-dir-badge ${isBuy ? 'is-buy' : 'is-sell'}`;
+
+  const rrLabel = Number.isFinite(sig.rr) ? `1:${sig.rr}` : '';
+  const stagePart = sig.stageText ? ` · ${sig.stageText}` : '';
+  $('ssc-strat-name').textContent = `${sig.title}${stagePart}${rrLabel ? `（${rrLabel}）` : ''}`;
+
+  const equityInput = $('ssc-equity-input');
+  const levSelect = $('ssc-lev-select');
+  const riskSelect = $('ssc-risk-select');
+  const equityU = Math.max(10, Number(equityInput?.value) || 100);
+  const leverage = Math.max(1, Number(levSelect?.value) || 500);
+  const riskPct = Math.max(0.5, Number(riskSelect?.value) || 5);
+  const targetRiskU = equityU * (riskPct / 100);
+
+  const entry = sig.entry;
+  const sl = sig.sl;
+  const tp = sig.tp;
+  const slDist = Math.max(pip * 0.5, Math.abs(entry - sl));
+  const tpDist = Math.max(pip * 0.5, Math.abs(tp - entry));
+  const slFrac = entry > 0 ? slDist / entry : 0;
+  const tpFrac = entry > 0 ? tpDist / entry : 0;
+
+  const rawNotionalU = slFrac > 0 ? targetRiskU / slFrac : 0;
+  const rawMarginU = rawNotionalU / leverage;
+  const maxSafeMarginU = equityU * 0.90;
+  const isCapped = rawMarginU > maxSafeMarginU;
+  const marginU = isCapped ? maxSafeMarginU : rawMarginU;
+  const notionalU = marginU * leverage;
+  const actualRiskU = notionalU * slFrac;
+  const actualRewardU = notionalU * tpFrac;
+  const actualRiskPct = (actualRiskU / equityU) * 100;
+  const actualRewardPct = (actualRewardU / equityU) * 100;
+
+  const slPips = slDist / pip;
+  const tpPips = tpDist / pip;
+  const pipVal = pipValuePerLotUsd(pair, entry);
+  const mtLots = Math.max(0.01, Math.round((actualRiskU / Math.max(0.01, slPips * pipVal)) * 100) / 100);
+
+  $('ssc-entry-mode').textContent = sig.isLimit ? '限價掛單' : '回踩已觸價';
+  $('ssc-entry-val').textContent = entry.toFixed(digits);
+  const currentBar = selection?.pair === pair ? bars.at(-1) : null;
+  if (currentBar && Number.isFinite(currentBar.close)) {
+    const diffPips = Math.abs(currentBar.close - entry) / pip;
+    $('ssc-entry-sub').textContent = `目前現價 ${currentBar.close.toFixed(digits)}（距進場 ${diffPips.toFixed(1)} 點）`;
+  } else {
+    $('ssc-entry-sub').textContent = '載入即時報價中…';
+  }
+
+  $('ssc-margin-u').textContent = `${marginU.toFixed(2)} u`;
+  $('ssc-margin-raw').textContent = marginU.toFixed(2);
+  $('ssc-notional-sub').textContent = `總倉位 ${Math.round(notionalU).toLocaleString('en-US')} u · MT4/5 約 ${mtLots.toFixed(2)} 手`;
+  const capWarnEl = $('ssc-cap-warn');
+  if (capWarnEl) {
+    capWarnEl.hidden = !isCapped;
+    if (isCapped) {
+      capWarnEl.textContent = `⚠️ 原始需 ${rawMarginU.toFixed(1)}u，已自動鎖定上限 90% 本金（${marginU.toFixed(2)}u）防爆倉`;
+    }
+  }
+
+  const rrDisp = Number.isFinite(sig.rr) ? `${sig.rr}R` : `${(tpDist / slDist).toFixed(1)}R`;
+  $('ssc-rr-tag').textContent = rrDisp;
+  $('ssc-tp-val').textContent = tp.toFixed(digits);
+  $('ssc-tp-sub').textContent = `預計獲利 +${actualRewardU.toFixed(2)} u（+${actualRewardPct.toFixed(1)}% · +${tpPips.toFixed(1)} 點）`;
+
+  $('ssc-sl-val').textContent = sl.toFixed(digits);
+  $('ssc-sl-sub').textContent = `最大虧損 −${actualRiskU.toFixed(2)} u（−${actualRiskPct.toFixed(1)}% · −${slPips.toFixed(1)} 點）`;
+
+  const newsWarnEl = $('ssc-news-warn');
+  if (newsWarnEl) {
+    const riskInfo = window.MacroRadar?.getPairRisk?.(pair);
+    if (riskInfo && (riskInfo.level === 'danger' || riskInfo.level === 'soon')) {
+      newsWarnEl.hidden = false;
+      newsWarnEl.textContent = riskInfo.text;
+    } else {
+      newsWarnEl.hidden = true;
+    }
+  }
+}
+
+function initSignalSideCard() {
+  const PREF_KEY = 'fx_side_card_prefs_v1';
+  const equityInput = $('ssc-equity-input');
+  const levSelect = $('ssc-lev-select');
+  const riskSelect = $('ssc-risk-select');
+  const closeBtn = $('ssc-close');
+  const reopenBtn = $('ssc-reopen-btn');
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREF_KEY) || 'null');
+    if (saved && typeof saved === 'object') {
+      if (equityInput && Number.isFinite(Number(saved.equity)) && Number(saved.equity) >= 10) {
+        equityInput.value = String(saved.equity);
+      }
+      if (levSelect && saved.leverage && [...levSelect.options].some((o) => o.value === String(saved.leverage))) {
+        levSelect.value = String(saved.leverage);
+      }
+      if (riskSelect && saved.riskPct && [...riskSelect.options].some((o) => o.value === String(saved.riskPct))) {
+        riskSelect.value = String(saved.riskPct);
+      }
+    }
+  } catch { /* ignore */ }
+
+  function savePrefsAndRender() {
+    try {
+      localStorage.setItem(PREF_KEY, JSON.stringify({
+        equity: Number(equityInput?.value) || 100,
+        leverage: Number(levSelect?.value) || 500,
+        riskPct: Number(riskSelect?.value) || 5,
+      }));
+    } catch { /* ignore */ }
+    renderSignalSideCard();
+  }
+
+  equityInput?.addEventListener('input', savePrefsAndRender);
+  levSelect?.addEventListener('change', savePrefsAndRender);
+  riskSelect?.addEventListener('change', savePrefsAndRender);
+
+  closeBtn?.addEventListener('click', () => {
+    sideCardOpen = false;
+    renderSignalSideCard();
+  });
+
+  reopenBtn?.addEventListener('click', () => {
+    if (activeSideSignal && (!selection || activeSideSignal.pair === selection.pair)) {
+      sideCardOpen = true;
+      renderSignalSideCard();
+      return;
+    }
+    const candidate = getAvailableSmcCandidate();
+    if (candidate) {
+      applySmcPlanToOrderBar(candidate);
+      openSideCardFromCandidate(candidate);
+    }
+  });
+
+  document.querySelectorAll('.ssc-copy-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const targetId = btn.dataset.copyTarget;
+      const rawText = $(targetId)?.textContent?.trim() || '';
+      if (!rawText || rawText === '—') return;
+      try {
+        await navigator.clipboard.writeText(rawText);
+        const orig = btn.textContent;
+        btn.textContent = '已複製 ✓';
+        setTimeout(() => { btn.textContent = orig; }, 1200);
+      } catch { /* ignore clipboard errors */ }
+    });
+  });
+}
+
+initSignalSideCard();
 initPanelVisibilityControls();
 syncOscillatorPane();
 changeSelection();
+
 
