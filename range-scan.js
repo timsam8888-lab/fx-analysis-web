@@ -1759,4 +1759,876 @@ function backtestTripleStStrategy(bars, {
   };
 }
 
+// ============================================================================
+// Option 2: Asian Session Box (00:00–06:00 UTC) ORB Breakout & Judas Retest
+// Dedicated Precious Metals (XAU/USD, XAG/USD) & London/NY Momentum Engine
+// ============================================================================
+
+function cmpStrategyTime(a, b) {
+  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  return String(a).localeCompare(String(b));
+}
+
+function detectMedianStepSec(bars) {
+  if (!bars.length || typeof bars[0].time !== 'number') return 86_400;
+  const diffs = [];
+  for (let i = 1; i < Math.min(bars.length, 35); i++) {
+    const d = bars[i].time - bars[i - 1].time;
+    if (d > 0 && d <= 14_400) diffs.push(d);
+  }
+  if (!diffs.length) return 300;
+  diffs.sort((a, b) => a - b);
+  return diffs[Math.floor(diffs.length / 2)];
+}
+
+function buildAsianSessionBoxMap(bars, stepSec) {
+  const intraday = bars.length > 0 && typeof bars[0].time === 'number' && stepSec <= 3_600;
+  const minAsianBars = stepSec <= 300 ? 12 : (stepSec <= 900 ? 6 : (stepSec <= 1_800 ? 4 : 2));
+  const map = new Map();
+  if (!intraday) return { intraday: false, minAsianBars: 0, map };
+
+  for (const b of bars) {
+    const dt = new Date(b.time * 1_000);
+    const hr = dt.getUTCHours();
+    if (hr >= 0 && hr < 6) {
+      const key = dt.toISOString().slice(0, 10);
+      const cur = map.get(key);
+      if (cur) {
+        if (b.high > cur.high) cur.high = b.high;
+        if (b.low < cur.low) cur.low = b.low;
+        cur.endTime = b.time;
+        cur.count++;
+      } else {
+        map.set(key, { high: b.high, low: b.low, startTime: b.time, endTime: b.time, count: 1 });
+      }
+    }
+  }
+  return { intraday: true, minAsianBars, map };
+}
+
+function evaluateAsianOrbSetupAt(bars, index, ctx, dir, {
+  isMetal = false,
+  modelMode = 'breakout',
+  killzoneOnly = true,
+  usedKeys = null,
+} = {}) {
+  if (index < 24 || index >= bars.length) return null;
+  const curAtr = ctx.atr[index];
+  const curAdx = ctx.adx[index];
+  const curEma = ctx.ema200[index];
+  if (!Number.isFinite(curAtr) || curAtr <= 0 || !Number.isFinite(curEma)) return null;
+
+  const bar = bars[index];
+  const prev = bars[index - 1];
+  let boxHigh = -Infinity;
+  let boxLow = Infinity;
+  let boxStartTime = bars[Math.max(0, index - 18)].time;
+  let dayKey = '';
+
+  if (ctx.asianMeta.intraday) {
+    const dt = new Date(bar.time * 1_000);
+    const hr = dt.getUTCHours();
+    if (killzoneOnly ? (hr < 6 || hr >= 17) : (hr < 6 || hr >= 21)) return null;
+    dayKey = dt.toISOString().slice(0, 10);
+    const ar = ctx.asianMeta.map.get(dayKey);
+    if (!ar || ar.count < ctx.asianMeta.minAsianBars) return null;
+    boxHigh = ar.high;
+    boxLow = ar.low;
+    boxStartTime = ar.startTime;
+  } else {
+    for (let k = index - 17; k <= index - 2; k++) {
+      if (bars[k].high > boxHigh) boxHigh = bars[k].high;
+      if (bars[k].low < boxLow) boxLow = bars[k].low;
+    }
+    dayKey = `sq:${Math.floor(index / 10)}`;
+  }
+
+  const boxWidth = boxHigh - boxLow;
+  const maxBoxAtr = isMetal ? 12.0 : 8.5;
+  if (boxWidth < 1.0 * curAtr || boxWidth > maxBoxAtr * curAtr) return null;
+
+  // Priority 1: Momentum Breakout + Box Edge Retest
+  if (modelMode !== 'judas') {
+    const bKey = `${dayKey}:B:${dir}`;
+    const stAligned = ctx.stMid.dir[index] === dir;
+    const emaAligned = dir === 1
+      ? bar.close > curEma - 0.35 * curAtr
+      : bar.close < curEma + 0.35 * curAtr;
+    if ((!usedKeys || !usedKeys.has(bKey)) && stAligned && emaAligned) {
+      const broke = dir === 1
+        ? (prev.close <= boxHigh + 0.08 * curAtr && bar.close > boxHigh + 0.10 * curAtr && (bar.close - bar.open) > 0.35 * curAtr)
+        : (prev.close >= boxLow - 0.08 * curAtr && bar.close < boxLow - 0.10 * curAtr && (bar.open - bar.close) > 0.35 * curAtr);
+      if (broke) {
+        const edge = dir === 1 ? boxHigh : boxLow;
+        const structDist = Math.min(boxWidth * 0.55, (isMetal ? 2.6 : 2.2) * curAtr);
+        return {
+          dir,
+          setupKey: bKey,
+          model: isMetal ? '金銀亞盤突破' : '亞盤箱型突破',
+          formedIdx: index,
+          formedTime: bar.time,
+          fvgStartTime: boxStartTime,
+          fvgTop: boxHigh,
+          fvgBottom: boxLow,
+          retestEntry: edge,
+          marketEntry: bar.close,
+          rawSl: edge - dir * structDist,
+          atr: curAtr,
+          adx: curAdx,
+          session: getSmcSessionInfo(bar.time),
+        };
+      }
+    }
+  }
+
+  // Priority 2: Asian High/Low Judas Sweep + Reclaim
+  if (modelMode !== 'breakout') {
+    const jKey = `${dayKey}:J:${dir}`;
+    const emaAligned = dir === 1
+      ? bar.close > curEma - 0.25 * curAtr
+      : bar.close < curEma + 0.25 * curAtr;
+    if ((!usedKeys || !usedKeys.has(jKey)) && emaAligned) {
+      const swept = dir === 1
+        ? (Math.min(prev.low, bar.low) < boxLow - 0.12 * curAtr && prev.close >= boxLow - 0.35 * curAtr && bar.close > boxLow + 0.12 * curAtr && (bar.close - bar.open) > 0.40 * curAtr)
+        : (Math.max(prev.high, bar.high) > boxHigh + 0.12 * curAtr && prev.close <= boxHigh + 0.35 * curAtr && bar.close < boxHigh - 0.12 * curAtr && (bar.open - bar.close) > 0.40 * curAtr);
+      if (swept) {
+        const extreme = dir === 1 ? Math.min(prev.low, bar.low) : Math.max(prev.high, bar.high);
+        const retestEntry = dir === 1 ? boxLow + 0.08 * boxWidth : boxHigh - 0.08 * boxWidth;
+        const slBuf = (isMetal ? 0.25 : 0.15) * curAtr;
+        return {
+          dir,
+          setupKey: jKey,
+          model: isMetal ? '金銀亞盤獵殺' : '亞盤假突破反手',
+          formedIdx: index,
+          formedTime: bar.time,
+          fvgStartTime: boxStartTime,
+          fvgTop: boxHigh,
+          fvgBottom: boxLow,
+          retestEntry,
+          marketEntry: bar.close,
+          rawSl: extreme - dir * slBuf,
+          atr: curAtr,
+          adx: curAdx,
+          session: getSmcSessionInfo(bar.time),
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
+function buildAsianOrbPlan(setup, { isMetal = false, entryMode = 'retest', rr = 3.0, minSpread = 0 } = {}) {
+  const entry = entryMode === 'market' ? setup.marketEntry : setup.retestEntry;
+  const rawRisk = Math.abs(entry - setup.rawSl);
+  const minAtrMult = isMetal ? 1.0 : 0.85;
+  const minRisk = Math.max(minAtrMult * setup.atr, minSpread * 5);
+  const maxRisk = (isMetal ? 3.6 : 3.2) * setup.atr;
+  if (!Number.isFinite(rawRisk) || rawRisk > maxRisk) return null;
+  const riskDist = Math.max(rawRisk, minRisk);
+  const slPrice = entry - setup.dir * riskDist;
+  const tp2R = entry + setup.dir * 2.0 * riskDist;
+  const tpPrice = entry + setup.dir * rr * riskDist;
+  const tp45R = entry + setup.dir * 4.5 * riskDist;
+  return {
+    ...setup,
+    entry,
+    riskDist,
+    slPrice,
+    tp2R,
+    tpPrice,
+    tp45R,
+  };
+}
+
+function scanFreshAsianOrb(data, stepSeconds, nowSeconds, isClosedSlot, dir = 1, { isMetal = false } = {}) {
+  const closed = data.filter(({ time }) => Number.isFinite(time) && time + stepSeconds <= nowSeconds).slice(-220);
+  const latest = closed.at(-1);
+  if (!latest || nowSeconds - latest.time > 4 * stepSeconds) return { match: null, ready: false };
+
+  let first = closed.length - 1;
+  while (first > 0) {
+    const newer = closed[first].time;
+    const older = closed[first - 1].time;
+    let missing = 0;
+    for (let slot = older + stepSeconds; slot < newer; slot += stepSeconds) {
+      if (!isClosedSlot(slot) && ++missing > 2) break;
+    }
+    if (missing > 2) break;
+    first--;
+  }
+  const bars = closed.slice(first);
+  if (bars.length < 40) return { match: null, ready: false };
+
+  const { atr, adx } = computeSmcAtrAndAdx(bars);
+  const ema200 = computeSmcEma(bars, 200);
+  const stMid = computeSuperTrendBand(bars, 11, 2.0);
+  const asianMeta = buildAsianSessionBoxMap(bars, stepSeconds);
+  const ctx = { atr, adx, ema200, stMid, asianMeta };
+  const last = bars.length - 1;
+  const kind = dir === 1 ? 'orb-bull' : 'orb-bear';
+
+  // Priority 1: O2 — Asian Box breakout recently pulled back & touched box edge in last 3 closed bars
+  for (let i = last - 1; i >= Math.max(26, last - 18); i--) {
+    const raw = evaluateAsianOrbSetupAt(bars, i, ctx, dir, { isMetal, modelMode: 'both', killzoneOnly: true });
+    if (!raw) continue;
+    const plan = buildAsianOrbPlan(raw, { isMetal, entryMode: 'retest', rr: 3.0 });
+    if (!plan) continue;
+
+    let firstFill = -1;
+    let invalidated = false;
+    for (let m = i + 1; m <= last; m++) {
+      const b = bars[m];
+      const ranAway = dir === 1
+        ? b.high >= plan.entry + 2.2 * plan.riskDist && b.low > plan.entry
+        : b.low <= plan.entry - 2.2 * plan.riskDist && b.high < plan.entry;
+      if (firstFill === -1 && ranAway) { invalidated = true; break; }
+      if (dir === 1 ? b.low <= plan.slPrice : b.high >= plan.slPrice) { invalidated = true; break; }
+      if (firstFill === -1 && (dir === 1 ? b.low <= plan.entry : b.high >= plan.entry)) firstFill = m;
+      if (firstFill !== -1 && (dir === 1 ? b.high >= plan.tpPrice : b.low <= plan.tpPrice)) { invalidated = true; break; }
+    }
+    if (invalidated || firstFill < last - 2 || latest.time - bars[firstFill].time > 3 * stepSeconds) continue;
+
+    const kzSuffix = plan.session.inKillzone ? ` · ${plan.session.shortZone}` : '';
+    return {
+      ready: true,
+      match: {
+        kind,
+        stage: 'O2',
+        stageLabel: `O2 回踩亞盤箱緣進場${kzSuffix}`,
+        upper: plan.fvgTop,
+        lower: plan.fvgBottom,
+        entry: plan.entry,
+        sl: plan.slPrice,
+        target: plan.tpPrice,
+        formedAt: bars[firstFill].time + stepSeconds,
+        smcPlan: {
+          dir: dir === 1 ? 'buy' : 'sell',
+          entry: plan.entry,
+          sl: plan.slPrice,
+          tp: plan.tpPrice,
+          riskDist: plan.riskDist,
+        },
+        channel: {
+          startTime: plan.fvgStartTime,
+          endTime: latest.time,
+          upper: plan.fvgTop,
+          lower: plan.fvgBottom,
+        },
+        guideLines: [
+          { price: plan.entry, title: '亞盤箱緣回踩進場', color: '#245bc0' },
+          { price: plan.slPrice, title: 'ORB 結構停損', color: '#b53247' },
+          { price: plan.tpPrice, title: '3R 停利目標', color: '#087a67' },
+        ],
+      },
+    };
+  }
+
+  // Priority 2: O1 — Fresh Asian Box Breakout / Judas in last 3 closed bars waiting for retest
+  for (let i = last; i >= Math.max(26, last - 2); i--) {
+    if (latest.time - bars[i].time > 3 * stepSeconds) break;
+    const raw = evaluateAsianOrbSetupAt(bars, i, ctx, dir, { isMetal, modelMode: 'both', killzoneOnly: true });
+    if (!raw) continue;
+    const plan = buildAsianOrbPlan(raw, { isMetal, entryMode: 'retest', rr: 3.0 });
+    if (!plan) continue;
+
+    let broken = false;
+    for (let m = i + 1; m <= last; m++) {
+      if (dir === 1 ? bars[m].low <= plan.slPrice : bars[m].high >= plan.slPrice) { broken = true; break; }
+    }
+    if (broken) continue;
+
+    const kzSuffix = plan.session.inKillzone ? ` · ${plan.session.shortZone}` : '';
+    return {
+      ready: true,
+      match: {
+        kind,
+        stage: 'O1',
+        stageLabel: `O1 突破亞盤待回踩${kzSuffix}`,
+        upper: plan.fvgTop,
+        lower: plan.fvgBottom,
+        entry: plan.entry,
+        sl: plan.slPrice,
+        target: plan.tpPrice,
+        formedAt: bars[i].time + stepSeconds,
+        smcPlan: {
+          dir: dir === 1 ? 'buy' : 'sell',
+          entry: plan.entry,
+          sl: plan.slPrice,
+          tp: plan.tpPrice,
+          riskDist: plan.riskDist,
+        },
+        channel: {
+          startTime: plan.fvgStartTime,
+          endTime: latest.time,
+          upper: plan.fvgTop,
+          lower: plan.fvgBottom,
+        },
+        guideLines: [
+          { price: plan.entry, title: '亞盤箱緣掛單', color: '#245bc0' },
+          { price: plan.slPrice, title: 'ORB 結構停損', color: '#b53247' },
+          { price: plan.tpPrice, title: '3R 停利目標', color: '#087a67' },
+        ],
+      },
+    };
+  }
+
+  return { match: null, ready: true };
+}
+
+function scanFreshAsianOrbBull(data, stepSeconds, nowSeconds, isClosedSlot, opts) {
+  return scanFreshAsianOrb(data, stepSeconds, nowSeconds, isClosedSlot, 1, opts);
+}
+
+function scanFreshAsianOrbBear(data, stepSeconds, nowSeconds, isClosedSlot, opts) {
+  return scanFreshAsianOrb(data, stepSeconds, nowSeconds, isClosedSlot, -1, opts);
+}
+
+function backtestAsianOrbStrategy(bars, {
+  isMetal = false,
+  pipSize = 0.0001,
+  spread = 0.0001,
+  killzoneOnly = true,
+  modelMode = 'breakout',
+  entryMode = 'retest',
+  exitMode = 'fixed3r',
+} = {}) {
+  const n = bars.length;
+  const latestSession = n ? getSmcSessionInfo(bars[n - 1].time) : { intraday: true, inKillzone: false, zone: '載入中…', shortZone: '—' };
+  if (n < 40) {
+    return {
+      trades: [],
+      markers: [],
+      activePending: null,
+      openPosition: null,
+      ema200Points: [],
+      sessionInfo: latestSession,
+      stats: { count: 0, wins: 0, losses: 0, winRate: 0, pf: null, netR: 0, netPips: 0, maxDdR: 0, avgWinR: null, avgLossR: null, simEquity100u: 100 },
+    };
+  }
+
+  const stepSec = detectMedianStepSec(bars);
+  const { atr, adx } = computeSmcAtrAndAdx(bars);
+  const ema200 = computeSmcEma(bars, 200);
+  const stMid = computeSuperTrendBand(bars, 11, 2.0);
+  const asianMeta = buildAsianSessionBoxMap(bars, stepSec);
+  const ctx = { atr, adx, ema200, stMid, asianMeta };
+  const ema200Points = bars.map((b, idx) => ({ time: b.time, value: ema200[idx] }));
+
+  const trades = [];
+  const markers = [];
+  const usedKeys = new Set();
+  let pos = null;
+  let pending = null;
+  let cumR = 0;
+  let cumPips = 0;
+  let peakR = 0;
+  let maxDdR = 0;
+  let grossWinR = 0;
+  let grossLossR = 0;
+  let winCount = 0;
+  let lossCount = 0;
+  let simEquity100u = 100;
+
+  function recordTrade(activePos, exitPrice, exitTime, totalR, reason) {
+    const netPips = (totalR * activePos.riskDist) / pipSize;
+    cumR += totalR;
+    cumPips += netPips;
+    if (cumR > peakR) peakR = cumR;
+    const dd = peakR - cumR;
+    if (dd > maxDdR) maxDdR = dd;
+    if (totalR >= 0) {
+      winCount++;
+      grossWinR += totalR;
+    } else {
+      lossCount++;
+      grossLossR += Math.abs(totalR);
+    }
+    simEquity100u = Math.max(0, simEquity100u * (1 + 0.05 * totalR));
+    trades.push({
+      id: trades.length + 1,
+      dir: activePos.dir,
+      model: activePos.model,
+      sessionZone: activePos.session.shortZone,
+      entryTime: activePos.entryTime,
+      exitTime,
+      entry: activePos.entry,
+      slPrice: activePos.initialSl,
+      tpPrice: activePos.tpPrice,
+      exit: exitPrice,
+      rMultiple: totalR,
+      pips: netPips,
+      cumR,
+      cumPips,
+      simEquity: simEquity100u,
+      reason,
+      fvgTop: activePos.fvgTop,
+      fvgBottom: activePos.fvgBottom,
+      fvgStartTime: activePos.fvgStartTime,
+      riskDist: activePos.riskDist,
+    });
+    markers.push({
+      time: exitTime,
+      position: activePos.dir === 1 ? 'aboveBar' : 'belowBar',
+      color: totalR >= 0 ? '#087a67' : '#b53247',
+      shape: 'circle',
+      text: `${totalR >= 0 ? '+' : ''}${totalR.toFixed(1)}R`,
+    });
+  }
+
+  for (let i = 26; i < n; i++) {
+    const bar = bars[i];
+    const spreadR = pos ? spread / pos.riskDist : 0;
+
+    if (pos) {
+      if (exitMode === 'orb_trail' && pos.tookHalf && Number.isFinite(stMid.line[i - 1]) && stMid.dir[i - 1] === pos.dir) {
+        pos.trailSl = pos.dir === 1
+          ? Math.max(pos.trailSl, stMid.line[i - 1])
+          : Math.min(pos.trailSl, stMid.line[i - 1]);
+      }
+      const activeSl = exitMode === 'orb_trail' ? pos.trailSl : pos.slPrice;
+      const hitSl = pos.dir === 1 ? bar.low <= activeSl : bar.high >= activeSl;
+
+      if (exitMode === 'fixed3r') {
+        const hitTp = pos.dir === 1 ? bar.high >= pos.tpPrice : bar.low <= pos.tpPrice;
+        if (hitSl) {
+          recordTrade(pos, activeSl, bar.time, -1.0 - spreadR, '結構停損');
+          pos = null;
+          continue;
+        }
+        if (hitTp) {
+          recordTrade(pos, pos.tpPrice, bar.time, 3.0 - spreadR, '3R 達標');
+          pos = null;
+          continue;
+        }
+      } else {
+        if (hitSl) {
+          const remR = ((activeSl - pos.entry) * pos.dir) / pos.riskDist;
+          const totalR = (pos.tookHalf ? 0.5 * 2.0 + 0.5 * remR : remR) - spreadR;
+          recordTrade(pos, activeSl, bar.time, totalR, pos.tookHalf ? '2R減半+ST移動' : '結構停損');
+          pos = null;
+          continue;
+        }
+        if (!pos.tookHalf && (pos.dir === 1 ? bar.high >= pos.tp2R : bar.low <= pos.tp2R)) {
+          pos.tookHalf = true;
+        }
+        if (pos.dir === 1 ? bar.high >= pos.tp45R : bar.low <= pos.tp45R) {
+          recordTrade(pos, pos.tp45R, bar.time, 0.5 * 2.0 + 0.5 * 4.5 - spreadR, '4.5R 滿盈');
+          pos = null;
+          continue;
+        }
+      }
+
+      if (i - pos.entryIdx >= 72) {
+        const rawR = ((bar.close - pos.entry) * pos.dir) / pos.riskDist;
+        const totalR = (exitMode === 'orb_trail' && pos.tookHalf ? 0.5 * 2.0 + 0.5 * rawR : rawR) - spreadR;
+        recordTrade(pos, bar.close, bar.time, totalR, '時限出場');
+        pos = null;
+        continue;
+      }
+    }
+
+    if (!pos && pending) {
+      const hitInvalid = pending.dir === 1 ? bar.low <= pending.slPrice : bar.high >= pending.slPrice;
+      const ranAway = pending.dir === 1
+        ? bar.high >= pending.entry + 2.2 * pending.riskDist && bar.low > pending.entry
+        : bar.low <= pending.entry - 2.2 * pending.riskDist && bar.high < pending.entry;
+      if (i > pending.expireIdx || hitInvalid || ranAway) {
+        pending = null;
+      } else if (pending.dir === 1 ? bar.low <= pending.entry : bar.high >= pending.entry) {
+        pos = {
+          ...pending,
+          initialSl: pending.slPrice,
+          trailSl: pending.slPrice,
+          tookHalf: false,
+          entryIdx: i,
+          entryTime: bar.time,
+        };
+        pending = null;
+        markers.push({
+          time: bar.time,
+          position: pos.dir === 1 ? 'belowBar' : 'aboveBar',
+          color: pos.dir === 1 ? '#d97706' : '#9333ea',
+          shape: pos.dir === 1 ? 'arrowUp' : 'arrowDown',
+          text: pos.dir === 1 ? 'ORB多' : 'ORB空',
+        });
+
+        const entrySpreadR = spread / pos.riskDist;
+        const sameBarSl = pos.dir === 1 ? bar.low <= pos.slPrice : bar.high >= pos.slPrice;
+        const sameBarTp = pos.dir === 1 ? bar.high >= pos.tpPrice : bar.low <= pos.tpPrice;
+        if (sameBarSl) {
+          recordTrade(pos, pos.slPrice, bar.time, -1.0 - entrySpreadR, '進場同根停損');
+          pos = null;
+          continue;
+        }
+        if (exitMode === 'fixed3r' && sameBarTp) {
+          recordTrade(pos, pos.tpPrice, bar.time, 3.0 - entrySpreadR, '3R 達標');
+          pos = null;
+          continue;
+        }
+      }
+    }
+
+    if (!pos && !pending) {
+      let chosen = null;
+      for (const d of [1, -1]) {
+        const raw = evaluateAsianOrbSetupAt(bars, i, ctx, d, {
+          isMetal,
+          modelMode,
+          killzoneOnly,
+          usedKeys,
+        });
+        if (!raw) continue;
+        const plan = buildAsianOrbPlan(raw, { isMetal, entryMode, rr: 3.0, minSpread: spread });
+        if (plan) {
+          chosen = plan;
+          break;
+        }
+      }
+      if (chosen) {
+        usedKeys.add(chosen.setupKey);
+        if (entryMode === 'market') {
+          pos = {
+            ...chosen,
+            initialSl: chosen.slPrice,
+            trailSl: chosen.slPrice,
+            tookHalf: false,
+            entryIdx: i,
+            entryTime: bar.time,
+          };
+          markers.push({
+            time: bar.time,
+            position: pos.dir === 1 ? 'belowBar' : 'aboveBar',
+            color: pos.dir === 1 ? '#d97706' : '#9333ea',
+            shape: pos.dir === 1 ? 'arrowUp' : 'arrowDown',
+            text: pos.dir === 1 ? 'ORB多' : 'ORB空',
+          });
+        } else {
+          pending = { ...chosen, expireIdx: i + 16 };
+        }
+      }
+    }
+  }
+
+  const totalCount = trades.length;
+  const pf = grossLossR > 0 ? grossWinR / grossLossR : (grossWinR > 0 ? Infinity : null);
+  return {
+    trades,
+    markers,
+    activePending: !pos ? pending : null,
+    openPosition: pos,
+    ema200Points,
+    sessionInfo: latestSession,
+    stats: {
+      count: totalCount,
+      wins: winCount,
+      losses: lossCount,
+      winRate: totalCount ? (winCount / totalCount) * 100 : 0,
+      pf,
+      netR: cumR,
+      netPips: cumPips,
+      maxDdR,
+      avgWinR: winCount ? grossWinR / winCount : null,
+      avgLossR: lossCount ? grossLossR / lossCount : null,
+      simEquity100u,
+    },
+  };
+}
+
+// ============================================================================
+// Option 4: Zero-Lookahead Adaptive Regime Router + Asset-Class Specialization
+// + Cold-Market Circuit Breaker (FX Dual-Regime ⇄ Precious Metals Asian ORB)
+// ============================================================================
+
+const adaptiveEngineMeta = {
+  smc: { key: 'smc', short: 'SMC', label: '方案一 SMC 獵殺' },
+  orb: { key: 'orb', short: 'ORB', label: '方案二 亞盤 ORB' },
+  st3: { key: 'st3', short: 'ST3', label: '方案三 三重 ST' },
+};
+
+function evaluateAdaptiveRoutingAt(asOfTime, {
+  isMetal = false,
+  lookbackTrades = 4,
+  circuitBreaker = true,
+  adxHint = 20,
+  smcTrades = [],
+  orbTrades = [],
+  st3Trades = [],
+} = {}) {
+  const pastSmc = smcTrades.filter((t) => cmpStrategyTime(t.exitTime, asOfTime) <= 0).slice(-lookbackTrades);
+  const pastOrb = orbTrades.filter((t) => cmpStrategyTime(t.exitTime, asOfTime) <= 0).slice(-lookbackTrades);
+  const pastSt3 = st3Trades.filter((t) => cmpStrategyTime(t.exitTime, asOfTime) <= 0).slice(-lookbackTrades);
+
+  const sumR = (arr) => arr.reduce((acc, t) => acc + t.rMultiple, 0);
+  const rawScores = {
+    smc: sumR(pastSmc),
+    orb: sumR(pastOrb),
+    st3: sumR(pastSt3),
+  };
+  const counts = {
+    smc: pastSmc.length,
+    orb: pastOrb.length,
+    st3: pastSt3.length,
+  };
+
+  let chosenKey = 'smc';
+  if (isMetal) {
+    const totalClosed = counts.smc + counts.orb + counts.st3;
+    if (totalClosed < 2) {
+      chosenKey = 'orb';
+    } else {
+      // Metals give structural priority to Asian Session ORB (+0.80R) & Triple ST Momentum (+0.15R)
+      const adjOrb = rawScores.orb + 0.80;
+      const adjSt3 = rawScores.st3 + 0.15;
+      const adjSmc = rawScores.smc;
+      if (adjOrb >= adjSt3 && adjOrb >= adjSmc) chosenKey = 'orb';
+      else if (adjSt3 >= adjSmc) chosenKey = 'st3';
+      else chosenKey = 'smc';
+    }
+  } else {
+    // FX Pairs: Dual-regime switch between SMC (Sweep/Range) and ST3 (Directional Trend), plus ORB if dominating
+    if (counts.smc < 2 && counts.st3 < 2) {
+      chosenKey = Number.isFinite(adxHint) && adxHint >= 23 ? 'st3' : 'smc';
+    } else {
+      chosenKey = rawScores.smc >= rawScores.st3 ? 'smc' : 'st3';
+      const bestFx = Math.max(rawScores.smc, rawScores.st3);
+      if (counts.orb >= 2 && rawScores.orb > bestFx + 1.0) {
+        chosenKey = 'orb';
+      }
+    }
+  }
+
+  const chosenCount = counts[chosenKey];
+  const chosenRawR = rawScores[chosenKey];
+  const maxAnyCount = Math.max(counts.smc, counts.orb, counts.st3);
+  const bestRawR = isMetal
+    ? Math.max(rawScores.orb, rawScores.st3, rawScores.smc)
+    : Math.max(rawScores.smc, rawScores.st3);
+  const circuitBroken = Boolean(circuitBreaker && maxAnyCount >= 3 && (chosenCount >= 2 ? chosenRawR <= -2.2 : bestRawR <= -2.5));
+
+  return {
+    chosenKey,
+    chosenLabel: adaptiveEngineMeta[chosenKey].label,
+    chosenShort: adaptiveEngineMeta[chosenKey].short,
+    circuitBroken,
+    rawScores,
+    counts,
+  };
+}
+
+function backtestAdaptiveStrategy(bars, {
+  isMetal = false,
+  pipSize = 0.0001,
+  spread = 0.0001,
+  lookbackTrades = 4,
+  circuitBreaker = true,
+  adxAtEnd = 20,
+  smcResult,
+  orbResult,
+  st3Result,
+} = {}) {
+  const n = bars.length;
+  const latestSession = n ? getSmcSessionInfo(bars[n - 1].time) : { intraday: true, inKillzone: false, zone: '載入中…', shortZone: '—' };
+  if (n < 40 || !smcResult || !orbResult || !st3Result) {
+    return {
+      trades: [],
+      markers: [],
+      activePending: null,
+      openPosition: null,
+      ema200Points: smcResult?.ema200Points ?? [],
+      sessionInfo: latestSession,
+      metaInfo: null,
+      stats: { count: 0, wins: 0, losses: 0, winRate: 0, pf: null, netR: 0, netPips: 0, maxDdR: 0, avgWinR: null, avgLossR: null, simEquity100u: 100 },
+    };
+  }
+
+  const smcTrades = smcResult.trades ?? [];
+  const orbTrades = orbResult.trades ?? [];
+  const st3Trades = st3Result.trades ?? [];
+
+  const allCandidates = [
+    ...smcTrades.map((t) => ({ ...t, engineKey: 'smc' })),
+    ...orbTrades.map((t) => ({ ...t, engineKey: 'orb' })),
+    ...st3Trades.map((t) => ({ ...t, engineKey: 'st3' })),
+  ].sort((a, b) => cmpStrategyTime(a.entryTime, b.entryTime));
+
+  const trades = [];
+  const markers = [];
+  let busyUntil = null;
+  let cumR = 0;
+  let cumPips = 0;
+  let peakR = 0;
+  let maxDdR = 0;
+  let grossWinR = 0;
+  let grossLossR = 0;
+  let winCount = 0;
+  let lossCount = 0;
+  let simEquity100u = 100;
+
+  for (const cand of allCandidates) {
+    if (busyUntil != null && cmpStrategyTime(cand.entryTime, busyUntil) <= 0) continue;
+
+    const route = evaluateAdaptiveRoutingAt(cand.entryTime, {
+      isMetal,
+      lookbackTrades,
+      circuitBreaker,
+      adxHint: 20,
+      smcTrades,
+      orbTrades,
+      st3Trades,
+    });
+    if (route.circuitBroken || route.chosenKey !== cand.engineKey) continue;
+
+    busyUntil = cand.exitTime;
+    const totalR = cand.rMultiple;
+    const netPips = (totalR * cand.riskDist) / pipSize;
+    cumR += totalR;
+    cumPips += netPips;
+    if (cumR > peakR) peakR = cumR;
+    const dd = peakR - cumR;
+    if (dd > maxDdR) maxDdR = dd;
+    if (totalR >= 0) {
+      winCount++;
+      grossWinR += totalR;
+    } else {
+      lossCount++;
+      grossLossR += Math.abs(totalR);
+    }
+    simEquity100u = Math.max(0, simEquity100u * (1 + 0.05 * totalR));
+
+    const tag = adaptiveEngineMeta[cand.engineKey].short;
+    trades.push({
+      ...cand,
+      id: trades.length + 1,
+      model: `[${tag}] ${cand.model}`,
+      pips: netPips,
+      cumR,
+      cumPips,
+      simEquity: simEquity100u,
+    });
+    markers.push({
+      time: cand.entryTime,
+      position: cand.dir === 1 ? 'belowBar' : 'aboveBar',
+      color: cand.dir === 1 ? '#0f766e' : '#be123c',
+      shape: cand.dir === 1 ? 'arrowUp' : 'arrowDown',
+      text: `${tag}${cand.dir === 1 ? '多' : '空'}`,
+    });
+    markers.push({
+      time: cand.exitTime,
+      position: cand.dir === 1 ? 'aboveBar' : 'belowBar',
+      color: totalR >= 0 ? '#087a67' : '#b53247',
+      shape: 'circle',
+      text: `${totalR >= 0 ? '+' : ''}${totalR.toFixed(1)}R`,
+    });
+  }
+
+  markers.sort((a, b) => cmpStrategyTime(a.time, b.time));
+
+  const liveRoute = evaluateAdaptiveRoutingAt(bars[n - 1].time, {
+    isMetal,
+    lookbackTrades,
+    circuitBreaker,
+    adxHint: adxAtEnd,
+    smcTrades,
+    orbTrades,
+    st3Trades,
+  });
+
+  const engineMap = { smc: smcResult, orb: orbResult, st3: st3Result };
+  const activeEngineRes = engineMap[liveRoute.chosenKey];
+  const openPosition = !liveRoute.circuitBroken ? (activeEngineRes?.openPosition ?? null) : null;
+  const activePending = !liveRoute.circuitBroken && !openPosition ? (activeEngineRes?.activePending ?? null) : null;
+
+  if (openPosition) {
+    markers.push({
+      time: openPosition.entryTime,
+      position: openPosition.dir === 1 ? 'belowBar' : 'aboveBar',
+      color: openPosition.dir === 1 ? '#0f766e' : '#be123c',
+      shape: openPosition.dir === 1 ? 'arrowUp' : 'arrowDown',
+      text: `${liveRoute.chosenShort}${openPosition.dir === 1 ? '多' : '空'}`,
+    });
+    markers.sort((a, b) => cmpStrategyTime(a.time, b.time));
+  }
+
+  const totalCount = trades.length;
+  const pf = grossLossR > 0 ? grossWinR / grossLossR : (grossWinR > 0 ? Infinity : null);
+
+  return {
+    trades,
+    markers,
+    activePending,
+    openPosition,
+    ema200Points: smcResult.ema200Points ?? [],
+    sessionInfo: latestSession,
+    metaInfo: {
+      ...liveRoute,
+      isMetal,
+      lookbackTrades,
+    },
+    stats: {
+      count: totalCount,
+      wins: winCount,
+      losses: lossCount,
+      winRate: totalCount ? (winCount / totalCount) * 100 : 0,
+      pf,
+      netR: cumR,
+      netPips: cumPips,
+      maxDdR,
+      avgWinR: winCount ? grossWinR / winCount : null,
+      avgLossR: lossCount ? grossLossR / lossCount : null,
+      simEquity100u,
+    },
+  };
+}
+
+function scanFreshAdaptiveSignal(data, stepSeconds, nowSeconds, isClosedSlot, {
+  isMetal = false,
+  pipSize = 0.0001,
+  spread = 0.0001,
+} = {}) {
+  const closed = data.filter(({ time }) => Number.isFinite(time) && time + stepSeconds <= nowSeconds);
+  if (closed.length < 45) return { match: null, ready: false };
+
+  const smcRes = backtestSmcStrategy(closed, { pipSize, spread, killzoneOnly: true });
+  const orbRes = backtestAsianOrbStrategy(closed, { isMetal, pipSize, spread, killzoneOnly: true });
+  const st3Res = backtestTripleStStrategy(closed, { pipSize, spread, killzoneOnly: true });
+  const { adx } = computeSmcAtrAndAdx(closed);
+
+  const route = evaluateAdaptiveRoutingAt(closed.at(-1).time, {
+    isMetal,
+    lookbackTrades: 4,
+    circuitBreaker: true,
+    adxHint: adx[closed.length - 1],
+    smcTrades: smcRes.trades,
+    orbTrades: orbRes.trades,
+    st3Trades: st3Res.trades,
+  });
+
+  if (route.circuitBroken) return { match: null, ready: true };
+
+  let sub = { match: null, ready: true };
+  if (route.chosenKey === 'orb') {
+    sub = scanFreshAsianOrbBull(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal });
+    if (!sub.match) sub = scanFreshAsianOrbBear(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal });
+  } else if (route.chosenKey === 'st3') {
+    sub = scanFreshTripleStBull(data, stepSeconds, nowSeconds, isClosedSlot);
+    if (!sub.match) sub = scanFreshTripleStBear(data, stepSeconds, nowSeconds, isClosedSlot);
+  } else {
+    sub = scanFreshSmcBull(data, stepSeconds, nowSeconds, isClosedSlot);
+    if (!sub.match) sub = scanFreshSmcBear(data, stepSeconds, nowSeconds, isClosedSlot);
+  }
+
+  if (!sub.match) return { match: null, ready: sub.ready };
+  const dirWord = sub.match.smcPlan?.dir === 'sell' ? '做空' : '做多';
+  return {
+    ready: true,
+    match: {
+      ...sub.match,
+      routedKey: route.chosenKey,
+      stageLabel: `${route.chosenShort}${dirWord} · ${sub.match.stageLabel}`,
+    },
+  };
+}
+
+
 
