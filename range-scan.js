@@ -1224,3 +1224,539 @@ function backtestSmcStrategy(bars, {
   };
 }
 
+function computeWilderAtrByPeriod(bars, period) {
+  const n = bars.length;
+  const atr = new Float64Array(n).fill(NaN);
+  let smooth = 0;
+  for (let i = 1; i < n; i++) {
+    const tr = Math.max(
+      bars[i].high - bars[i].low,
+      Math.abs(bars[i].high - bars[i - 1].close),
+      Math.abs(bars[i].low - bars[i - 1].close),
+    );
+    if (i <= period) {
+      smooth += tr;
+      if (i === period) atr[i] = smooth / period;
+    } else {
+      smooth = smooth - smooth / period + tr;
+      atr[i] = smooth / period;
+    }
+  }
+  return atr;
+}
+
+function computeSuperTrendBand(bars, period, multiplier) {
+  const n = bars.length;
+  const atr = computeWilderAtrByPeriod(bars, period);
+  const upper = new Float64Array(n).fill(NaN);
+  const lower = new Float64Array(n).fill(NaN);
+  const line = new Float64Array(n).fill(NaN);
+  const dir = new Int8Array(n);
+
+  for (let i = period; i < n; i++) {
+    if (!Number.isFinite(atr[i])) continue;
+    const hl2 = (bars[i].high + bars[i].low) / 2;
+    const basicUpper = hl2 + multiplier * atr[i];
+    const basicLower = hl2 - multiplier * atr[i];
+    if (!Number.isFinite(upper[i - 1])) {
+      upper[i] = basicUpper;
+      lower[i] = basicLower;
+      dir[i] = bars[i].close >= hl2 ? 1 : -1;
+    } else {
+      upper[i] = (basicUpper < upper[i - 1] || bars[i - 1].close > upper[i - 1]) ? basicUpper : upper[i - 1];
+      lower[i] = (basicLower > lower[i - 1] || bars[i - 1].close < lower[i - 1]) ? basicLower : lower[i - 1];
+      if (dir[i - 1] === -1 && bars[i].close > upper[i]) dir[i] = 1;
+      else if (dir[i - 1] === 1 && bars[i].close < lower[i]) dir[i] = -1;
+      else dir[i] = dir[i - 1];
+    }
+    line[i] = dir[i] === 1 ? lower[i] : upper[i];
+  }
+  return { dir, line, upper, lower };
+}
+
+function evaluateTripleStSetupAt(bars, index, ctx, dir, { pullbackOnly = true } = {}) {
+  if (index < 34 || index >= bars.length) return null;
+  const curAtr = ctx.atr[index];
+  const curAdx = ctx.adx[index];
+  const emaVal = ctx.ema200[index];
+  const emaPrev = ctx.ema200[Math.max(0, index - 20)];
+  if (!Number.isFinite(curAtr) || curAtr <= 0 || !Number.isFinite(curAdx) || !Number.isFinite(emaVal)) return null;
+
+  // ADX >= 20 confirms genuine momentum (complements mean-reversion ADX < 25)
+  if (curAdx < 20) return null;
+
+  const bar = bars[index];
+  // Price above/below EMA 200 and EMA 200 sloping in trade direction
+  if ((bar.close - emaVal) * dir <= 0) return null;
+  if ((emaVal - emaPrev) * dir < 0.12 * curAtr) return null;
+
+  const { stFast, stMid, stSlow } = ctx;
+  const alignedNow = stSlow.dir[index] === dir && stMid.dir[index] === dir && stFast.dir[index] === dir;
+  if (!alignedNow) return null;
+
+  const alignedPrev = stSlow.dir[index - 1] === dir && stMid.dir[index - 1] === dir && stFast.dir[index - 1] === dir;
+  if (alignedPrev) return null;
+
+  if (pullbackOnly) {
+    // Slow(12,3) & Mid(11,2) held trend while Fast(10,1) dipped counter-trend during pullback and just flipped back!
+    if (!(stSlow.dir[index - 1] === dir && stMid.dir[index - 1] === dir && stFast.dir[index - 1] === -dir)) {
+      return null;
+    }
+  }
+
+  // Filter extreme exhaustion spike (> 2.2x ATR single candle)
+  if (Math.abs(bar.close - bar.open) > 2.2 * curAtr) return null;
+
+  const fastRail = stFast.line[index];
+  const midRail = stMid.line[index];
+  const slowRail = stSlow.line[index];
+  const retestEntry = (fastRail + bar.close) / 2;
+  const marketEntry = bar.close;
+  const slAnchor = midRail - dir * 0.15 * curAtr;
+
+  return {
+    dir,
+    model: pullbackOnly ? '回檔再共振' : '三線同向共振',
+    formedIdx: index,
+    formedTime: bar.time,
+    fvgStartTime: bars[Math.max(0, index - 3)].time,
+    fastRail,
+    midRail,
+    slowRail,
+    fvgTop: Math.max(fastRail, midRail),
+    fvgBottom: Math.min(fastRail, midRail),
+    retestEntry,
+    marketEntry,
+    rawSl: slAnchor,
+    atr: curAtr,
+    adx: curAdx,
+    session: getSmcSessionInfo(bar.time),
+  };
+}
+
+function buildTripleStPlan(setup, { entryMode = 'retest', rr = 3.0, minSpread = 0 } = {}) {
+  const entry = entryMode === 'market' ? setup.marketEntry : setup.retestEntry;
+  const rawRisk = Math.abs(entry - setup.rawSl);
+  const minRisk = Math.max(0.8 * setup.atr, minSpread * 5);
+  const maxRisk = 3.2 * setup.atr;
+  if (!Number.isFinite(rawRisk) || rawRisk > maxRisk) return null;
+  const riskDist = Math.max(rawRisk, minRisk);
+  const slPrice = entry - setup.dir * riskDist;
+  const tp2R = entry + setup.dir * 2.0 * riskDist;
+  const tpPrice = entry + setup.dir * rr * riskDist;
+  const tp5R = entry + setup.dir * 5.0 * riskDist;
+  return {
+    ...setup,
+    entry,
+    riskDist,
+    slPrice,
+    tp2R,
+    tpPrice,
+    tp5R,
+  };
+}
+
+function scanFreshTripleSt(data, stepSeconds, nowSeconds, isClosedSlot, dir = 1) {
+  const closed = data.filter(({ time }) => Number.isFinite(time) && time + stepSeconds <= nowSeconds).slice(-140);
+  const latest = closed.at(-1);
+  if (!latest || nowSeconds - latest.time > 4 * stepSeconds) return { match: null, ready: false };
+
+  let first = closed.length - 1;
+  while (first > 0) {
+    const newer = closed[first].time;
+    const older = closed[first - 1].time;
+    let missing = 0;
+    for (let slot = older + stepSeconds; slot < newer; slot += stepSeconds) {
+      if (!isClosedSlot(slot) && ++missing > 2) break;
+    }
+    if (missing > 2) break;
+    first--;
+  }
+  const bars = closed.slice(first);
+  if (bars.length < 40) return { match: null, ready: false };
+
+  const { atr, adx } = computeSmcAtrAndAdx(bars);
+  const ema200 = computeSmcEma(bars, 200);
+  const stFast = computeSuperTrendBand(bars, 10, 1.0);
+  const stMid = computeSuperTrendBand(bars, 11, 2.0);
+  const stSlow = computeSuperTrendBand(bars, 12, 3.0);
+  const ctx = { atr, adx, ema200, stFast, stMid, stSlow };
+  const last = bars.length - 1;
+  const kind = dir === 1 ? 'st3-bull' : 'st3-bear';
+
+  // Priority 1: T2 — Retest of `(ST_Fast + Close)/2` occurred in the last 3 closed candles and held above ST_Mid SL!
+  for (let i = last - 1; i >= Math.max(34, last - 12); i--) {
+    const raw = evaluateTripleStSetupAt(bars, i, ctx, dir, { pullbackOnly: true });
+    if (!raw) continue;
+    const plan = buildTripleStPlan(raw, { entryMode: 'retest', rr: 3.0 });
+    if (!plan) continue;
+
+    let firstFill = -1;
+    let invalidated = false;
+    for (let m = i + 1; m <= last; m++) {
+      const b = bars[m];
+      const ranAway = dir === 1
+        ? b.high >= plan.entry + 2.0 * plan.riskDist && b.low > plan.entry
+        : b.low <= plan.entry - 2.0 * plan.riskDist && b.high < plan.entry;
+      if (firstFill === -1 && ranAway) { invalidated = true; break; }
+      if (dir === 1 ? b.low <= plan.slPrice : b.high >= plan.slPrice) { invalidated = true; break; }
+      if (firstFill === -1 && (dir === 1 ? b.low <= plan.entry : b.high >= plan.entry)) firstFill = m;
+      if (firstFill !== -1 && (dir === 1 ? b.high >= plan.tpPrice : b.low <= plan.tpPrice)) { invalidated = true; break; }
+    }
+    if (invalidated || firstFill < last - 2 || latest.time - bars[firstFill].time > 3 * stepSeconds) continue;
+
+    const kzSuffix = plan.session.inKillzone ? ` · ${plan.session.shortZone}` : '';
+    return {
+      ready: true,
+      match: {
+        kind,
+        stage: 'T2',
+        stageLabel: `T2 回踩快線進場${kzSuffix}`,
+        upper: plan.fvgTop,
+        lower: plan.fvgBottom,
+        entry: plan.entry,
+        sl: plan.slPrice,
+        target: plan.tpPrice,
+        adx: plan.adx,
+        formedAt: bars[firstFill].time + stepSeconds,
+        smcPlan: {
+          dir: dir === 1 ? 'buy' : 'sell',
+          entry: plan.entry,
+          sl: plan.slPrice,
+          tp: plan.tpPrice,
+          riskDist: plan.riskDist,
+        },
+        channel: {
+          startTime: plan.fvgStartTime,
+          endTime: latest.time,
+          upper: plan.fvgTop,
+          lower: plan.fvgBottom,
+        },
+        guideLines: [
+          { price: plan.entry, title: 'ST 回踩進場', color: '#245bc0' },
+          { price: plan.slPrice, title: 'ST(11,2) 停損', color: '#b53247' },
+          { price: plan.tpPrice, title: '3R 停利目標', color: '#087a67' },
+        ],
+      },
+    };
+  }
+
+  // Priority 2: T1 — Fresh Triple SuperTrend Resonance in last 3 closed candles
+  for (let i = last; i >= Math.max(34, last - 2); i--) {
+    if (latest.time - bars[i].time > 3 * stepSeconds) break;
+    const raw = evaluateTripleStSetupAt(bars, i, ctx, dir, { pullbackOnly: true });
+    if (!raw) continue;
+    const plan = buildTripleStPlan(raw, { entryMode: 'retest', rr: 3.0 });
+    if (!plan) continue;
+
+    let broken = false;
+    for (let m = i + 1; m <= last; m++) {
+      if (dir === 1 ? bars[m].low <= plan.slPrice : bars[m].high >= plan.slPrice) { broken = true; break; }
+    }
+    if (broken) continue;
+
+    const kzSuffix = plan.session.inKillzone ? ` · ${plan.session.shortZone}` : '';
+    return {
+      ready: true,
+      match: {
+        kind,
+        stage: 'T1',
+        stageLabel: `T1 共振待回踩${kzSuffix}`,
+        upper: plan.fvgTop,
+        lower: plan.fvgBottom,
+        entry: plan.entry,
+        sl: plan.slPrice,
+        target: plan.tpPrice,
+        adx: plan.adx,
+        formedAt: bars[i].time + stepSeconds,
+        smcPlan: {
+          dir: dir === 1 ? 'buy' : 'sell',
+          entry: plan.entry,
+          sl: plan.slPrice,
+          tp: plan.tpPrice,
+          riskDist: plan.riskDist,
+        },
+        channel: {
+          startTime: plan.fvgStartTime,
+          endTime: latest.time,
+          upper: plan.fvgTop,
+          lower: plan.fvgBottom,
+        },
+        guideLines: [
+          { price: plan.entry, title: 'ST 快線中軸掛單', color: '#245bc0' },
+          { price: plan.slPrice, title: 'ST(11,2) 停損', color: '#b53247' },
+          { price: plan.tpPrice, title: '3R 停利目標', color: '#087a67' },
+        ],
+      },
+    };
+  }
+
+  return { match: null, ready: true };
+}
+
+function scanFreshTripleStBull(data, stepSeconds, nowSeconds, isClosedSlot) {
+  return scanFreshTripleSt(data, stepSeconds, nowSeconds, isClosedSlot, 1);
+}
+
+function scanFreshTripleStBear(data, stepSeconds, nowSeconds, isClosedSlot) {
+  return scanFreshTripleSt(data, stepSeconds, nowSeconds, isClosedSlot, -1);
+}
+
+function backtestTripleStStrategy(bars, {
+  pipSize = 0.0001,
+  spread = 0.0001,
+  killzoneOnly = true,
+  pullbackOnly = true,
+  entryMode = 'retest',
+  exitMode = 'fixed3r',
+} = {}) {
+  const n = bars.length;
+  const latestSession = n ? getSmcSessionInfo(bars[n - 1].time) : { intraday: true, inKillzone: false, zone: '載入中…', shortZone: '—' };
+  if (n < 40) {
+    return {
+      trades: [],
+      markers: [],
+      activePending: null,
+      openPosition: null,
+      ema200Points: [],
+      stSlowPoints: [],
+      stMidPoints: [],
+      sessionInfo: latestSession,
+      stats: { count: 0, wins: 0, losses: 0, winRate: 0, pf: null, netR: 0, netPips: 0, maxDdR: 0, avgWinR: null, avgLossR: null, simEquity100u: 100 },
+    };
+  }
+
+  const { atr, adx } = computeSmcAtrAndAdx(bars);
+  const ema200 = computeSmcEma(bars, 200);
+  const stFast = computeSuperTrendBand(bars, 10, 1.0);
+  const stMid = computeSuperTrendBand(bars, 11, 2.0);
+  const stSlow = computeSuperTrendBand(bars, 12, 3.0);
+  const ctx = { atr, adx, ema200, stFast, stMid, stSlow };
+
+  const ema200Points = bars.map((b, idx) => ({ time: b.time, value: ema200[idx] }));
+  const stSlowPoints = [];
+  const stMidPoints = [];
+  for (let i = 0; i < n; i++) {
+    if (Number.isFinite(stSlow.line[i])) {
+      stSlowPoints.push({ time: bars[i].time, value: stSlow.line[i], color: stSlow.dir[i] === 1 ? '#0d9488' : '#c54759' });
+    }
+    if (Number.isFinite(stMid.line[i])) {
+      stMidPoints.push({ time: bars[i].time, value: stMid.line[i], color: stMid.dir[i] === 1 ? '#0ea5e9aa' : '#e11d48aa' });
+    }
+  }
+
+  const trades = [];
+  const markers = [];
+  let pos = null;
+  let pending = null;
+  let cumR = 0;
+  let cumPips = 0;
+  let peakR = 0;
+  let maxDdR = 0;
+  let grossWinR = 0;
+  let grossLossR = 0;
+  let winCount = 0;
+  let lossCount = 0;
+  let simEquity100u = 100;
+
+  function recordTrade(activePos, exitPrice, exitTime, totalR, reason) {
+    const netPips = (totalR * activePos.riskDist) / pipSize;
+    cumR += totalR;
+    cumPips += netPips;
+    if (cumR > peakR) peakR = cumR;
+    const dd = peakR - cumR;
+    if (dd > maxDdR) maxDdR = dd;
+    if (totalR > 0) {
+      winCount++;
+      grossWinR += totalR;
+    } else {
+      lossCount++;
+      grossLossR += Math.abs(totalR);
+    }
+    simEquity100u = Math.max(0, simEquity100u * (1 + 0.05 * totalR));
+
+    trades.push({
+      id: trades.length + 1,
+      dir: activePos.dir,
+      model: activePos.model,
+      sessionZone: activePos.session.shortZone,
+      formedTime: activePos.formedTime,
+      fvgStartTime: activePos.fvgStartTime,
+      fvgTop: activePos.fvgTop,
+      fvgBottom: activePos.fvgBottom,
+      entryTime: activePos.fillTime,
+      entry: activePos.entry,
+      slPrice: activePos.slPrice,
+      tpPrice: activePos.tpPrice,
+      riskDist: activePos.riskDist,
+      exitTime,
+      exit: exitPrice,
+      reason,
+      rMultiple: totalR,
+      cumR,
+      pips: netPips,
+      cumPips,
+      simEquity: simEquity100u,
+    });
+
+    markers.push({
+      time: exitTime,
+      position: activePos.dir === 1 ? 'aboveBar' : 'belowBar',
+      color: totalR >= 0 ? '#087a67' : '#b53247',
+      shape: 'square',
+      text: `${totalR >= 0 ? '+' : ''}${totalR.toFixed(1)}R`,
+    });
+  }
+
+  for (let t = 34; t < n; t++) {
+    const bar = bars[t];
+
+    // 1. Manage open trade
+    if (pos) {
+      if (exitMode === 'st_trail') {
+        if (stSlow.dir[t] === pos.dir && Number.isFinite(stSlow.line[t])) {
+          if ((stSlow.line[t] - pos.trailSl) * pos.dir > 0) pos.trailSl = stSlow.line[t];
+        }
+        const hitSl = pos.dir === 1 ? bar.low <= pos.trailSl : bar.high >= pos.trailSl;
+        if (hitSl) {
+          const remWeight = pos.trimmed ? 0.5 : 1.0;
+          const legMove = (pos.trailSl - pos.entry) * pos.dir - spread;
+          const totalR = pos.realizedR + remWeight * (legMove / pos.riskDist);
+          const reason = (pos.trailSl - pos.entry) * pos.dir > 0 ? 'ST(12,3)移動停利' : (pos.trimmed ? '減半後回撤出場' : 'ST結構止損');
+          recordTrade(pos, pos.trailSl, bar.time, totalR, reason);
+          pos = null;
+        } else if (stSlow.dir[t] === -pos.dir) {
+          const remWeight = pos.trimmed ? 0.5 : 1.0;
+          const legMove = (bar.close - pos.entry) * pos.dir - spread;
+          const totalR = pos.realizedR + remWeight * (legMove / pos.riskDist);
+          recordTrade(pos, bar.close, bar.time, totalR, '慢線ST翻向出場');
+          pos = null;
+        } else {
+          if (!pos.trimmed && (pos.dir === 1 ? bar.high >= pos.tp2R : bar.low <= pos.tp2R)) {
+            pos.trimmed = true;
+            pos.realizedR += 0.5 * ((2.0 * pos.riskDist - spread) / pos.riskDist);
+          }
+          if (pos.dir === 1 ? bar.high >= pos.tp5R : bar.low <= pos.tp5R) {
+            const remWeight = pos.trimmed ? 0.5 : 1.0;
+            const totalR = pos.realizedR + remWeight * ((5.0 * pos.riskDist - spread) / pos.riskDist);
+            recordTrade(pos, pos.tp5R, bar.time, totalR, '波段止盈 +5R');
+            pos = null;
+          }
+        }
+      } else {
+        const hitSl = pos.dir === 1 ? bar.low <= pos.slPrice : bar.high >= pos.slPrice;
+        const hitTp = pos.dir === 1 ? bar.high >= pos.tpPrice : bar.low <= pos.tpPrice;
+        if (hitSl) {
+          const rawMove = (pos.slPrice - pos.entry) * pos.dir - spread;
+          recordTrade(pos, pos.slPrice, bar.time, rawMove / pos.riskDist, 'ST停損 -1R');
+          pos = null;
+        } else if (hitTp) {
+          const rawMove = (pos.tpPrice - pos.entry) * pos.dir - spread;
+          recordTrade(pos, pos.tpPrice, bar.time, rawMove / pos.riskDist, '止盈 +3R');
+          pos = null;
+        }
+      }
+    }
+
+    // 2. Manage pending retest limit order (when entryMode === 'retest')
+    if (!pos && pending) {
+      const age = t - pending.formedIdx;
+      const missedTarget = pending.entry + pending.dir * 2.0 * pending.riskDist;
+      const ranAway = pending.dir === 1
+        ? bar.high >= missedTarget && bar.low > pending.entry
+        : bar.low <= missedTarget && bar.high < pending.entry;
+      const closedInvalid = (pending.dir === 1 ? bar.close <= pending.slPrice : bar.close >= pending.slPrice)
+        || stSlow.dir[t] === -pending.dir;
+
+      if (age > 12 || ranAway) {
+        pending = null;
+      } else if (pending.dir === 1 ? bar.low <= pending.entry : bar.high >= pending.entry) {
+        const filledPos = {
+          ...pending,
+          fillIdx: t,
+          fillTime: bar.time,
+          trailSl: pending.slPrice,
+          trimmed: false,
+          realizedR: 0,
+        };
+        markers.push({
+          time: bar.time,
+          position: pending.dir === 1 ? 'belowBar' : 'aboveBar',
+          color: pending.dir === 1 ? '#2563eb' : '#e11d48',
+          shape: pending.dir === 1 ? 'arrowUp' : 'arrowDown',
+          text: pending.dir === 1 ? 'ST多' : 'ST空',
+        });
+        pending = null;
+        const sameBarSl = filledPos.dir === 1 ? bar.low <= filledPos.slPrice : bar.high >= filledPos.slPrice;
+        if (sameBarSl) {
+          const rawMove = (filledPos.slPrice - filledPos.entry) * filledPos.dir - spread;
+          recordTrade(filledPos, filledPos.slPrice, bar.time, rawMove / filledPos.riskDist, '當根穿透止損');
+        } else {
+          pos = filledPos;
+        }
+      } else if (closedInvalid) {
+        pending = null;
+      }
+    }
+
+    // 3. Scan for fresh Triple SuperTrend resonance on closed bar `t`
+    if (!pos) {
+      const bull = evaluateTripleStSetupAt(bars, t, ctx, 1, { pullbackOnly });
+      const bear = evaluateTripleStSetupAt(bars, t, ctx, -1, { pullbackOnly });
+      const cand = bull || bear;
+      if (cand && (!killzoneOnly || !cand.session.intraday || cand.session.inKillzone)) {
+        const built = buildTripleStPlan(cand, { entryMode, rr: 3.0, minSpread: spread });
+        if (built) {
+          if (entryMode === 'market') {
+            pending = null;
+            pos = {
+              ...built,
+              fillIdx: t,
+              fillTime: bar.time,
+              trailSl: built.slPrice,
+              trimmed: false,
+              realizedR: 0,
+            };
+            markers.push({
+              time: bar.time,
+              position: built.dir === 1 ? 'belowBar' : 'aboveBar',
+              color: built.dir === 1 ? '#2563eb' : '#e11d48',
+              shape: built.dir === 1 ? 'arrowUp' : 'arrowDown',
+              text: built.dir === 1 ? 'ST多' : 'ST空',
+            });
+          } else {
+            pending = built;
+          }
+        }
+      }
+    }
+  }
+
+  const totalCount = trades.length;
+  const pf = grossLossR > 0 ? grossWinR / grossLossR : (grossWinR > 0 ? Infinity : null);
+  return {
+    trades,
+    markers,
+    activePending: !pos ? pending : null,
+    openPosition: pos,
+    ema200Points,
+    stSlowPoints,
+    stMidPoints,
+    sessionInfo: latestSession,
+    stats: {
+      count: totalCount,
+      wins: winCount,
+      losses: lossCount,
+      winRate: totalCount ? (winCount / totalCount) * 100 : 0,
+      pf,
+      netR: cumR,
+      netPips: cumPips,
+      maxDdR,
+      avgWinR: winCount ? grossWinR / winCount : null,
+      avgLossR: lossCount ? grossLossR / lossCount : null,
+      simEquity100u,
+    },
+  };
+}
+
+
