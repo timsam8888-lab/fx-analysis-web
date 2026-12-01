@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、方案一 SMC 獵殺＋FVG 與方案三 三重 SuperTrend 共振回測、型態掃描與 1:3 下單試算。">
+  <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261201krh">
+  <link rel="stylesheet" href="./style.css?v=20261201auto">
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261201krh"></script>
-  <script defer src="./app.js?v=20261201krh"></script>
+  <script defer src="./range-scan.js?v=20261201auto"></script>
+  <script defer src="./app.js?v=20261201auto"></script>
 </head>
 <body>
   <header class="site-header">
@@ -38,8 +38,11 @@
         <div class="select-wrap compact-select">
           <select id="range-scan-pattern" aria-label="掃描型態">
             <option value="all">全部型態</option>
+            <option value="auto-signal">★ 智慧自適應 · FX分流＋金銀專屬（含熔斷）</option>
             <option value="smc-bull">方案一 · SMC 獵殺＋FVG 做多 ★</option>
             <option value="smc-bear">方案一 · SMC 獵殺＋FVG 做空 ★</option>
+            <option value="orb-bull">方案二 · 亞盤箱型 ORB 做多（金銀強 ★）</option>
+            <option value="orb-bear">方案二 · 亞盤箱型 ORB 做空（金銀強 ★）</option>
             <option value="st3-bull">方案三 · 三重 ST 共振做多 ★</option>
             <option value="st3-bear">方案三 · 三重 ST 共振做空 ★</option>
             <option value="box">橫盤箱型</option>
@@ -56,7 +59,7 @@
           <label class="indicator"><input type="checkbox" id="range-scan-sound" checked>提示音</label>
         </div>
       </div>
-      <p id="range-scan-status" class="range-scan-status" role="status">使用已收盤 K 線掃描剛成形訊號（含方案一 SMC 獵殺＋FVG 與方案三 三重 SuperTrend 共振，支援自動持續掃描）。</p>
+      <p id="range-scan-status" class="range-scan-status" role="status">使用已收盤 K 線掃描剛成形訊號（含智慧自適應盤態分流、方案一 SMC、方案二 金銀亞盤 ORB、方案三 三重 ST，支援自動持續掃描）。</p>
       <ul id="range-scan-results" class="range-scan-results" aria-label="型態掃描結果" hidden></ul>
     </section>
     <section class="workspace" aria-label="外匯行情圖表">
@@ -235,15 +238,17 @@
           <span>約需押金 <b id="plan-margin">—</b></span>
         </div>
       </div>
-      <div id="smc-bar" class="smc-bar" aria-label="方案一 SMC 與方案三 三重 SuperTrend 策略與即時回測">
+      <div id="smc-bar" class="smc-bar" data-mode="auto" aria-label="智慧自適應與方案一二三策略即時回測">
         <div class="smc-head">
           <div class="smc-title-group">
             <div class="threshold-toggle strategy-switch" role="group" aria-label="策略方案切換">
-              <label><input type="radio" name="strategy-mode" value="smc" checked><span>方案一：SMC 獵殺＋FVG</span></label>
-              <label><input type="radio" name="strategy-mode" value="st3"><span>方案三：三重 SuperTrend 共振</span></label>
+              <label><input type="radio" name="strategy-mode" value="auto" checked><span>★ 智慧自適應（分流＋熔斷）</span></label>
+              <label><input type="radio" name="strategy-mode" value="smc"><span>方案一：SMC 獵殺＋FVG</span></label>
+              <label><input type="radio" name="strategy-mode" value="orb"><span>方案二：亞盤 ORB（金銀 ★）</span></label>
+              <label><input type="radio" name="strategy-mode" value="st3"><span>方案三：三重 ST 共振</span></label>
             </div>
             <span id="smc-session-badge" class="smc-badge" data-tone="neutral">判讀中…</span>
-            <button type="button" id="strategy-compare-hint" class="strategy-compare-hint" hidden title="點擊一鍵切換至另一方案檢視明細"></button>
+            <button type="button" id="strategy-compare-hint" class="strategy-compare-hint" hidden title="點擊切換檢視各單一方案明細"></button>
             <button type="button" id="smc-pending-pill" class="smc-pending-pill" hidden title="點擊將此筆待回踩/持倉結構直接帶入上方 100u 下單參考"></button>
           </div>
           <div class="smc-controls">
@@ -251,7 +256,17 @@
               <label><input type="radio" name="smc-kz" value="kz" checked><span>歐美 Killzone</span></label>
               <label><input type="radio" name="smc-kz" value="all"><span>全時段</span></label>
             </div>
-            <span id="smc-only-controls" class="smc-subcontrols">
+            <span id="auto-only-controls" class="smc-subcontrols">
+              <div class="threshold-toggle" role="group" aria-label="滾動影子評估視窗">
+                <label><input type="radio" name="auto-window" value="4" checked><span>近 4 筆靈敏分流</span></label>
+                <label><input type="radio" name="auto-window" value="6"><span>近 6 筆穩健分流</span></label>
+              </div>
+              <div class="threshold-toggle" role="group" aria-label="冷盤連敗熔斷保護">
+                <label><input type="radio" name="auto-cb" value="on" checked><span>冷盤連敗熔斷</span></label>
+                <label><input type="radio" name="auto-cb" value="off"><span>不熔斷持續做</span></label>
+              </div>
+            </span>
+            <span id="smc-only-controls" class="smc-subcontrols" hidden>
               <div class="threshold-toggle" role="group" aria-label="SMC 趨勢保護">
                 <label><input type="radio" name="smc-trend" value="guard" checked><span>EMA200 順勢保護</span></label>
                 <label><input type="radio" name="smc-trend" value="both"><span>雙向全開</span></label>
@@ -263,6 +278,20 @@
               <div class="threshold-toggle" role="group" aria-label="SMC 出場策略">
                 <label><input type="radio" name="smc-exit" value="fixed3r" checked><span>固定 3R</span></label>
                 <label><input type="radio" name="smc-exit" value="runner"><span>1.5R減半＋移動(無保本)</span></label>
+              </div>
+            </span>
+            <span id="orb-only-controls" class="smc-subcontrols" hidden>
+              <div class="threshold-toggle" role="group" aria-label="亞盤 ORB 觸發模型">
+                <label><input type="radio" name="orb-mode" value="breakout" checked><span>亞盤突破回踩</span></label>
+                <label><input type="radio" name="orb-mode" value="both"><span>突破＋假突破全開</span></label>
+              </div>
+              <div class="threshold-toggle" role="group" aria-label="亞盤 ORB 進場方式">
+                <label><input type="radio" name="orb-entry" value="retest" checked><span>箱緣回踩掛單</span></label>
+                <label><input type="radio" name="orb-entry" value="market"><span>突破收盤市價</span></label>
+              </div>
+              <div class="threshold-toggle" role="group" aria-label="亞盤 ORB 出場策略">
+                <label><input type="radio" name="orb-exit" value="fixed3r" checked><span>固定 3R</span></label>
+                <label><input type="radio" name="orb-exit" value="orb_trail"><span>2R減半＋ST移動</span></label>
               </div>
             </span>
             <span id="st3-only-controls" class="smc-subcontrols" hidden>
