@@ -12,10 +12,35 @@ const $ = (id) => document.getElementById(id);
 const pairInput = $('pair');
 const sourceInput = $('source');
 const intervalInputs = [...document.querySelectorAll('[name="interval"]')];
+const stratScanIntervalInputs = [...document.querySelectorAll('[name="strat-scan-interval"]')];
+const stratScanPatternInput = $('strat-scan-pattern');
+const stratScanRunBtn = $('strat-scan-run');
+const stratScanAutoBtn = $('strat-scan-auto');
+const stratScanSoundInput = $('strat-scan-sound');
+const stratScanStatusEl = $('strat-scan-status');
+const stratScanResultsEl = $('strat-scan-results');
+
 const scanIntervalInputs = [...document.querySelectorAll('[name="scan-interval"]')];
 const scanPatternInput = $('range-scan-pattern');
+const scanRunBtn = $('range-scan-run');
 const scanAutoBtn = $('range-scan-auto');
 const scanSoundInput = $('range-scan-sound');
+const scanStatusEl = $('range-scan-status');
+const scanResultsEl = $('range-scan-results');
+
+const strategyPatternKinds = [
+  'smc-bull', 'smc-bear',
+  'orb-bull', 'orb-bear',
+  'st3-bull', 'st3-bear',
+];
+const basicPatternKinds = [
+  'box',
+  'ascending-triangle',
+  'descending-triangle',
+  'false-breakdown',
+  'false-breakout',
+  'pullback-buy',
+];
 const scanPatternLabels = {
   'auto-signal': '★ 智慧自適應精選',
   'smc-bull': 'SMC 獵殺＋FVG 做多',
@@ -2443,7 +2468,7 @@ function detectReplayPatterns({ fromStepForward = false } = {}) {
 
   if (fromStepForward && newlyFormed.length) {
     const names = newlyFormed.map((p) => `${scanPatternLabels[p.kind] ?? p.kind}${p.stage ? ` ${p.stage}` : ''}`).join('、');
-    if ($('range-scan-sound')?.checked) playScanAlert();
+    if (stratScanSoundInput?.checked || scanSoundInput?.checked) playScanAlert();
     if (replayPauseHitToggle.checked && replay.playing) {
       stopReplayPlay();
       replay.notice = `型態成形：${names}（已自動暫停）`;
@@ -2526,7 +2551,7 @@ function toggleReplayPlay() {
     updateReplayUi();
     return;
   }
-  if (replayDetectToggle.checked && $('range-scan-sound')?.checked) unlockScanAudio();
+  if (replayDetectToggle.checked && (stratScanSoundInput?.checked || scanSoundInput?.checked)) unlockScanAudio();
   if (replay.index >= fullBars.length) {
     setReplayIndex(replayMinIndex(), { slideWindow: true });
   }
@@ -3145,7 +3170,7 @@ async function fetchBiquote(pair, interval, signal, { closedOnly = false, limitO
   const url = new URL(`https://biquote.io/api/${symbol}/ohlc`);
   const limit = limitOverride
     ? (meta.aggregateFrom ? '12' : limitOverride)
-    : (closedOnly ? (meta.aggregateFrom ? '360' : '120') : '500');
+    : (closedOnly ? (meta.aggregateFrom ? '360' : '300') : '500');
   const params = { interval: providerInterval, limit };
   if (toIso) params.to = toIso;
   url.search = new URLSearchParams(params);
@@ -3453,6 +3478,13 @@ function openRangeMatch(result) {
   pairInput.value = result.pair;
   sourceInput.value = 'biquote';
   intervalInputs.find((input) => input.value === result.interval).checked = true;
+  const isStrategyMatch = result.kind === 'auto-signal'
+    || result.kind?.startsWith('smc-')
+    || result.kind?.startsWith('orb-')
+    || result.kind?.startsWith('st3-');
+  if (isStrategyMatch && smcToggle && !smcToggle.checked) {
+    smcToggle.checked = true;
+  }
   if (result.kind === 'auto-signal') {
     for (const input of strategyModeInputs) input.checked = input.value === 'auto';
     if (result.routedKey === 'st3' && stLinesToggle) stLinesToggle.checked = true;
@@ -3477,23 +3509,9 @@ function openRangeMatch(result) {
   $('chart').scrollIntoView({ block: 'nearest' });
 }
 
-const autoScan = {
-  active: false,
-  timer: null,
-  countdownTimer: null,
-  abortController: null,
-  nextAt: 0,
-  backoff: false,
-  lastSummary: '',
-  seenKeys: new Set(),
-  hasBaseline: false,
-  audioCtx: null,
-  epoch: 0,
-};
-
-function selectedScanInterval() {
-  return scanIntervalInputs.find((input) => input.checked)?.value ?? '1m';
-}
+let sharedScanAudioCtx = null;
+const scanCandleCache = new Map();
+const SCAN_CACHE_TTL_MS = 8_000;
 
 function rangeMatchKey(result) {
   return `${result.pair}|${result.interval}|${result.kind}|${result.stage ?? ''}|${result.formedAt}`;
@@ -3503,18 +3521,21 @@ function unlockScanAudio() {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
-    if (!autoScan.audioCtx) autoScan.audioCtx = new AudioCtx();
-    if (autoScan.audioCtx.state === 'suspended') void autoScan.audioCtx.resume();
+    if (!sharedScanAudioCtx) sharedScanAudioCtx = new AudioCtx();
+    if (sharedScanAudioCtx.state === 'suspended') void sharedScanAudioCtx.resume();
   } catch {}
 }
 
-function playScanAlert() {
-  if (!scanSoundInput?.checked) return;
+function playScanAlert(soundCheckbox) {
+  const enabled = soundCheckbox
+    ? soundCheckbox.checked
+    : Boolean(stratScanSoundInput?.checked || scanSoundInput?.checked);
+  if (!enabled) return;
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
-    if (!autoScan.audioCtx) autoScan.audioCtx = new AudioCtx();
-    const ctx = autoScan.audioCtx;
+    if (!sharedScanAudioCtx) sharedScanAudioCtx = new AudioCtx();
+    const ctx = sharedScanAudioCtx;
     if (ctx.state === 'suspended') void ctx.resume();
     const now = ctx.currentTime;
     for (const [offset, freq, dur] of [[0, 880, 0.11], [0.12, 1174.66, 0.16]]) {
@@ -3533,6 +3554,53 @@ function playScanAlert() {
   } catch {}
 }
 
+async function fetchScanCandlesCached(pair, interval, callerSignal) {
+  if (callerSignal?.aborted) throw new DOMException('Aborted', 'AbortError');
+  const key = `${pair}|${interval}`;
+  const now = Date.now();
+  const cached = scanCandleCache.get(key);
+  if (cached && cached.candles && now - cached.ts < SCAN_CACHE_TTL_MS) {
+    return cached.candles;
+  }
+
+  let inflight = cached?.inflight;
+  if (!inflight) {
+    const netCtrl = new AbortController();
+    const timeout = setTimeout(() => netCtrl.abort(), 8_000);
+    inflight = fetchBiquote(pair, interval, netCtrl.signal, { closedOnly: true })
+      .then(({ candles }) => {
+        scanCandleCache.set(key, { ts: Date.now(), candles, inflight: null });
+        return candles;
+      })
+      .catch((error) => {
+        scanCandleCache.delete(key);
+        throw error;
+      })
+      .finally(() => clearTimeout(timeout));
+    scanCandleCache.set(key, { ts: now, candles: null, inflight });
+  }
+
+  if (!callerSignal) return inflight;
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(new DOMException('Aborted', 'AbortError'));
+    if (callerSignal.aborted) {
+      onAbort();
+      return;
+    }
+    callerSignal.addEventListener('abort', onAbort, { once: true });
+    inflight.then(
+      (res) => {
+        callerSignal.removeEventListener('abort', onAbort);
+        resolve(res);
+      },
+      (err) => {
+        callerSignal.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
+  });
+}
+
 function autoScanIntervalMs(stepSec) {
   if (stepSec === 180) return 10_000;
   if (stepSec === 300) return 30_000;
@@ -3547,69 +3615,6 @@ function formatScanCountdown(ms) {
   if (hours > 0) return `${hours} 小時 ${mins} 分 ${secs} 秒`;
   if (mins > 0) return `${mins} 分 ${secs} 秒`;
   return `${secs} 秒`;
-}
-
-function clearAutoScanTimers() {
-  clearTimeout(autoScan.timer);
-  clearInterval(autoScan.countdownTimer);
-  autoScan.timer = null;
-  autoScan.countdownTimer = null;
-}
-
-function updateAutoScanCountdown() {
-  if (!autoScan.active || !autoScan.nextAt) return;
-  const status = $('range-scan-status');
-  const remaining = autoScan.nextAt - Date.now();
-  const waitText = autoScan.backoff
-    ? `${formatScanCountdown(remaining)}後自動重試`
-    : `下次 ${intervalMeta[selectedScanInterval()].label}掃描 ${formatScanCountdown(remaining)}後`;
-  status.textContent = autoScan.lastSummary ? `${autoScan.lastSummary} · ${waitText}` : waitText;
-}
-
-function syncAutoScanButton() {
-  scanAutoBtn.setAttribute('aria-pressed', String(autoScan.active));
-  scanAutoBtn.classList.toggle('button-auto-active', autoScan.active);
-  scanAutoBtn.textContent = autoScan.active ? '停止自動掃描' : '自動持續掃描';
-}
-
-function setScanControlsDisabled(disabled) {
-  $('range-scan-run').disabled = disabled;
-  scanPatternInput.disabled = disabled;
-  for (const input of scanIntervalInputs) input.disabled = disabled;
-}
-
-function stopAutoScan(keepSummary = true) {
-  autoScan.active = false;
-  autoScan.epoch++;
-  autoScan.backoff = false;
-  autoScan.nextAt = 0;
-  clearAutoScanTimers();
-  autoScan.abortController?.abort();
-  autoScan.abortController = null;
-  setScanControlsDisabled(false);
-  syncAutoScanButton();
-  if (keepSummary && autoScan.lastSummary) {
-    $('range-scan-status').textContent = `${autoScan.lastSummary} · 已停止自動掃描`;
-  }
-}
-
-function scheduleNextAutoScan(delayOverrideMs = 0) {
-  clearAutoScanTimers();
-  if (!autoScan.active) return;
-  const interval = selectedScanInterval();
-  const stepSec = intervalMeta[interval].stepSec;
-  const nowMs = Date.now();
-  autoScan.backoff = delayOverrideMs > 0;
-  const waitMs = delayOverrideMs > 0 ? delayOverrideMs : autoScanIntervalMs(stepSec);
-  autoScan.nextAt = nowMs + waitMs;
-  const epoch = autoScan.epoch;
-  updateAutoScanCountdown();
-  autoScan.countdownTimer = setInterval(updateAutoScanCountdown, 1_000);
-  autoScan.timer = setTimeout(() => {
-    if (!autoScan.active || autoScan.epoch !== epoch) return;
-    clearAutoScanTimers();
-    void runRangeScan({ fromAuto: true });
-  }, waitMs);
 }
 
 function renderRangeMatches(matches, list, newKeys = new Set()) {
@@ -3671,166 +3676,273 @@ function renderRangeMatches(matches, list, newKeys = new Set()) {
   list.hidden = !matches.length;
 }
 
-async function runRangeScan({ fromAuto = false, force = false } = {}) {
-  const button = $('range-scan-run');
-  const status = $('range-scan-status');
-  const list = $('range-scan-results');
-  if (button.disabled && !force) return;
+function createPatternScanner({
+  intervalInputsEl,
+  patternSelectEl,
+  runBtnEl,
+  autoBtnEl,
+  soundInputEl,
+  statusEl,
+  resultsEl,
+  resolveKinds,
+  nounLabel,
+  idleStatusText,
+}) {
+  const state = {
+    active: false,
+    timer: null,
+    countdownTimer: null,
+    abortController: null,
+    nextAt: 0,
+    backoff: false,
+    lastSummary: '',
+    seenKeys: new Set(),
+    hasBaseline: false,
+    epoch: 0,
+  };
 
-  const interval = selectedScanInterval();
-  const pattern = scanPatternInput.value;
-  if (!fromAuto) {
-    list.replaceChildren();
-    list.hidden = true;
-    clearAutoScanTimers();
+  function getSelectedInterval() {
+    return intervalInputsEl.find((input) => input.checked)?.value ?? '5m';
   }
 
-  autoScan.abortController?.abort();
-  const epoch = ++autoScan.epoch;
-  const runAbort = new AbortController();
-  autoScan.abortController = runAbort;
+  function clearTimers() {
+    clearTimeout(state.timer);
+    clearInterval(state.countdownTimer);
+    state.timer = null;
+    state.countdownTimer = null;
+  }
 
-  const jobs = [...pairInput.options].map(({ value: pair }) => ({ pair, interval }));
-  const asOf = Math.floor(Date.now() / 1_000);
-  const kinds = pattern === 'all'
-    ? Object.keys(scanPatternLabels).filter((k) => k !== 'auto-signal')
-    : [pattern];
-  const matches = [];
-  let cursor = 0;
-  let checked = 0;
-  let failed = 0;
-  let unavailable = 0;
-  let rateLimited = false;
-  let retryAfterMs = 60_000;
-  setScanControlsDisabled(true);
-  status.textContent = `${fromAuto ? '自動掃描中' : '掃描中'}（${intervalMeta[interval].label}）· 0 / ${jobs.length}`;
+  function updateCountdown() {
+    if (!state.active || !state.nextAt) return;
+    const remaining = state.nextAt - Date.now();
+    const waitText = state.backoff
+      ? `${formatScanCountdown(remaining)}後自動重試`
+      : `下次 ${intervalMeta[getSelectedInterval()].label}掃描 ${formatScanCountdown(remaining)}後`;
+    statusEl.textContent = state.lastSummary ? `${state.lastSummary} · ${waitText}` : waitText;
+  }
 
-  async function scanNext() {
-    while (!rateLimited && !runAbort.signal.aborted && cursor < jobs.length) {
-      const { pair, interval: targetInterval } = jobs[cursor++];
-      const request = new AbortController();
-      const abortOnStop = () => request.abort();
-      runAbort.signal.addEventListener('abort', abortOnStop, { once: true });
-      const timeout = setTimeout(() => request.abort(), 8_000);
-      try {
-        const { candles: data } = await fetchBiquote(pair, targetInterval, request.signal, { closedOnly: true });
-        const step = intervalMeta[targetInterval].stepSec;
-        const isClosed = (time) => isFxBarClosed(time, targetInterval);
-        const pipSize = pipSizes[pair] ?? 0.0001;
-        const scanOpts = {
-          isMetal: metalPairs.has(pair),
-          pipSize,
-          spread: backtestSpreads[pair] ?? pipSize,
-        };
-        let ready = false;
-        for (const kind of kinds) {
-          const result = patternScanners[kind](data, step, asOf, isClosed, scanOpts);
-          ready ||= result.ready;
-          if (result.match) matches.push({ ...result.match, pair, interval: targetInterval, kind });
-        }
-        if (ready) checked++;
-        else unavailable++;
-      } catch (error) {
-        if (runAbort.signal.aborted) return;
-        failed++;
-        if (error.code === 429) {
-          rateLimited = true;
-          if (Number.isFinite(error.retryAfterMs) && error.retryAfterMs > retryAfterMs) {
-            retryAfterMs = error.retryAfterMs;
+  function syncAutoBtn() {
+    autoBtnEl.setAttribute('aria-pressed', String(state.active));
+    autoBtnEl.classList.toggle('button-auto-active', state.active);
+    autoBtnEl.textContent = state.active ? '停止自動掃描' : '自動持續掃描';
+  }
+
+  function setControlsDisabled(disabled) {
+    runBtnEl.disabled = disabled;
+    patternSelectEl.disabled = disabled;
+    for (const input of intervalInputsEl) input.disabled = disabled;
+  }
+
+  function stopAuto(keepSummary = true) {
+    state.active = false;
+    state.epoch++;
+    state.backoff = false;
+    state.nextAt = 0;
+    clearTimers();
+    state.abortController?.abort();
+    state.abortController = null;
+    setControlsDisabled(false);
+    syncAutoBtn();
+    if (keepSummary && state.lastSummary) {
+      statusEl.textContent = `${state.lastSummary} · 已停止自動掃描`;
+    }
+  }
+
+  function scheduleNext(delayOverrideMs = 0) {
+    clearTimers();
+    if (!state.active) return;
+    const interval = getSelectedInterval();
+    const stepSec = intervalMeta[interval].stepSec;
+    const nowMs = Date.now();
+    state.backoff = delayOverrideMs > 0;
+    const waitMs = delayOverrideMs > 0 ? delayOverrideMs : autoScanIntervalMs(stepSec);
+    state.nextAt = nowMs + waitMs;
+    const epoch = state.epoch;
+    updateCountdown();
+    state.countdownTimer = setInterval(updateCountdown, 1_000);
+    state.timer = setTimeout(() => {
+      if (!state.active || state.epoch !== epoch) return;
+      clearTimers();
+      void runScan({ fromAuto: true });
+    }, waitMs);
+  }
+
+  async function runScan({ fromAuto = false, force = false } = {}) {
+    if (runBtnEl.disabled && !force) return;
+
+    const interval = getSelectedInterval();
+    const pattern = patternSelectEl.value;
+    if (!fromAuto) {
+      resultsEl.replaceChildren();
+      resultsEl.hidden = true;
+      clearTimers();
+    }
+
+    state.abortController?.abort();
+    const epoch = ++state.epoch;
+    const runAbort = new AbortController();
+    state.abortController = runAbort;
+
+    const jobs = [...pairInput.options].map(({ value: pair }) => ({ pair, interval }));
+    const asOf = Math.floor(Date.now() / 1_000);
+    const kinds = resolveKinds(pattern);
+    const matches = [];
+    let cursor = 0;
+    let checked = 0;
+    let failed = 0;
+    let unavailable = 0;
+    let rateLimited = false;
+    let retryAfterMs = 60_000;
+    setControlsDisabled(true);
+    statusEl.textContent = `${fromAuto ? '自動掃描中' : '掃描中'}（${intervalMeta[interval].label}）· 0 / ${jobs.length}`;
+
+    async function scanNext() {
+      while (!rateLimited && !runAbort.signal.aborted && cursor < jobs.length) {
+        const { pair, interval: targetInterval } = jobs[cursor++];
+        try {
+          const data = await fetchScanCandlesCached(pair, targetInterval, runAbort.signal);
+          const step = intervalMeta[targetInterval].stepSec;
+          const isClosed = (time) => isFxBarClosed(time, targetInterval);
+          const pipSize = pipSizes[pair] ?? 0.0001;
+          const scanOpts = {
+            isMetal: metalPairs.has(pair),
+            pipSize,
+            spread: backtestSpreads[pair] ?? pipSize,
+          };
+          let ready = false;
+          for (const kind of kinds) {
+            const result = patternScanners[kind](data, step, asOf, isClosed, scanOpts);
+            ready ||= result.ready;
+            if (result.match) matches.push({ ...result.match, pair, interval: targetInterval, kind });
+          }
+          if (ready) checked++;
+          else unavailable++;
+        } catch (error) {
+          if (runAbort.signal.aborted) return;
+          failed++;
+          if (error.code === 429) {
+            rateLimited = true;
+            if (Number.isFinite(error.retryAfterMs) && error.retryAfterMs > retryAfterMs) {
+              retryAfterMs = error.retryAfterMs;
+            }
           }
         }
-      } finally {
-        clearTimeout(timeout);
-        runAbort.signal.removeEventListener('abort', abortOnStop);
+        if (runAbort.signal.aborted) return;
+        const completed = checked + unavailable + failed;
+        if (completed % 4 === 0 || completed === jobs.length) {
+          statusEl.textContent = `${fromAuto ? '自動掃描中' : '掃描中'}（${intervalMeta[interval].label}）· ${completed} / ${jobs.length}`;
+        }
       }
-      if (runAbort.signal.aborted) return;
-      const completed = checked + unavailable + failed;
-      if (completed % 4 === 0 || completed === jobs.length) {
-        status.textContent = `${fromAuto ? '自動掃描中' : '掃描中'}（${intervalMeta[interval].label}）· ${completed} / ${jobs.length}`;
+    }
+
+    const concurrency = fromAuto ? Math.min(4, jobs.length) : Math.min(6, jobs.length);
+    try {
+      await Promise.all(Array.from({ length: concurrency }, scanNext));
+      if (runAbort.signal.aborted || epoch !== state.epoch) return;
+
+      const newKeys = new Set();
+      if (state.active) {
+        for (const result of matches) {
+          const key = rangeMatchKey(result);
+          if (state.hasBaseline && !state.seenKeys.has(key)) newKeys.add(key);
+          state.seenKeys.add(key);
+        }
+        if (state.seenKeys.size > 400) {
+          state.seenKeys = new Set(matches.map(rangeMatchKey));
+        }
+        state.hasBaseline = true;
+      }
+
+      if (!(fromAuto && rateLimited && checked === 0)) {
+        renderRangeMatches(matches, resultsEl, newKeys);
+      }
+      if (newKeys.size > 0) playScanAlert(soundInputEl);
+
+      const summary = [
+        `${intervalMeta[interval].label} 已判讀 ${checked} / ${jobs.length} 組`,
+        matches.length
+          ? newKeys.size
+            ? `找到 ${matches.length} 個（${newKeys.size} 個新成形）`
+            : `找到 ${matches.length} 個剛成形的${nounLabel}`
+          : `沒找到剛成形的${nounLabel}`,
+      ];
+      if (unavailable) summary.push(`${unavailable} 組資料較舊或不足`);
+      if (failed) summary.push(`${failed} 組載入失敗`);
+      if (rateLimited) summary.push('來源暫時限流');
+      state.lastSummary = summary.join(' · ');
+      statusEl.textContent = state.lastSummary;
+    } finally {
+      if (state.abortController === runAbort) state.abortController = null;
+      if (epoch === state.epoch) {
+        setControlsDisabled(false);
+        if (state.active) {
+          scheduleNext(rateLimited ? Math.max(retryAfterMs, 60_000) : 0);
+        }
       }
     }
   }
 
-  const concurrency = fromAuto ? Math.min(4, jobs.length) : Math.min(6, jobs.length);
-  try {
-    await Promise.all(Array.from({ length: concurrency }, scanNext));
-    if (runAbort.signal.aborted || epoch !== autoScan.epoch) return;
-
-    const newKeys = new Set();
-    if (autoScan.active) {
-      for (const result of matches) {
-        const key = rangeMatchKey(result);
-        if (autoScan.hasBaseline && !autoScan.seenKeys.has(key)) newKeys.add(key);
-        autoScan.seenKeys.add(key);
-      }
-      if (autoScan.seenKeys.size > 400) {
-        autoScan.seenKeys = new Set(matches.map(rangeMatchKey));
-      }
-      autoScan.hasBaseline = true;
-    }
-
-    if (!(fromAuto && rateLimited && checked === 0)) {
-      renderRangeMatches(matches, list, newKeys);
-    }
-    if (newKeys.size > 0) playScanAlert();
-
-    const summary = [
-      `${intervalMeta[interval].label} 已判讀 ${checked} / ${jobs.length} 組`,
-      matches.length
-        ? newKeys.size
-          ? `找到 ${matches.length} 個（${newKeys.size} 個新成形）`
-          : `找到 ${matches.length} 個剛成形的型態`
-        : '沒找到剛成形的型態',
-    ];
-    if (unavailable) summary.push(`${unavailable} 組資料較舊或不足`);
-    if (failed) summary.push(`${failed} 組載入失敗`);
-    if (rateLimited) summary.push('來源暫時限流');
-    autoScan.lastSummary = summary.join(' · ');
-    status.textContent = autoScan.lastSummary;
-  } finally {
-    if (autoScan.abortController === runAbort) autoScan.abortController = null;
-    if (epoch === autoScan.epoch) {
-      setScanControlsDisabled(false);
-      if (autoScan.active) {
-        scheduleNextAutoScan(rateLimited ? Math.max(retryAfterMs, 60_000) : 0);
-      }
+  function handleConfigChange() {
+    state.seenKeys.clear();
+    state.hasBaseline = false;
+    state.lastSummary = '';
+    resultsEl.replaceChildren();
+    resultsEl.hidden = true;
+    if (state.active) {
+      clearTimers();
+      void runScan({ fromAuto: true, force: true });
+    } else {
+      statusEl.textContent = idleStatusText;
     }
   }
+
+  runBtnEl?.addEventListener('click', () => void runScan({ fromAuto: false }));
+  autoBtnEl?.addEventListener('click', () => {
+    if (state.active) {
+      stopAuto(true);
+      return;
+    }
+    unlockScanAudio();
+    state.active = true;
+    state.seenKeys.clear();
+    state.hasBaseline = false;
+    state.lastSummary = '';
+    syncAutoBtn();
+    void runScan({ fromAuto: true, force: true });
+  });
+  patternSelectEl?.addEventListener('change', handleConfigChange);
+  for (const input of intervalInputsEl) {
+    input.addEventListener('change', handleConfigChange);
+  }
+
+  return { runScan, stopAuto };
 }
 
-function handleScanConfigChange() {
-  const list = $('range-scan-results');
-  autoScan.seenKeys.clear();
-  autoScan.hasBaseline = false;
-  autoScan.lastSummary = '';
-  list.replaceChildren();
-  list.hidden = true;
-  if (autoScan.active) {
-    clearAutoScanTimers();
-    void runRangeScan({ fromAuto: true, force: true });
-  } else {
-    $('range-scan-status').textContent = '使用已收盤的 K 線掃描剛成形的型態（支援 SMC 獵殺＋FVG 待回踩 S1 與回踩進場 S2，可開啟自動持續掃描）。';
-  }
-}
-
-$('range-scan-run').addEventListener('click', () => void runRangeScan({ fromAuto: false }));
-scanAutoBtn.addEventListener('click', () => {
-  if (autoScan.active) {
-    stopAutoScan(true);
-    return;
-  }
-  unlockScanAudio();
-  autoScan.active = true;
-  autoScan.seenKeys.clear();
-  autoScan.hasBaseline = false;
-  autoScan.lastSummary = '';
-  syncAutoScanButton();
-  void runRangeScan({ fromAuto: true, force: true });
+createPatternScanner({
+  intervalInputsEl: stratScanIntervalInputs,
+  patternSelectEl: stratScanPatternInput,
+  runBtnEl: stratScanRunBtn,
+  autoBtnEl: stratScanAutoBtn,
+  soundInputEl: stratScanSoundInput,
+  statusEl: stratScanStatusEl,
+  resultsEl: stratScanResultsEl,
+  resolveKinds: (pattern) => (pattern === 'all-strat' ? strategyPatternKinds : [pattern]),
+  nounLabel: '策略訊號',
+  idleStatusText: '使用已收盤 K 線巡檢 14 組外匯與金銀：預設「★ 智慧自適應」自動剔除冷盤連敗商品並分流派駐方案一 SMC／方案二 亞盤 ORB／方案三 三重 ST（支援自動持續掃描）。',
 });
-scanPatternInput.addEventListener('change', handleScanConfigChange);
-for (const input of scanIntervalInputs) {
-  input.addEventListener('change', handleScanConfigChange);
-}
+
+createPatternScanner({
+  intervalInputsEl: scanIntervalInputs,
+  patternSelectEl: scanPatternInput,
+  runBtnEl: scanRunBtn,
+  autoBtnEl: scanAutoBtn,
+  soundInputEl: scanSoundInput,
+  statusEl: scanStatusEl,
+  resultsEl: scanResultsEl,
+  resolveKinds: (pattern) => (pattern === 'all-basic' || pattern === 'all' ? basicPatternKinds : [pattern]),
+  nounLabel: '基礎型態',
+  idleStatusText: '使用已收盤 K 線掃描 14 組商品剛成形的基礎技術型態：橫盤箱型、上升／下降三角形、破底翻／破頂翻、回後買上漲（點選自動畫出支撐壓力與滿足點）。',
+});
 apiKeyToggle.addEventListener('click', () => {
   apiKeyPanel.hidden = !apiKeyPanel.hidden;
   if (!apiKeyPanel.hidden) {

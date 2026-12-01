@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261201all14">
+  <link rel="stylesheet" href="./style.css?v=20261201split">
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261201all14"></script>
-  <script defer src="./app.js?v=20261201all14"></script>
+  <script defer src="./range-scan.js?v=20261201split"></script>
+  <script defer src="./app.js?v=20261201split"></script>
 </head>
 <body>
   <header class="site-header">
@@ -25,9 +25,43 @@
       <h1>外匯技術分析</h1>
       <p id="refresh-note">每 1 秒自動更新（即時串流）</p>
     </div>
-    <section class="range-scan" aria-labelledby="range-scan-heading">
+    <section class="range-scan strategy-scan" aria-labelledby="strat-scan-heading">
       <div class="range-scan-head">
-        <h2 id="range-scan-heading">型態掃描</h2>
+        <h2 id="strat-scan-heading"><span class="scan-badge scan-badge-strat">1:3 策略</span>方案一二三 ＆ 智慧掃描</h2>
+        <fieldset class="range-scan-periods">
+          <legend>掃描週期</legend>
+          <label class="indicator"><input type="radio" name="strat-scan-interval" value="1m">1 分</label>
+          <label class="indicator"><input type="radio" name="strat-scan-interval" value="3m">3 分</label>
+          <label class="indicator"><input type="radio" name="strat-scan-interval" value="5m" checked>5 分</label>
+          <label class="indicator"><input type="radio" name="strat-scan-interval" value="15m">15 分</label>
+          <label class="indicator"><input type="radio" name="strat-scan-interval" value="30m">30 分</label>
+          <label class="indicator"><input type="radio" name="strat-scan-interval" value="1h">1 小時</label>
+          <label class="indicator"><input type="radio" name="strat-scan-interval" value="4h">4 小時</label>
+        </fieldset>
+        <div class="select-wrap compact-select">
+          <select id="strat-scan-pattern" aria-label="策略與智慧掃描模式">
+            <option value="auto-signal" selected>★ 智慧自適應 · FX分流＋金銀專屬（含熔斷）</option>
+            <option value="all-strat">全部策略訊號（方案一＋二＋三）</option>
+            <option value="smc-bull">方案一 · SMC 獵殺＋FVG 做多 ★</option>
+            <option value="smc-bear">方案一 · SMC 獵殺＋FVG 做空 ★</option>
+            <option value="orb-bull">方案二 · 亞盤箱型 ORB 做多（金銀強 ★）</option>
+            <option value="orb-bear">方案二 · 亞盤箱型 ORB 做空（金銀強 ★）</option>
+            <option value="st3-bull">方案三 · 三重 ST 共振做多 ★</option>
+            <option value="st3-bear">方案三 · 三重 ST 共振做空 ★</option>
+          </select>
+        </div>
+        <div class="range-scan-actions">
+          <button type="button" class="button button-teal-solid" id="strat-scan-run">掃描剛成形</button>
+          <button type="button" class="button" id="strat-scan-auto" aria-pressed="false">自動持續掃描</button>
+          <label class="indicator"><input type="checkbox" id="strat-scan-sound" checked>提示音</label>
+        </div>
+      </div>
+      <p id="strat-scan-status" class="range-scan-status" role="status">使用已收盤 K 線巡檢 14 組外匯與金銀：預設「★ 智慧自適應」自動剔除冷盤連敗商品並分流派駐方案一 SMC／方案二 亞盤 ORB／方案三 三重 ST（支援自動持續掃描）。</p>
+      <ul id="strat-scan-results" class="range-scan-results" aria-label="方案一二三與智慧掃描結果" hidden></ul>
+    </section>
+    <section class="range-scan basic-scan" aria-labelledby="range-scan-heading">
+      <div class="range-scan-head">
+        <h2 id="range-scan-heading"><span class="scan-badge scan-badge-basic">基礎型態</span>經典技術分析掃描</h2>
         <fieldset class="range-scan-periods">
           <legend>掃描週期</legend>
           <label class="indicator"><input type="radio" name="scan-interval" value="1m">1 分</label>
@@ -39,20 +73,13 @@
           <label class="indicator"><input type="radio" name="scan-interval" value="4h">4 小時</label>
         </fieldset>
         <div class="select-wrap compact-select">
-          <select id="range-scan-pattern" aria-label="掃描型態">
-            <option value="all">全部型態</option>
-            <option value="auto-signal">★ 智慧自適應 · FX分流＋金銀專屬（含熔斷）</option>
-            <option value="smc-bull">方案一 · SMC 獵殺＋FVG 做多 ★</option>
-            <option value="smc-bear">方案一 · SMC 獵殺＋FVG 做空 ★</option>
-            <option value="orb-bull">方案二 · 亞盤箱型 ORB 做多（金銀強 ★）</option>
-            <option value="orb-bear">方案二 · 亞盤箱型 ORB 做空（金銀強 ★）</option>
-            <option value="st3-bull">方案三 · 三重 ST 共振做多 ★</option>
-            <option value="st3-bear">方案三 · 三重 ST 共振做空 ★</option>
+          <select id="range-scan-pattern" aria-label="基礎技術型態">
+            <option value="all-basic" selected>全部基礎型態（6 種結構）</option>
             <option value="box">橫盤箱型</option>
             <option value="ascending-triangle">上升三角形</option>
             <option value="descending-triangle">下降三角形</option>
-            <option value="false-breakdown">破底翻</option>
-            <option value="false-breakout">破頂翻</option>
+            <option value="false-breakdown">破底翻（A1 站回／A2 突破）</option>
+            <option value="false-breakout">破頂翻（A1 跌回／A2 跌破）</option>
             <option value="pullback-buy">回後買上漲</option>
           </select>
         </div>
@@ -62,8 +89,8 @@
           <label class="indicator"><input type="checkbox" id="range-scan-sound" checked>提示音</label>
         </div>
       </div>
-      <p id="range-scan-status" class="range-scan-status" role="status">使用已收盤 K 線掃描剛成形訊號（含智慧自適應盤態分流、方案一 SMC、方案二 金銀亞盤 ORB、方案三 三重 ST，支援自動持續掃描）。</p>
-      <ul id="range-scan-results" class="range-scan-results" aria-label="型態掃描結果" hidden></ul>
+      <p id="range-scan-status" class="range-scan-status" role="status">使用已收盤 K 線掃描 14 組商品剛成形的基礎技術型態：橫盤箱型、上升／下降三角形、破底翻／破頂翻、回後買上漲（點選自動畫出支撐壓力與滿足點）。</p>
+      <ul id="range-scan-results" class="range-scan-results" aria-label="基礎技術分析掃描結果" hidden></ul>
     </section>
     <section class="workspace" aria-label="外匯行情圖表">
       <div class="toolbar">
@@ -402,10 +429,10 @@
           <div class="guide-step-grid">
             <article class="guide-card">
               <span class="guide-step-num">STEP 1 · 挑商品</span>
-              <h3>開啟「智慧自適應」全自動掃描</h3>
-              <p>在最上方<strong>「型態掃描」</strong>選擇週期 <code>5 分</code>，型態選 <strong>「★ 智慧自適應 · FX分流＋金銀專屬（含熔斷）」</strong>，按下<strong>「掃描剛成形」</strong>或開啟<strong>「自動持續掃描」</strong>。</p>
+              <h3>開啟「方案一二三 ＆ 智慧掃描」</h3>
+              <p>網站最上方分為<strong>「方案一二三 ＆ 智慧掃描」</strong>與<strong>「經典技術分析掃描」</strong>兩座獨立面板。實戰建議在第一座策略掃描選週期 <code>5 分</code>、預設<strong>「★ 智慧自適應」</strong>，按下<strong>「掃描剛成形」</strong>或開啟<strong>「自動持續掃描」</strong>。</p>
               <ul>
-                <li>系統會自動巡檢 12 組外匯 ＋ 黃金／白銀共 14 組商品。</li>
+                <li>系統會自動巡檢 12 組外匯 ＋ 黃金／白銀共 14 組商品（兩座掃描器共用快取，可同時開啟互不卡頓）。</li>
                 <li>自動<strong>剔除近期連敗的冷盤亂震商品</strong>，只挑出當下勝率領先引擎剛成形的訊號，新訊號會標示 <code>NEW</code> 並響提示音。</li>
               </ul>
             </article>
@@ -470,8 +497,8 @@
                 </ul>
               </article>
               <article class="guide-card">
-                <h3>經典技術型態掃描（輔助參考）</h3>
-                <p>型態掃描同時保留 6 種純價格結構型態，點選結果會自動在圖表畫出頸線、支撐壓力與等幅滿足點：</p>
+                <h3>經典技術分析掃描（獨立第二面板）</h3>
+                <p>第二座<strong>「基礎型態 · 經典技術分析掃描」</strong>專責掃描 6 種純 K 線價格結構，點選結果會自動在主圖畫出頸線、支撐壓力與等幅滿足點：</p>
                 <ul>
                   <li><strong>橫盤箱型</strong>：上下緣交替碰觸各兩次之收斂箱體。</li>
                   <li><strong>上升／下降三角形</strong>：水平頸線搭配高低點收斂。</li>
@@ -534,11 +561,11 @@
               </ol>
             </article>
             <article class="guide-card">
-              <h3>🔍 自動持續掃描與跨視窗盯盤</h3>
+              <h3>🔍 雙軌自動持續掃描與跨視窗盯盤</h3>
               <ul>
-                <li>在上方型態掃描按下<strong>「自動持續掃描」</strong>後，系統會依所選週期定時重掃全部 14 組商品（例如 5 分線每 30 秒自動巡檢一次並顯示倒數）。</li>
-                <li>只要偵測到<strong>剛收盤新成形</strong>的型態，會自動置頂標示綠底 <code>NEW</code> 並發出雙音提示音（可取消勾選「提示音」靜音）。</li>
-                <li>點擊任一筆掃描結果，主圖會自動切換過去、切到對應策略面板，並把進場／SL／3R 直接填進下單試算列。</li>
+                <li><strong>方案一二三 ＆ 智慧掃描</strong>與<strong>經典技術分析掃描</strong>可分別獨立設定不同週期（例如 5 分線掃智慧策略、15 分線掃三角形／破底翻）並各自開啟<strong>「自動持續掃描」</strong>。</li>
+                <li>只要偵測到<strong>剛收盤新成形</strong>的訊號或型態，會自動置頂標示綠底 <code>NEW</code> 並發出雙音提示音（可各自獨立開關「提示音」）。</li>
+                <li>點選「策略掃描」結果會自動切換策略面板並帶入進場／SL／3R；點選「基礎型態」結果則會在主圖畫出箱型／頸線與等幅滿足點。</li>
               </ul>
             </article>
           </div>
