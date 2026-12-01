@@ -2212,6 +2212,7 @@ function playScanAlert() {
 }
 
 function autoScanIntervalMs(stepSec) {
+  if (stepSec === 180) return 10_000;
   if (stepSec === 300) return 30_000;
   return Math.max(10_000, Math.round((stepSec * 1_000) / 6));
 }
