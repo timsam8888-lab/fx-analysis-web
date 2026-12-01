@@ -1975,15 +1975,112 @@ async function fetchKrakenOlderBars(pair, interval, oldestBar, { maxCalls = 8, t
   return [...collected.values()].sort((a, b) => compareTime(a.time, b.time));
 }
 
-const okxMetalIndexIds = { 'XAU/USD': 'XAU-USD', 'XAG/USD': 'XAG-USD' };
+const gainsPairIndices = {
+  'EUR/USD': 21,
+  'USD/JPY': 22,
+  'GBP/USD': 23,
+  'USD/CHF': 24,
+  'AUD/USD': 25,
+  'USD/CAD': 26,
+  'NZD/USD': 27,
+  'EUR/GBP': 30,
+  'XAU/USD': 90,
+  'XAG/USD': 91,
+  'USD/SGD': 93,
+  'USD/MXN': 98,
+};
+const gainsResByInterval = {
+  '1m': '1', '3m': '3', '5m': '5', '15m': '15',
+  '30m': '30', '1h': '60', '4h': '240', '1d': '1440',
+};
+const okxSpotIndexIds = {
+  'USD/HKD': 'USD-HKD',
+  'XAU/USD': 'XAU-USD',
+  'XAG/USD': 'XAG-USD',
+  'AUD/USD': 'AUD-USD',
+  'EUR/USD': 'EUR-USD',
+  'USD/JPY': 'USD-JPY',
+};
 const okxBarByInterval = {
   '1m': '1m', '3m': '3m', '5m': '5m', '15m': '15m',
   '30m': '30m', '1h': '1H', '4h': '4H', '1d': '1Dutc',
 };
 const gateMetalIndexIds = { 'XAU/USD': 'index_XAU_USDT', 'XAG/USD': 'index_XAG_USDT' };
 
-async function fetchOkxMetalOlderBars(pair, interval, oldestBar, { maxCalls = 5, targetBars = 600, signal } = {}) {
-  const instId = okxMetalIndexIds[pair];
+async function fetchGainsRawTable(pairIdx, fromSec, toSec, resStr, signal) {
+  const url = `https://backend-pricing.eu.gains.trade/charts/${pairIdx}/${Math.max(0, Math.floor(fromSec))}/${Math.max(1, Math.floor(toSec))}/${resStr}`;
+  const response = await fetch(url, { signal });
+  if (!response.ok) return [];
+  const payload = await response.json().catch(() => null);
+  return Array.isArray(payload?.table) ? payload.table : [];
+}
+
+async function fetchGainsOlderBars(pair, interval, oldestBar, { targetBars = 900, signal } = {}) {
+  const resStr = gainsResByInterval[interval];
+  const isUsdSekCross = pair === 'USD/SEK';
+  const directIdx = gainsPairIndices[pair];
+  if (!resStr || (!isUsdSekCross && directIdx == null) || !oldestBar) return [];
+
+  const meta = intervalMeta[interval];
+  const stepSec = meta.intraday ? meta.stepSec : 86_400;
+  const oldestSec = typeof oldestBar.time === 'number'
+    ? oldestBar.time
+    : Math.floor(Date.parse(`${oldestBar.time}T00:00:00Z`) / 1_000);
+
+  const endSec = meta.intraday ? findPrevOpenEndSec(oldestSec, stepSec, interval) - 1 : (oldestSec - 86_400);
+  // Add 45% calendar buffer so weekends inside multi-week windows still yield >= targetBars open candles
+  const spanBars = Math.max(240, Math.ceil(targetBars * 1.45));
+  const startSec = Math.max(0, endSec - spanBars * stepSec);
+
+  let rawRows = [];
+  if (isUsdSekCross) {
+    // Exact triangular FX identity: USD/SEK = (EUR/SEK [94]) / (EUR/USD [21])
+    const [sekTable, usdTable] = await Promise.all([
+      fetchGainsRawTable(94, startSec, endSec, resStr, signal),
+      fetchGainsRawTable(21, startSec, endSec, resStr, signal),
+    ]);
+    if (!sekTable.length || !usdTable.length) return [];
+    const usdByTime = new Map();
+    for (const u of usdTable) {
+      if (Number.isFinite(u?.time) && u.open > 0 && u.close > 0) usdByTime.set(u.time, u);
+    }
+    for (const s of sekTable) {
+      const u = usdByTime.get(s?.time);
+      if (!u || !(s.open > 0 && s.close > 0 && s.high >= s.low)) continue;
+      const open = s.open / u.open;
+      const close = s.close / u.close;
+      const midU = (u.open + u.close) / 2;
+      const high = Math.max(open, close, s.high / midU);
+      const low = Math.min(open, close, s.low / midU);
+      rawRows.push({ time: s.time, open, high, low, close });
+    }
+  } else {
+    rawRows = await fetchGainsRawTable(directIdx, startSec, endSec, resStr, signal);
+  }
+
+  if (!rawRows.length) return [];
+  const byTime = new Map();
+  for (const row of rawRows) {
+    const tsMs = Number(row?.time);
+    const open = Number(row?.open);
+    const high = Number(row?.high);
+    const low = Number(row?.low);
+    const close = Number(row?.close);
+    if (!Number.isFinite(tsMs) || ![open, high, low, close].every((v) => Number.isFinite(v) && v > 0) || high < low) continue;
+    const tsSec = Math.floor(tsMs / 1_000);
+    const time = meta.intraday
+      ? Math.floor(tsSec / stepSec) * stepSec
+      : new Date(tsMs).toISOString().slice(0, 10);
+    if (isFxBarClosed(time, interval)) continue;
+    if (compareTime(time, oldestBar.time) < 0) {
+      byTime.set(time, { time, open, high, low, close, volume: 0 });
+    }
+  }
+  return [...byTime.values()].sort((a, b) => compareTime(a.time, b.time));
+}
+
+async function fetchOkxSpotOlderBars(pair, interval, oldestBar, { maxCalls = 5, targetBars = 750, signal } = {}) {
+  const instId = okxSpotIndexIds[pair];
   const okxBar = okxBarByInterval[interval];
   if (!instId || !okxBar || !oldestBar) return [];
   const meta = intervalMeta[interval];
@@ -2082,20 +2179,29 @@ async function fetchGateMetalOlderBars(pair, interval, oldestBar, { targetBars =
   return candles.filter((b) => compareTime(b.time, oldestBar.time) < 0);
 }
 
-async function fetchMetalOlderBars(pair, interval, oldestBar, opts = {}) {
-  if (!metalPairs.has(pair) || !oldestBar) return [];
-  try {
-    const okxBars = await fetchOkxMetalOlderBars(pair, interval, oldestBar, opts);
-    if (okxBars.length) return okxBars;
-  } catch (error) {
-    if (opts.signal?.aborted || error.name === 'AbortError') throw error;
+async function fetchUniversalOlderBars(pair, interval, oldestBar, { maxCalls = 5, targetBars = 750, signal } = {}) {
+  if (!oldestBar) return [];
+  const isMetal = metalPairs.has(pair);
+  const providers = isMetal
+    ? [
+        () => fetchOkxSpotOlderBars(pair, interval, oldestBar, { maxCalls, targetBars, signal }),
+        () => fetchGainsOlderBars(pair, interval, oldestBar, { targetBars, signal }),
+        () => fetchGateMetalOlderBars(pair, interval, oldestBar, { targetBars, signal }),
+      ]
+    : [
+        () => fetchGainsOlderBars(pair, interval, oldestBar, { targetBars, signal }),
+        () => fetchOkxSpotOlderBars(pair, interval, oldestBar, { maxCalls, targetBars, signal }),
+        () => (krakenPairs[pair] ? fetchKrakenOlderBars(pair, interval, oldestBar, { maxCalls: 8, targetBars: Math.min(targetBars, 260), signal }) : []),
+      ];
+  for (const runProvider of providers) {
+    try {
+      const barsFound = await runProvider();
+      if (Array.isArray(barsFound) && barsFound.length) return barsFound;
+    } catch (error) {
+      if (signal?.aborted || error.name === 'AbortError') throw error;
+    }
   }
-  try {
-    return await fetchGateMetalOlderBars(pair, interval, oldestBar, opts);
-  } catch (error) {
-    if (opts.signal?.aborted || error.name === 'AbortError') throw error;
-    return [];
-  }
+  return [];
 }
 
 async function fetchOlderBarsBefore(pair, interval, source, oldestBar) {
@@ -2122,20 +2228,11 @@ async function fetchOlderBarsBefore(pair, interval, source, oldestBar) {
       const res = await fetchTwelveData(pair, interval, tdKey || 'demo', undefined, endDate);
       const strictlyOlder = res.candles.filter((b) => compareTime(b.time, oldestBar.time) < 0);
       if (strictlyOlder.length) return strictlyOlder;
-    } catch { /* fall back to archive providers */ }
+    } catch { /* fall back to universal archive providers */ }
   }
 
-  if (metalPairs.has(pair)) {
-    const metalOlder = await fetchMetalOlderBars(pair, interval, oldestBar, { maxCalls: 5, targetBars: 600 });
-    if (metalOlder.length) return metalOlder;
-  }
-
-  if (krakenPairs[pair]) {
-    try {
-      const krakenOlder = await fetchKrakenOlderBars(pair, interval, oldestBar, { maxCalls: 8, targetBars: 240 });
-      if (krakenOlder.length) return krakenOlder;
-    } catch { /* fall back to biquote */ }
-  }
+  const archiveOlder = await fetchUniversalOlderBars(pair, interval, oldestBar, { maxCalls: 5, targetBars: 750 });
+  if (archiveOlder.length) return archiveOlder;
 
   try {
     const toIso = new Date((oldestSec - 1) * 1_000).toISOString();
@@ -3125,8 +3222,8 @@ async function loadCandles(pair, interval, source, signal, fullReload) {
 
   if (source === 'biquote') {
     let result = await fetchBiquote(pair, interval, signal, { limitOverride: biquoteLimit });
-    if (fullReload && metalPairs.has(pair) && targetBackfill > 0 && result.candles.length > 0 && result.candles.length < targetBackfill) {
-      const older = await fetchMetalOlderBars(pair, interval, result.candles[0], {
+    if (fullReload && targetBackfill > 0 && result.candles.length > 0 && result.candles.length < targetBackfill) {
+      const older = await fetchUniversalOlderBars(pair, interval, result.candles[0], {
         maxCalls: 5,
         targetBars: targetBackfill - result.candles.length,
         signal,
@@ -3159,49 +3256,28 @@ async function loadCandles(pair, interval, source, signal, fullReload) {
     if (!result) {
       result = await fetchBiquote(pair, interval, signal, { limitOverride: biquoteLimit });
     }
-    if (fullReload && targetBackfill > 0 && result.candles.length < targetBackfill && (tdKey || twelveDataTrialPairs.has(pair))) {
-      try {
-        const tdRes = await fetchTwelveData(pair, interval, tdKey || 'demo', signal);
-        const firstTime = result.candles[0]?.time;
-        const older = tdRes.candles.filter((b) => compareTime(b.time, firstTime) < 0);
-        if (older.length) {
-          result = { ...result, candles: [...older, ...result.candles].slice(-targetBackfill) };
-        }
-      } catch { /* keep primary provider bars */ }
-    } else if (
-      fullReload
-      && metalPairs.has(pair)
-      && targetBackfill > 0
-      && result.candles.length > 0
-      && result.candles.length < targetBackfill
-    ) {
-      const older = await fetchMetalOlderBars(pair, interval, result.candles[0], {
-        maxCalls: 5,
-        targetBars: targetBackfill - result.candles.length,
-        signal,
-      });
-      if (older.length) {
-        result = { ...result, candles: [...older, ...result.candles].slice(-targetBackfill) };
+    if (fullReload && targetBackfill > 0 && result.candles.length > 0 && result.candles.length < targetBackfill) {
+      let backfilled = false;
+      if (tdKey || twelveDataTrialPairs.has(pair)) {
+        try {
+          const tdRes = await fetchTwelveData(pair, interval, tdKey || 'demo', signal);
+          const firstTime = result.candles[0]?.time;
+          const older = tdRes.candles.filter((b) => compareTime(b.time, firstTime) < 0);
+          if (older.length) {
+            result = { ...result, candles: [...older, ...result.candles].slice(-targetBackfill) };
+            backfilled = true;
+          }
+        } catch { /* fall back to universal archive */ }
       }
-    } else if (
-      fullReload
-      && result.providerLabel === 'Kraken 現貨'
-      && krakenPairs[pair]
-      && interval !== '1d'
-      && result.candles.length > 0
-      && result.candles.length < 480
-    ) {
-      try {
-        const older = await fetchKrakenOlderBars(pair, interval, result.candles[0], {
-          maxCalls: 6,
-          targetBars: 260,
+      if (!backfilled && result.candles.length < targetBackfill) {
+        const older = await fetchUniversalOlderBars(pair, interval, result.candles[0], {
+          maxCalls: 5,
+          targetBars: targetBackfill - result.candles.length,
           signal,
         });
         if (older.length) {
-          result = { ...result, candles: [...older, ...result.candles] };
+          result = { ...result, candles: [...older, ...result.candles].slice(-targetBackfill) };
         }
-      } catch (error) {
-        if (signal?.aborted || error.name === 'AbortError') throw error;
       }
     }
     return result;
