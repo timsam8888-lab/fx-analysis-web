@@ -6,6 +6,8 @@
   if (!status) return;
   const period = $('strategy-window');
   const scope = $('strategy-scope');
+  const rrSelect = $('strategy-rr');
+  const sizingSelect = $('strategy-sizing');
   const refresh = $('strategy-refresh');
   const table = $('strategy-table');
   const topTwo = $('strategy-top-two');
@@ -20,13 +22,49 @@
     minute: '2-digit', hourCycle: 'h23',
   });
   const when = seconds => clock.format(seconds * 1000);
-  const empty = () => ({ filled: 0, wins: 0, closed: 0, open: 0, net: 0 });
+  const empty = () => ({ filled: 0, wins: 0, closed: 0, open: 0, net: 0, netR: 0 });
   const percent = row => row.closed ? (100 * row.wins / row.closed).toFixed(1) + '%' : '—';
-  const profit = value => Math.abs(value) < 0.00005 ? '0.0000u' : (value < 0 ? '−' : '+') + Math.abs(value).toFixed(4) + 'u';
   const make = (type, text) => Object.assign(document.createElement(type), { textContent: text });
   let snapshot;
   let busy = false;
   let updateFailed = false;
+
+  // Sync initial leaderboard RR with user's saved target RR if available
+  try {
+    const savedRr = localStorage.getItem('fx_target_rr_v1');
+    if (savedRr && rrSelect && [...rrSelect.options].some(o => o.value === savedRr)) {
+      rrSelect.value = savedRr;
+    }
+  } catch {}
+
+  function getRiskUnit() {
+    const val = sizingSelect?.value || 'notional';
+    if (val.startsWith('risk-')) {
+      const n = Number(val.slice(5));
+      if (Number.isFinite(n) && n > 0) return n;
+    }
+    return null;
+  }
+
+  function profit(value) {
+    const riskU = getRiskUnit();
+    const digits = riskU ? 2 : 4;
+    const eps = riskU ? 0.005 : 0.00005;
+    return Math.abs(value) < eps ? (0).toFixed(digits) + 'u' : (value < 0 ? '−' : '+') + Math.abs(value).toFixed(digits) + 'u';
+  }
+
+  function getActiveWindows() {
+    if (!snapshot) return null;
+    const rrKey = rrSelect?.value || '1.5';
+    return snapshot.byRr?.[rrKey] || snapshot.windows;
+  }
+
+  function calcDisplayNet(row) {
+    if (!row) return 0;
+    const riskU = getRiskUnit();
+    if (riskU !== null && Number.isFinite(row.netR)) return row.netR * riskU;
+    return row.net ?? 0;
+  }
 
   function include(pair, strategy) {
     const metal = pair.startsWith('XA');
@@ -36,12 +74,13 @@
     return true;
   }
 
-  const rankByNet = (a, b) => b.net - a.net || b.closed - a.closed || a.id - b.id;
+  const rankByNet = (a, b) => b.displayNet - a.displayNet || b.closed - a.closed || a.id - b.id;
 
   function summarize(hours) {
-    const totals = Array.from({ length: 7 }, () => empty());
+    const activeWindows = getActiveWindows();
+    const totals = Array.from({ length: 7 }, () => ({ ...empty(), displayNet: 0 }));
     const pairs = [...listedPairs].filter(pair => include(pair, 1))
-      .map(pair => [pair, snapshot.windows[hours][pair]]);
+      .map(pair => [pair, activeWindows?.[hours]?.[pair]]);
     const leaders = new Map();
     let bestTrade = null;
     for (const [pair, data] of pairs) {
@@ -49,8 +88,15 @@
       for (let i = 1; i <= 6; i++) {
         const row = data?.[i];
         if (!row || !include(pair, i)) continue;
-        for (const key of Object.keys(totals[i])) totals[i][key] += row[key];
-        if (row.closed) eligible.push({ ...row, id: i, pair });
+        const displayNet = calcDisplayNet(row);
+        totals[i].filled += row.filled;
+        totals[i].wins += row.wins;
+        totals[i].closed += row.closed;
+        totals[i].open += row.open;
+        totals[i].net += row.net;
+        totals[i].netR += (row.netR ?? 0);
+        totals[i].displayNet += displayNet;
+        if (row.closed) eligible.push({ ...row, displayNet, id: i, pair });
       }
       const ranks = eligible.sort(rankByNet).slice(0, 2);
       leaders.set(pair, ranks);
@@ -68,6 +114,7 @@
   }
 
   function drawTopTwo(summaries) {
+    const activeWindows = getActiveWindows();
     const body = topTwo.tBodies[0];
     body.replaceChildren();
     for (const [pair] of summaries[24].pairs) {
@@ -75,7 +122,7 @@
       productHeading(tr, pair);
       for (const hours of intervals) {
         const td = tr.insertCell();
-        if (!snapshot.windows[hours][pair]) {
+        if (!activeWindows?.[hours]?.[pair]) {
           td.textContent = '等待更新';
           continue;
         }
@@ -87,15 +134,15 @@
         const list = document.createElement('ol');
         for (const entry of ranked) {
           const item = document.createElement('li');
-          const result = make('b', profit(entry.net));
-          result.dataset.profit = entry.net > 0 ? 'positive' : entry.net < 0 ? 'negative' : 'flat';
+          const result = make('b', profit(entry.displayNet));
+          result.dataset.profit = entry.displayNet > 0 ? 'positive' : entry.displayNet < 0 ? 'negative' : 'flat';
           item.append(make('b', '方案' + labels[entry.id]), ' ', result,
             make('span', `${entry.closed} 筆已平倉 · 勝率 ${percent(entry)}`));
           list.append(item);
         }
         td.append(list);
         if (ranked.length < 2) td.append(make('span', '僅一套方案有平倉'));
-        if (ranked[0].net <= 0) td.append(make('span', '本區間無獲利方案'));
+        if (ranked[0].displayNet <= 0) td.append(make('span', '本區間無獲利方案'));
       }
     }
   }
@@ -107,8 +154,9 @@
       return;
     }
     if (best) td.dataset.best = 'true';
-    const value = make('strong', row.closed ? profit(row.net) : '—');
-    value.dataset.profit = row.net > 0 ? 'positive' : row.net < 0 ? 'negative' : 'flat';
+    const netVal = row.displayNet ?? calcDisplayNet(row);
+    const value = make('strong', row.closed ? profit(netVal) : '—');
+    value.dataset.profit = netVal > 0 ? 'positive' : netVal < 0 ? 'negative' : 'flat';
     td.append(value, make('span', `${row.filled} 筆 · 勝率 ${percent(row)}`));
     if (row.open) td.append(make('span', `${row.open} 筆未平倉`));
   }
@@ -116,17 +164,21 @@
   function render() {
     if (!snapshot) return;
     const hours = Number(period.querySelector(':checked').value);
+    const rrKey = rrSelect?.value || '1.5';
+    const hasSelectedRr = Boolean(snapshot.byRr?.[rrKey]);
+    const activeRr = hasSelectedRr ? rrKey : String(snapshot.settings?.rr ?? 1.5);
+    const riskU = getRiskUnit();
     const summaries = Object.fromEntries(intervals.map(h => [h, summarize(h)]));
     drawTopTwo(summaries);
     winners.replaceChildren(...intervals.map(h => {
       const card = make('div', '');
       card.className = 'strategy-winner';
       const { best, bestTrade } = summaries[h];
-      card.append(make('span', h + ' 小時'));
+      card.append(make('span', `${h} 小時 · 1:${activeRr}`));
       if (best) {
-        card.append(make('strong', `${labels[best.id]} · ${profit(best.net)}`),
+        card.append(make('strong', `${labels[best.id]} · ${profit(best.displayNet)}`),
           make('span', `${best.filled} 筆成交 · ${best.closed} 筆已平倉 · 勝率 ${percent(best)}`),
-          make('span', `商品最高 ${bestTrade.pair}／方案${bestTrade.id}（${profit(bestTrade.net)}）`));
+          make('span', `商品最高 ${bestTrade.pair}／方案${bestTrade.id}（${profit(bestTrade.displayNet)}）`));
       } else card.append(make('strong', '沒有已平倉交易'));
       return card;
     }));
@@ -143,22 +195,29 @@
         continue;
       }
       const leader = leaders.get(pair)[0]?.id;
-      for (let i = 1; i <= 6; i++) drawCell(tr, include(pair, i) ? rows[i] : null, i === leader && rows[i].net > 0);
+      for (let i = 1; i <= 6; i++) {
+        const cellRow = include(pair, i) ? rows[i] : null;
+        drawCell(tr, cellRow, i === leader && calcDisplayNet(cellRow) > 0);
+      }
     }
     table.tFoot.replaceChildren();
     const footer = table.tFoot.insertRow();
     const totalLabel = make('th', '合計');
     totalLabel.scope = 'row';
     footer.append(totalLabel);
-    for (let i = 1; i <= 6; i++) drawCell(footer, totals[i], best?.id === i && best.net > 0);
-    const { balance, margin, leverage, notional, rr } = snapshot.settings;
-    $('strategy-settings').textContent = `本金 ${balance}u · 每筆保證金 ${margin}u · ${leverage} 倍槓桿 · 固定名目部位 ${notional}u · 固定停利 ${rr}R · ${snapshot.provider} 五分 K`;
+    for (let i = 1; i <= 6; i++) drawCell(footer, totals[i], best?.id === i && best.displayNet > 0);
+    const { balance, margin, leverage, notional } = snapshot.settings;
+    const sizingDesc = riskU
+      ? `固定每筆停損風險 ${riskU}u（按 R 倍數換算）`
+      : `本金 ${balance}u · 每筆保證金 ${margin}u · ${leverage} 倍槓桿 · 固定名目部位 ${notional}u`;
+    $('strategy-settings').textContent = `${sizingDesc} · 固定停利 1:${activeRr} · ${snapshot.provider} 五分 K`;
     $('strategy-window-caption').textContent = `${when(snapshot.cutoff - hours * 3600)} 至 ${when(snapshot.cutoff)}（台灣時間）`;
     const age = Date.now() / 1000 - snapshot.generatedAt;
     const lastBar = Math.max(...[...listedPairs].map(pair => snapshot.latestBars[pair]).filter(Number.isFinite));
     const covered = coverage(snapshot);
     const notes = [];
     if (updateFailed) notes.push('暫時無法取得新結果，顯示上次資料');
+    if (!hasSelectedRr && rrKey !== activeRr) notes.push(`排程更新中，暫顯示 1:${activeRr}`);
     if (age > 50 * 60) notes.push('更新延遲');
     if (covered < listedPairs.size) notes.push(`${covered}/${listedPairs.size} 個商品已有資料`);
     status.textContent = [...notes, `計算截止 ${when(snapshot.cutoff)}`, `最近行情 ${when(lastBar)}`, '每 30 分鐘排程更新'].join(' · ');
@@ -181,8 +240,22 @@
   }
 
   function useSnapshot(candidate) {
-    if (candidate && (!snapshot || candidate.generatedAt > snapshot.generatedAt ||
-      (candidate.generatedAt === snapshot.generatedAt && coverage(candidate) > coverage(snapshot)))) snapshot = candidate;
+    if (!candidate) return;
+    if (!snapshot) {
+      snapshot = candidate;
+      return;
+    }
+    const candHasMulti = Boolean(candidate.byRr);
+    const curHasMulti = Boolean(snapshot.byRr);
+    if (candHasMulti && !curHasMulti) {
+      snapshot = candidate;
+      return;
+    }
+    if (!candHasMulti && curHasMulti) return;
+    if (candidate.generatedAt > snapshot.generatedAt
+      || (candidate.generatedAt === snapshot.generatedAt && coverage(candidate) > coverage(snapshot))) {
+      snapshot = candidate;
+    }
   }
 
   async function load(force = false) {
@@ -195,13 +268,13 @@
       useSnapshot(raw);
       render();
       let alternate = null;
-      if (!raw || coverage(raw) < listedPairs.size || (force && Date.now() / 1000 - raw.generatedAt > 35 * 60)) {
+      if (!raw || !raw.byRr || coverage(raw) < listedPairs.size || (force && Date.now() / 1000 - raw.generatedAt > 35 * 60)) {
         alternate = await readSnapshot(apiEndpoint + '?ref=strategy-data&v=' + token,
           { Accept: 'application/vnd.github.raw+json' });
         useSnapshot(alternate);
       }
       updateFailed = !raw && !alternate;
-      if (!snapshot || coverage(snapshot) < listedPairs.size) {
+      if (!snapshot || !snapshot.byRr || coverage(snapshot) < listedPairs.size) {
         useSnapshot(await readSnapshot('./strategy-performance-backup.json'));
       }
       if (!snapshot) status.textContent = '目前無法載入策略排行。可按「檢查更新」重試。';
@@ -213,6 +286,8 @@
   }
 
   scope.addEventListener('change', render);
+  rrSelect?.addEventListener('change', render);
+  sizingSelect?.addEventListener('change', render);
   period.addEventListener('change', render);
   refresh.addEventListener('click', () => void load(true));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void load(); });
