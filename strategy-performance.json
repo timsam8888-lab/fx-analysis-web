@@ -1,22 +1,24 @@
 {
   "version": 1,
-  "generatedAt": 1796211982,
-  "cutoff": 1796211900,
+  "generatedAt": 1796212335,
+  "cutoff": 1796212200,
   "provider": "OANDA（TradingView）",
   "latestBars": {
-    "USD/JPY": 1796211900,
-    "GBP/USD": 1796211900,
-    "USD/CAD": 1796211900,
-    "AUD/USD": 1796211900,
-    "USD/CHF": 1796211900,
-    "USD/HKD": 1796211900,
-    "USD/SGD": 1796211900,
-    "EUR/GBP": 1796211900,
-    "USD/MXN": 1796211900,
-    "NZD/USD": 1796211900,
-    "USD/SEK": 1796211900,
-    "XAU/USD": 1796211900,
-    "XAG/USD": 1796211900
+    "USD/JPY": 1796212200,
+    "GBP/USD": 1796212200,
+    "USD/CAD": 1796212200,
+    "AUD/USD": 1796212200,
+    "USD/CHF": 1796212200,
+    "USD/HKD": 1796212200,
+    "USD/SGD": 1796212200,
+    "AUD/JPY": 1796212200,
+    "GBP/AUD": 1796212200,
+    "EUR/GBP": 1796212200,
+    "USD/MXN": 1796212200,
+    "NZD/USD": 1796212200,
+    "USD/SEK": 1796212200,
+    "XAU/USD": 1796212200,
+    "XAG/USD": 1796212200
   },
   "settings": {
     "balance": 100,
@@ -88,11 +90,11 @@
           "net": -0.032322061361509134
         },
         "4": {
-          "filled": 3,
-          "closed": 3,
+          "filled": 2,
+          "closed": 2,
           "open": 0,
           "wins": 1,
-          "net": 0.007720252399712024
+          "net": 0.02450970237735197
         },
         "5": {
           "filled": 3,
@@ -294,6 +296,80 @@
           "net": 0
         }
       },
+      "AUD/JPY": {
+        "1": {
+          "filled": 0,
+          "closed": 0,
+          "open": 0,
+          "wins": 0,
+          "net": 0
+        },
+        "2": {
+          "filled": 0,
+          "closed": 0,
+          "open": 0,
+          "wins": 0,
+          "net": 0
+        },
+        "3": {
+          "filled": 1,
+          "closed": 1,
+          "open": 0,
+          "wins": 1,
+          "net": 0.05963283605098229
+        },
+        "5": {
+          "filled": 0,
+          "closed": 0,
+          "open": 0,
+          "wins": 0,
+          "net": 0
+        },
+        "6": {
+          "filled": 0,
+          "closed": 0,
+          "open": 0,
+          "wins": 0,
+          "net": 0
+        }
+      },
+      "GBP/AUD": {
+        "1": {
+          "filled": 2,
+          "closed": 1,
+          "open": 1,
+          "wins": 1,
+          "net": 0.029780298374457448
+        },
+        "2": {
+          "filled": 0,
+          "closed": 0,
+          "open": 0,
+          "wins": 0,
+          "net": 0
+        },
+        "3": {
+          "filled": 1,
+          "closed": 1,
+          "open": 0,
+          "wins": 0,
+          "net": -0.029019929300265
+        },
+        "5": {
+          "filled": 2,
+          "closed": 2,
+          "open": 0,
+          "wins": 0,
+          "net": -0.04313370488731476
+        },
+        "6": {
+          "filled": 0,
+          "closed": 0,
+          "open": 0,
+          "wins": 0,
+          "net": 0
+        }
+      },
       "EUR/GBP": {
         "1": {
           "filled": 1,
@@ -334,10 +410,10 @@
       "USD/MXN": {
         "1": {
           "filled": 1,
-          "closed": 0,
-          "open": 1,
+          "closed": 1,
+          "open": 0,
           "wins": 0,
-          "net": 0
+          "net": -0.133767366429588
         },
         "2": {
           "filled": 3,
@@ -777,11 +853,11 @@
           "net": 0
         },
         "3": {
-          "filled": 1,
-          "closed": 1,
+          "filled": 0,
+          "closed": 0,
           "open": 0,
-          "wins": 1,
-          "net": 0.025157244413435084
+          "wins": 0,
+          "net": 0
         },
         "5": {
           "filled": 0,
@@ -789,6 +865,80 @@
           "open": 0,
           "wins": 0,
           "net": 0
+        },
+        "6": {
+          "filled": 0,
+          "closed": 0,
+          "open": 0,
+          "wins": 0,
+          "net": 0
+        }
+      },
+      "AUD/JPY": {
+        "1": {
+          "filled": 1,
+          "closed": 1,
+          "open": 0,
+          "wins": 0,
+          "net": -0.1258037862893837
+        },
+        "2": {
+          "filled": 0,
+          "closed": 0,
+          "open": 0,
+          "wins": 0,
+          "net": 0
+        },
+        "3": {
+          "filled": 3,
+          "closed": 3,
+          "open": 0,
+          "wins": 1,
+          "net": -0.031918053042119705
+        },
+        "5": {
+          "filled": 0,
+          "closed": 0,
+          "open": 0,
+          "wins": 0,
+          "net": 0
+        },
+        "6": {
+          "filled": 0,
+          "closed": 0,
+          "open": 0,
+          "wins": 0,
+          "net": 0
+        }
+      },
+      "GBP/AUD": {
+        "1": {
+          "filled": 3,
+          "closed": 2,
+          "open": 1,
+          "wins": 2,
+          "net": 0.059602790519448445
+        },
+        "2": {
+          "filled": 0,
+          "closed": 0,
+          "open": 0,
+          "wins": 0,
+          "net": 0
+        },
+        "3": {
+          "filled": 1,
+          "closed": 1,
+          "open": 0,
+          "wins": 0,
+          "net": -0.029019929300265
+        },
+        "5": {
+          "filled": 4,
+          "closed": 4,
+          "open": 0,
+          "wins": 0,
+          "net": -0.08709976291841198
         },
         "6": {
           "filled": 0,
@@ -838,10 +988,10 @@
       "USD/MXN": {
         "1": {
           "filled": 2,
-          "closed": 1,
-          "open": 1,
+          "closed": 2,
+          "open": 0,
           "wins": 0,
-          "net": -0.1588273427407853
+          "net": -0.29259470917037333
         },
         "2": {
           "filled": 3,
@@ -1302,6 +1452,80 @@
           "net": -0.012401754848315261
         }
       },
+      "AUD/JPY": {
+        "1": {
+          "filled": 1,
+          "closed": 1,
+          "open": 0,
+          "wins": 0,
+          "net": -0.1258037862893837
+        },
+        "2": {
+          "filled": 0,
+          "closed": 0,
+          "open": 0,
+          "wins": 0,
+          "net": 0
+        },
+        "3": {
+          "filled": 3,
+          "closed": 3,
+          "open": 0,
+          "wins": 1,
+          "net": -0.031918053042119705
+        },
+        "5": {
+          "filled": 0,
+          "closed": 0,
+          "open": 0,
+          "wins": 0,
+          "net": 0
+        },
+        "6": {
+          "filled": 1,
+          "closed": 1,
+          "open": 0,
+          "wins": 0,
+          "net": -0.04997516031802491
+        }
+      },
+      "GBP/AUD": {
+        "1": {
+          "filled": 3,
+          "closed": 2,
+          "open": 1,
+          "wins": 2,
+          "net": 0.059602790519448445
+        },
+        "2": {
+          "filled": 1,
+          "closed": 1,
+          "open": 0,
+          "wins": 1,
+          "net": 0.05562231649348879
+        },
+        "3": {
+          "filled": 2,
+          "closed": 2,
+          "open": 0,
+          "wins": 1,
+          "net": 0.0006229223793522316
+        },
+        "5": {
+          "filled": 4,
+          "closed": 4,
+          "open": 0,
+          "wins": 0,
+          "net": -0.08709976291841198
+        },
+        "6": {
+          "filled": 0,
+          "closed": 0,
+          "open": 0,
+          "wins": 0,
+          "net": 0
+        }
+      },
       "EUR/GBP": {
         "1": {
           "filled": 1,
@@ -1342,10 +1566,10 @@
       "USD/MXN": {
         "1": {
           "filled": 2,
-          "closed": 1,
-          "open": 1,
+          "closed": 2,
+          "open": 0,
           "wins": 0,
-          "net": -0.1588273427407853
+          "net": -0.29259470917037333
         },
         "2": {
           "filled": 4,
