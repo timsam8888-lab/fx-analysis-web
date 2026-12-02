@@ -39,7 +39,7 @@
     collapsed: false,
     sopOpen: false,
     useTaipeiTz: true,
-    currentPair: 'EUR/USD',
+    currentPair: 'USD/JPY',
   };
 
   function getActiveTimeZone() {
@@ -131,7 +131,7 @@
   }
 
   function getPairCurrencies(pair) {
-    const p = String(pair || 'EUR/USD').toUpperCase();
+    const p = String(pair || 'USD/JPY').toUpperCase();
     if (p === 'XAU/USD' || p === 'XAG/USD') {
       return new Set(['USD']);
     }
@@ -140,7 +140,7 @@
   }
 
   function eventAffectsPair(ev, pair) {
-    const p = String(pair || 'EUR/USD').toUpperCase();
+    const p = String(pair || 'USD/JPY').toUpperCase();
     const isMetal = p === 'XAU/USD' || p === 'XAG/USD';
     if (isMetal) {
       return ev.currency === 'USD' || ev.category === 'rate';
@@ -479,9 +479,9 @@
   function bindUi() {
     const pairSelect = document.getElementById('pair');
     if (pairSelect) {
-      state.currentPair = pairSelect.value || 'EUR/USD';
+      state.currentPair = pairSelect.value || 'USD/JPY';
       pairSelect.addEventListener('change', () => {
-        state.currentPair = pairSelect.value || 'EUR/USD';
+        state.currentPair = pairSelect.value || 'USD/JPY';
         const pairFilterLabel = document.getElementById('macro-filter-pair-label');
         if (pairFilterLabel) pairFilterLabel.textContent = `🎯 僅看 ${state.currentPair} 相關`;
         if (state.filter === 'pair') renderCalendarGrid();

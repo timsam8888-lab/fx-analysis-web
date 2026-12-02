@@ -706,7 +706,7 @@ function computeTechnicalAnalysis(data) {
     }
   }
 
-  const pair = selection?.pair ?? 'EUR/USD';
+  const pair = selection?.pair ?? pairInput.value;
   const isMetal = metalPairs.has(pair);
   const isSilver = pair === 'XAG/USD';
   const pipSize = pipSizes[pair] ?? 0.0001;
@@ -804,7 +804,7 @@ function getStrategyMode() {
   return validStrategyModes.has(val) ? val : 'auto';
 }
 
-function syncAssetStrategyTabs(pair = selection?.pair ?? 'EUR/USD') {
+function syncAssetStrategyTabs(pair = selection?.pair ?? pairInput.value) {
   const isMetal = metalPairs.has(pair);
   const showAll = Boolean(smcShowAllToggle?.checked);
   if (smcBar) smcBar.dataset.asset = isMetal ? 'metal' : 'fx';
@@ -4780,7 +4780,7 @@ createPatternScanner({
   needsPeer: false,
   resolveKinds: (pattern) => (pattern === 'all-fx-strat' ? fxStrategyPatternKinds : [pattern]),
   nounLabel: '外匯策略訊號',
-  idleStatusText: '專掃 12 組外匯貨幣對：僅推播「尚未觸價、仍有效」之限價掛單並附到期時間；已觸價或失效訊號收合追蹤防誤掛。',
+  idleStatusText: '專掃 11 組外匯貨幣對：僅推播「尚未觸價、仍有效」之限價掛單並附到期時間；已觸價或失效訊號收合追蹤防誤掛。',
 });
 
 createPatternScanner({
@@ -4814,7 +4814,7 @@ createPatternScanner({
   needsPeer: false,
   resolveKinds: (pattern) => (pattern === 'all-basic' || pattern === 'all' ? basicPatternKinds : [pattern]),
   nounLabel: '基礎型態',
-  idleStatusText: '使用已收盤 K 線掃描 14 組商品剛成形的基礎技術型態：橫盤箱型、上升／下降三角形、破底翻／破頂翻、回後買上漲（點選自動畫出支撐壓力與滿足點）。',
+  idleStatusText: '使用已收盤 K 線掃描 13 組商品剛成形的基礎技術型態：橫盤箱型、上升／下降三角形、破底翻／破頂翻、回後買上漲（點選自動畫出支撐壓力與滿足點）。',
 });
 apiKeyToggle.addEventListener('click', () => {
   apiKeyPanel.hidden = !apiKeyPanel.hidden;
@@ -4966,7 +4966,7 @@ planLiveBtn.addEventListener('click', () => {
 });
 
 replayToggle.addEventListener('click', () => {
-  const pair = selection?.pair || pairInput?.value || 'EUR/USD';
+  const pair = selection?.pair || pairInput?.value || 'USD/JPY';
   const interval = selection?.interval || intervalInputs.find((i) => i.checked)?.value || '5m';
   const source = (selection?.source || sourceInput?.value) === 'demo' ? 'demo' : 'live';
   const q = new URLSearchParams({ pair, interval, source });

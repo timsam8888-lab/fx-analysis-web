@@ -10,6 +10,7 @@
   const table = $('strategy-table');
   const topTwo = $('strategy-top-two');
   const winners = $('strategy-winners');
+  const listedPairs = new Set([...$('pair').options].map(option => option.value));
   const endpoint = 'https://raw.githubusercontent.com/timsam8888-lab/fx-analysis-web/strategy-data/strategy-performance.json';
   const labels = ['', '一 · SMC', '二 · 亞盤 ORB', '三 · 三重 ST', '四 · SMT', '五 · 長影線', '六 · 唐奇安'];
   const intervals = [24, 48, 72];
@@ -38,7 +39,7 @@
 
   function summarize(hours) {
     const totals = Array.from({ length: 7 }, () => empty());
-    const pairs = Object.entries(snapshot.windows[hours]).filter(([pair]) => include(pair, 1));
+    const pairs = Object.entries(snapshot.windows[hours]).filter(([pair]) => listedPairs.has(pair) && include(pair, 1));
     const leaders = new Map();
     let bestTrade = null;
     for (const [pair, data] of pairs) {
@@ -142,7 +143,7 @@
     $('strategy-settings').textContent = `本金 ${balance}u · 每筆保證金 ${margin}u · ${leverage} 倍槓桿 · 固定名目部位 ${notional}u · 固定停利 ${rr}R · ${snapshot.provider} 五分 K`;
     $('strategy-window-caption').textContent = `${when(snapshot.cutoff - hours * 3600)} 至 ${when(snapshot.cutoff)}（台灣時間）`;
     const age = Date.now() / 1000 - snapshot.generatedAt;
-    const lastBar = Math.max(...Object.values(snapshot.latestBars));
+    const lastBar = Math.max(...[...listedPairs].map(pair => snapshot.latestBars[pair]));
     const notes = [];
     if (updateFailed) notes.push('暫時無法取得新結果，顯示上次資料');
     else if (age > 50 * 60) notes.push('更新延遲');
@@ -160,7 +161,8 @@
       if (!response.ok) throw Error('Snapshot not available');
       const data = await response.json();
       if (data.version !== 1 || !Number.isFinite(data.cutoff) || !Number.isFinite(data.generatedAt) ||
-        !intervals.every(h => Object.keys(data.windows?.[h] ?? {}).length === 14)) throw Error('Invalid snapshot');
+        ![...listedPairs].every(pair => Number.isFinite(data.latestBars?.[pair]) &&
+          intervals.every(h => data.windows?.[h]?.[pair]))) throw Error('Invalid snapshot');
       if (!snapshot || snapshot.generatedAt <= data.generatedAt) snapshot = data;
       updateFailed = false;
     } catch {

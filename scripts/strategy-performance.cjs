@@ -18,7 +18,10 @@ for (const name of ['pipSizes', 'backtestSpreads']) {
 
 const pairs = [...fs.readFileSync(join(root, 'index.html'), 'utf8')
   .match(/<select id="pair">([\s\S]*?)<\/select>/)[1].matchAll(/value="([A-Z]{3}\/[A-Z]{3})"/g)].map(match => match[1]);
-const peers = { 'EUR/USD': 'GBP/USD', 'GBP/USD': 'EUR/USD', 'XAU/USD': 'XAG/USD', 'XAG/USD': 'XAU/USD' };
+const peers = { 'GBP/USD': 'EUR/USD', 'XAU/USD': 'XAG/USD', 'XAG/USD': 'XAU/USD' };
+const conversionPairs = ['EUR/USD', 'GBP/USD'];
+// Reference candles support SMT and EUR/GBP conversion without adding ranked instruments.
+const requiredPairs = new Set([...pairs, ...Object.values(peers), ...conversionPairs]);
 const strategies = {
   1: 'backtestSmcStrategy',
   2: 'backtestAsianOrbStrategy',
@@ -40,7 +43,7 @@ assert(Number.isFinite(cutoff));
 
 const series = {};
 const latestBars = {};
-for (const pair of pairs) {
+for (const pair of requiredPairs) {
   const values = input.symbols[pair.replace('/', '')];
   assert(Array.isArray(values), `Missing bars for ${pair}`);
   const bars = values.filter(row => row[0] + step <= cutoff)
@@ -50,12 +53,12 @@ for (const pair of pairs) {
     && b.low <= Math.min(b.open, b.close) && b.high >= Math.max(b.open, b.close) && (!i || b.time > bars[i - 1].time)),
   `Invalid or unordered OHLC bars for ${pair}`);
   series[pair] = bars;
-  latestBars[pair] = bars.at(-1).time + step;
 }
-const freshest = Math.max(...Object.values(latestBars));
-assert(Object.values(latestBars).every(t => freshest - t <= 6 * 3600), 'Some instruments appear to be stale');
+const closeTimes = Object.values(series).map(bars => bars.at(-1).time + step);
+assert(Math.max(...closeTimes) - Math.min(...closeTimes) <= 6 * 3600, 'Some instruments appear to be stale');
+for (const pair of pairs) latestBars[pair] = series[pair].at(-1).time + step;
 
-const rates = Object.fromEntries(['EUR/USD', 'GBP/USD'].map(pair =>
+const rates = Object.fromEntries(conversionPairs.map(pair =>
   [pair, new Map(series[pair].map(bar => [bar.time, bar]))]));
 function pnl(pair, trade) {
   const [base, quote] = pair.split('/');

@@ -5,7 +5,7 @@
   const $ = (id) => document.getElementById(id);
 
   const QUOTE_DIGITS = {
-    'EUR/USD': 5, 'USD/JPY': 3, 'GBP/USD': 5, 'USD/CAD': 5, 'AUD/USD': 5,
+    'USD/JPY': 3, 'GBP/USD': 5, 'USD/CAD': 5, 'AUD/USD': 5,
     'USD/CHF': 5, 'USD/HKD': 5, 'USD/SGD': 5, 'EUR/GBP': 5,
     'USD/MXN': 5, 'NZD/USD': 5, 'USD/SEK': 5,
     'XAU/USD': 2, 'XAG/USD': 3,
@@ -13,7 +13,7 @@
   const PIP_SIZES = { 'USD/JPY': 0.01, 'XAU/USD': 0.01, 'XAG/USD': 0.001 };
   const METAL_PAIRS = new Set(['XAU/USD', 'XAG/USD']);
   const DEMO_PRICES = {
-    'EUR/USD': 1.084, 'USD/JPY': 149.2, 'GBP/USD': 1.268, 'USD/CAD': 1.385,
+    'USD/JPY': 149.2, 'GBP/USD': 1.268, 'USD/CAD': 1.385,
     'AUD/USD': 0.654, 'USD/CHF': 0.882, 'USD/HKD': 7.78, 'USD/SGD': 1.335,
     'EUR/GBP': 0.855, 'USD/MXN': 19.6, 'NZD/USD': 0.594, 'USD/SEK': 10.65,
     'XAU/USD': 2665.0, 'XAG/USD': 31.2,
@@ -52,7 +52,7 @@
 
   const state = {
     theme: 'dark',
-    pair: 'EUR/USD',
+    pair: 'USD/JPY',
     interval: '5m',
     source: 'live',
     fullBars: [],
@@ -1933,7 +1933,7 @@
     const qPair = qs.get('pair');
     const qTf = qs.get('interval');
     const qSource = qs.get('source');
-    if (qPair && qPair in QUOTE_DIGITS) {
+    if ([...pairEl.options].some(option => option.value === qPair)) {
       state.pair = qPair;
       pairEl.value = qPair;
     }

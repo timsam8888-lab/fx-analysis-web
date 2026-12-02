@@ -10,6 +10,7 @@ from pathlib import Path
 import websockets
 
 SYMBOLS = (
+    # EURUSD is a reference for GBP/USD SMT and EUR/GBP profit conversion.
     'EURUSD', 'USDJPY', 'GBPUSD', 'USDCAD', 'AUDUSD', 'USDCHF', 'USDHKD',
     'USDSGD', 'EURGBP', 'USDMXN', 'NZDUSD', 'USDSEK', 'XAUUSD', 'XAGUSD',
 )
