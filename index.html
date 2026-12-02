@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261201strict">
+  <link rel="stylesheet" href="./style.css?v=20261201rr1">
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261201strict"></script>
-  <script defer src="./macro-calendar.js?v=20261201strict"></script>
-  <script defer src="./app.js?v=20261201tv1"></script>
+  <script defer src="./range-scan.js?v=20261201rr1"></script>
+  <script defer src="./macro-calendar.js?v=20261201rr1"></script>
+  <script defer src="./app.js?v=20261201rr1"></script>
   <script defer src="./passive-orb.js?v=1"></script>
   <script defer src="./passive-panel.js?v=1"></script>
 </head>
@@ -428,6 +428,12 @@
             <button type="button" id="smc-pending-pill" class="smc-pending-pill" hidden title="點擊將此筆待回踩/持倉的進場價、硬停損 SL 與停利 TP 直接帶入上方 100u 下單參考"></button>
           </div>
           <div class="smc-controls">
+            <div class="threshold-toggle" role="group" aria-label="停利目標風報比">
+              <label title="1:1 高勝率快進快出（勝率 >50% 即正期望）"><input type="radio" name="target-rr" value="1"><span>停利 1:1</span></label>
+              <label title="1:1.5 實戰平衡（勝率 >40% 即正期望，不易獲利回吐）"><input type="radio" name="target-rr" value="1.5" checked><span>1:1.5 ★</span></label>
+              <label title="1:2 穩健波段（勝率 >34% 即正期望）"><input type="radio" name="target-rr" value="2"><span>1:2</span></label>
+              <label title="1:3 大波段高風報比（需較高耐心）"><input type="radio" name="target-rr" value="3"><span>1:3</span></label>
+            </div>
             <div class="threshold-toggle" role="group" aria-label="交易時段濾網">
               <label><input type="radio" name="smc-kz" value="kz" checked><span>歐美 Killzone</span></label>
               <label><input type="radio" name="smc-kz" value="all"><span>全時段</span></label>
@@ -581,8 +587,14 @@
             <div class="ssc-box ssc-box-tp">
               <div class="ssc-box-top">
                 <span class="ssc-label">🎯 停利 TP</span>
-                <span id="ssc-rr-tag" class="ssc-tag ssc-tag-good">3R</span>
+                <span id="ssc-rr-tag" class="ssc-tag ssc-tag-good">1.5R</span>
                 <button type="button" class="ssc-copy-btn" data-copy-target="ssc-tp-val">複製</button>
+              </div>
+              <div class="ssc-rr-bar" role="group" aria-label="快速切換停利風報比">
+                <button type="button" class="ssc-rr-chip" data-ssc-rr="1">1:1</button>
+                <button type="button" class="ssc-rr-chip is-active" data-ssc-rr="1.5">1:1.5</button>
+                <button type="button" class="ssc-rr-chip" data-ssc-rr="2">1:2</button>
+                <button type="button" class="ssc-rr-chip" data-ssc-rr="3">1:3</button>
               </div>
               <strong id="ssc-tp-val" class="ssc-big-val">—</strong>
               <span id="ssc-tp-sub" class="ssc-sub ssc-sub-good">預計獲利 +— u</span>
