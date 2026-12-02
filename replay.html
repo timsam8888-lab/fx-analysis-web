@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="FX-analysis TradingView 風格歷史 K 線覆盤室：剪刀點圖選起點、畫線與多空部位尺工具、市價／限價模擬下單、移至保本、部分平倉與資金曲線績效分析。">
+  <title>歷史覆盤室 · FX-analysis Replay Studio</title>
+  <link rel="stylesheet" href="./replay.css?v=20261201tv1">
+  <script defer src="./lightweight-charts.js"></script>
+  <script defer src="./range-scan.js?v=20261201strict"></script>
+  <script defer src="./replay.js?v=20261201tv1"></script>
+</head>
+<body>
+  <div class="tv-app" id="tv-app">
+    <!-- Top TradingView-style Header Toolbar -->
+    <header class="tv-topbar" aria-label="覆盤頂部工具列">
+      <div class="tv-top-group">
+        <a href="./" class="tv-btn tv-back-link" title="返回 FX-analysis 主頁">← 返回主頁</a>
+        <span class="tv-divider"></span>
+        <div class="tv-brand">
+          <span class="tv-brand-badge">FX</span>
+          <h1 class="tv-brand-title">歷史覆盤室</h1>
+        </div>
+        <span class="tv-divider"></span>
+        <div class="tv-select-box">
+          <select id="rp-pair" aria-label="選擇商品">
+            <optgroup label="外匯 FX">
+              <option value="EUR/USD">EUR/USD</option>
+              <option value="USD/JPY">USD/JPY</option>
+              <option value="GBP/USD">GBP/USD</option>
+              <option value="USD/CAD">USD/CAD</option>
+              <option value="AUD/USD">AUD/USD</option>
+              <option value="USD/CHF">USD/CHF</option>
+              <option value="USD/HKD">USD/HKD</option>
+              <option value="USD/SGD">USD/SGD</option>
+              <option value="EUR/GBP">EUR/GBP</option>
+              <option value="USD/MXN">USD/MXN</option>
+              <option value="NZD/USD">NZD/USD</option>
+              <option value="USD/SEK">USD/SEK</option>
+            </optgroup>
+            <optgroup label="貴金屬 Metals">
+              <option value="XAU/USD">XAU/USD</option>
+              <option value="XAG/USD">XAG/USD</option>
+            </optgroup>
+          </select>
+        </div>
+        <div class="tv-tf-group" id="rp-tf-group" role="group" aria-label="K 線週期">
+          <button type="button" class="tv-tf-btn" data-tf="1m">1m</button>
+          <button type="button" class="tv-tf-btn" data-tf="3m">3m</button>
+          <button type="button" class="tv-tf-btn is-active" data-tf="5m">5m</button>
+          <button type="button" class="tv-tf-btn" data-tf="15m">15m</button>
+          <button type="button" class="tv-tf-btn" data-tf="30m">30m</button>
+          <button type="button" class="tv-tf-btn" data-tf="1h">1h</button>
+          <button type="button" class="tv-tf-btn" data-tf="4h">4h</button>
+          <button type="button" class="tv-tf-btn" data-tf="1d">1D</button>
+        </div>
+        <span class="tv-divider"></span>
+        <div class="tv-popover-wrap">
+          <button type="button" id="rp-ind-btn" class="tv-btn" aria-expanded="false">指標 ▾</button>
+          <div id="rp-ind-menu" class="tv-popover" hidden>
+            <div class="tv-pop-title">技術指標疊加</div>
+            <label class="tv-check"><input type="checkbox" id="ind-ema20" checked><span class="swatch blue"></span>EMA 20</label>
+            <label class="tv-check"><input type="checkbox" id="ind-ema50"><span class="swatch cyan"></span>EMA 50</label>
+            <label class="tv-check"><input type="checkbox" id="ind-ema200" checked><span class="swatch amber"></span>EMA 200</label>
+            <label class="tv-check"><input type="checkbox" id="ind-st"><span class="swatch teal"></span>SuperTrend (11, 2)</label>
+            <label class="tv-check"><input type="checkbox" id="ind-bb"><span class="swatch slate"></span>布林通道 (20, 2σ)</label>
+            <label class="tv-check"><input type="checkbox" id="ind-rsi" checked><span class="swatch orange"></span>RSI (14) 副圖</label>
+            <div class="tv-pop-sep"></div>
+            <div class="tv-pop-title">策略輔助</div>
+            <label class="tv-check"><input type="checkbox" id="rp-detect-signals" checked>即時偵測策略掛單訊號</label>
+            <label class="tv-check"><input type="checkbox" id="rp-pause-on-signal">出現新訊號時自動暫停</label>
+          </div>
+        </div>
+        <button type="button" id="rp-pick-top" class="tv-btn tv-btn-accent" title="在圖表上點擊任一根 K 線作為覆盤起點 (剪刀工具)">✂ 選起點</button>
+        <button type="button" id="rp-load-more" class="tv-btn" title="往前補載更早的歷史 K 棒">＋更早 K 棒</button>
+      </div>
+
+      <div class="tv-top-group tv-top-right">
+        <div class="tv-select-box tv-select-sm">
+          <select id="rp-source" aria-label="資料來源">
+            <option value="live" selected>即時歷史</option>
+            <option value="demo">離線示範</option>
+          </select>
+        </div>
+        <button type="button" id="rp-reset-view" class="tv-btn" title="重設圖表縮放">重設縮放</button>
+        <button type="button" id="rp-toggle-right" class="tv-btn is-active" title="開關右側下單面板">下單面板</button>
+        <button type="button" id="rp-theme-btn" class="tv-btn" title="切換深色 / 淺色主題">☀️ 淺色</button>
+      </div>
+    </header>
+
+    <!-- Main 3-Column TradingView Workspace -->
+    <div class="tv-body">
+      <!-- Left Vertical Drawing Toolbar -->
+      <aside class="tv-left-rail" aria-label="畫線與測距工具列">
+        <button type="button" class="tv-tool is-active" data-tool="cursor" title="十字準星 / 拖曳看圖 (Esc)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+        <button type="button" class="tv-tool" data-tool="scissors" title="剪刀選起點：點圖上任一 K 棒切斷未來 (J)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6.5" cy="7.5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="6.5" cy="16.5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8.7 8.8 19 17M8.7 15.2 19 7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </button>
+        <span class="tv-rail-sep"></span>
+        <button type="button" class="tv-tool" data-tool="trendline" title="趨勢線 (2 點畫線)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="17.5" r="2" fill="currentColor"/><circle cx="18.5" cy="6.5" r="2" fill="currentColor"/><path d="M7 16.2 17 7.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+        <button type="button" class="tv-tool" data-tool="hline" title="水平支撐／壓力線 (點 1 下)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
+        </button>
+        <button type="button" class="tv-tool" data-tool="rect" title="矩形區間 / 供需箱體 (點 2 下)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+        </button>
+        <span class="tv-rail-sep"></span>
+        <button type="button" class="tv-tool" data-tool="long-rr" title="多單部位尺 Long Position (點進場價，再點停損價)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="9" fill="#089981" fill-opacity=".35" stroke="#089981" stroke-width="1.4"/><rect x="4" y="13" width="16" height="7" fill="#f23645" fill-opacity=".35" stroke="#f23645" stroke-width="1.4"/><path d="M4 13h16" stroke="currentColor" stroke-width="1.5"/></svg>
+        </button>
+        <button type="button" class="tv-tool" data-tool="short-rr" title="空單部位尺 Short Position (點進場價，再點停損價)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="7" fill="#f23645" fill-opacity=".35" stroke="#f23645" stroke-width="1.4"/><rect x="4" y="11" width="16" height="9" fill="#089981" fill-opacity=".35" stroke="#089981" stroke-width="1.4"/><path d="M4 11h16" stroke="currentColor" stroke-width="1.5"/></svg>
+        </button>
+        <span class="tv-rail-sep"></span>
+        <button type="button" class="tv-tool" id="rp-magnet-btn" title="磁吸模式：自動吸附 K 棒開高低收價位">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v7a5 5 0 0 0 10 0V5M7 8h3M14 8h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+        <button type="button" class="tv-tool" id="rp-undo-draw" title="復原上一筆畫線 (Ctrl+Z)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M5 12h9a5 5 0 0 1 0 10h-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button type="button" class="tv-tool" id="rp-clear-draw" title="清除全部畫線">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M9 7V5h6v2M8 7l1 12h6l1-12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </aside>
+
+      <!-- Center Chart + Bottom Journal Drawer -->
+      <main class="tv-center">
+        <div class="tv-chart-stage" id="rp-chart-stage">
+          <!-- Top-Left TradingView OHLC HUD -->
+          <div class="tv-hud" id="rp-hud">
+            <div class="tv-hud-line">
+              <strong id="hud-pair">EUR/USD</strong>
+              <span id="hud-tf" class="tv-hud-tf">5m</span>
+              <span id="hud-clock" class="tv-hud-clock">—</span>
+              <span id="hud-ohlc" class="tv-hud-ohlc">O — H — L — C —</span>
+            </div>
+            <div class="tv-hud-sub" id="hud-status">正在載入歷史 K 線…</div>
+          </div>
+
+          <!-- Active Tool Hint Banner -->
+          <div class="tv-tool-banner" id="rp-tool-banner" hidden></div>
+
+          <!-- Lightweight Charts Host -->
+          <div id="rp-chart" class="tv-chart-host"></div>
+          <!-- Synced Drawing & Scissors Canvas Overlay -->
+          <canvas id="rp-overlay" class="tv-overlay-canvas"></canvas>
+
+          <!-- Loading / Notice Toast -->
+          <div id="rp-toast" class="tv-toast" hidden></div>
+
+          <!-- Floating TradingView Bar Replay Controller -->
+          <div class="tv-replay-pill" id="rp-replay-pill" aria-label="K 線重播控制列">
+            <button type="button" id="rp-pick-bar" class="tv-pill-btn" title="剪刀選起點 (J)">✂</button>
+            <button type="button" id="rp-jump-start" class="tv-pill-btn" title="回到起點">⏮</button>
+            <button type="button" id="rp-prev" class="tv-pill-btn" title="退回上一根 K 線 (←)">◀</button>
+            <button type="button" id="rp-play" class="tv-pill-btn tv-pill-play" title="播放 / 暫停 (Space)">▶</button>
+            <button type="button" id="rp-next" class="tv-pill-btn" title="前進下一根 K 線 (→)">▶|</button>
+            <button type="button" id="rp-skip5" class="tv-pill-btn" title="快進 5 根 K 線">+5</button>
+            <select id="rp-speed" class="tv-pill-select" aria-label="播放速度">
+              <option value="1200">0.5x</option>
+              <option value="650" selected>1x</option>
+              <option value="320">2x</option>
+              <option value="160">4x</option>
+              <option value="80">8x</option>
+            </select>
+            <input id="rp-slider" class="tv-pill-slider" type="range" min="35" max="100" value="50" aria-label="覆盤進度條">
+            <span id="rp-progress" class="tv-pill-progress">— / —</span>
+          </div>
+        </div>
+
+        <!-- Bottom TradingView Paper Trading & Analytics Drawer -->
+        <section class="tv-bottom-drawer" id="rp-bottom-drawer" aria-label="模擬帳戶持倉與績效面板">
+          <div class="tv-drawer-bar">
+            <div class="tv-tabs" role="tablist">
+              <button type="button" class="tv-tab is-active" data-tab="positions" role="tab" aria-selected="true">持倉 <span id="tab-pos-count" class="tv-tab-cnt">0</span></button>
+              <button type="button" class="tv-tab" data-tab="orders" role="tab" aria-selected="false">掛單 <span id="tab-ord-count" class="tv-tab-cnt">0</span></button>
+              <button type="button" class="tv-tab" data-tab="history" role="tab" aria-selected="false">歷史交易 <span id="tab-hist-count" class="tv-tab-cnt">0</span></button>
+              <button type="button" class="tv-tab" data-tab="analytics" role="tab" aria-selected="false">績效分析 &amp; 資金曲線</button>
+            </div>
+            <div class="tv-drawer-metrics">
+              <span>淨值 <b id="acc-equity">100.00 u</b> <em id="acc-ret" class="flat">(+0.0%)</em></span>
+              <span>餘額 <b id="acc-balance">100.00 u</b></span>
+              <span>浮動 <b id="acc-upnl">0.00 u</b></span>
+              <span>已用保證金 <b id="acc-margin">0.00 u</b></span>
+              <button type="button" id="rp-drawer-toggle" class="tv-btn tv-btn-xs" title="收合 / 展開底部面板">▾</button>
+            </div>
+          </div>
+
+          <div class="tv-drawer-body" id="rp-drawer-body">
+            <!-- Positions Tab -->
+            <div class="tv-tab-pane is-active" data-pane="positions">
+              <table class="tv-table">
+                <thead>
+                  <tr>
+                    <th>商品</th>
+                    <th>方向</th>
+                    <th>手數 / 押金</th>
+                    <th>進場價</th>
+                    <th>現價</th>
+                    <th>停損 SL</th>
+                    <th>停利 TP</th>
+                    <th>浮動損益 (u / R)</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="rp-pos-tbody">
+                  <tr class="tv-empty-row"><td colspan="9">目前無持倉 — 可在右側面板下單或用左側「部位尺」直接規劃進場</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Pending Orders Tab -->
+            <div class="tv-tab-pane" data-pane="orders" hidden>
+              <table class="tv-table">
+                <thead>
+                  <tr>
+                    <th>商品</th>
+                    <th>類型</th>
+                    <th>手數 / 押金</th>
+                    <th>掛單價</th>
+                    <th>停損 SL</th>
+                    <th>停利 TP</th>
+                    <th>建立時間</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="rp-ord-tbody">
+                  <tr class="tv-empty-row"><td colspan="8">目前無未成交限價掛單</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Trade History Tab -->
+            <div class="tv-tab-pane" data-pane="history" hidden>
+              <table class="tv-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>商品</th>
+                    <th>方向</th>
+                    <th>進場時間 → 出場時間</th>
+                    <th>進場價</th>
+                    <th>出場價</th>
+                    <th>出場原因</th>
+                    <th>手數</th>
+                    <th>損益 (u / R)</th>
+                  </tr>
+                </thead>
+                <tbody id="rp-hist-tbody">
+                  <tr class="tv-empty-row"><td colspan="9">尚無平倉交易紀錄</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <!-- Analytics & Equity Curve Tab -->
+            <div class="tv-tab-pane" data-pane="analytics" hidden>
+              <div class="tv-analytics-grid">
+                <div class="tv-kpi-grid" id="rp-kpi-grid">
+                  <div class="tv-kpi"><span>總交易筆數</span><strong id="kpi-trades">0</strong></div>
+                  <div class="tv-kpi"><span>勝率</span><strong id="kpi-winrate">—</strong></div>
+                  <div class="tv-kpi"><span>獲利因子 PF</span><strong id="kpi-pf">—</strong></div>
+                  <div class="tv-kpi"><span>累計 R 倍數</span><strong id="kpi-netr">0.00 R</strong></div>
+                  <div class="tv-kpi"><span>淨損益</span><strong id="kpi-netu">0.00 u</strong></div>
+                  <div class="tv-kpi"><span>最大回撤 MDD</span><strong id="kpi-mdd">0.0%</strong></div>
+                </div>
+                <div class="tv-curve-box">
+                  <div class="tv-curve-title">資金淨值曲線 (u)</div>
+                  <div id="rp-equity-svg" class="tv-curve-svg">完成至少 1 筆交易後顯示曲線</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Right TradingView Order Ticket & Strategy Helper -->
+      <aside class="tv-right-panel" id="rp-right-panel" aria-label="模擬下單與倉位計算面板">
+        <div class="tv-panel-section">
+          <div class="tv-panel-head">
+            <span>模擬帳戶設定</span>
+            <button type="button" id="rp-reset-acc" class="tv-link-btn" title="重置帳戶餘額與紀錄">重置帳戶</button>
+          </div>
+          <div class="tv-grid-2">
+            <label class="tv-field">
+              <span>起始本金 (u)</span>
+              <input id="rp-init-equity" type="number" min="10" max="1000000" step="10" value="100">
+            </label>
+            <label class="tv-field">
+              <span>槓桿倍數</span>
+              <select id="rp-leverage">
+                <option value="500" selected>1:500</option>
+                <option value="200">1:200</option>
+                <option value="100">1:100</option>
+                <option value="50">1:50</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="tv-panel-section">
+          <div class="tv-side-tabs" role="group" aria-label="買賣方向">
+            <button type="button" id="ord-side-buy" class="tv-side-btn is-buy is-active">
+              <span>做多 BUY</span>
+              <strong id="ord-ask-price">—</strong>
+            </button>
+            <button type="button" id="ord-side-sell" class="tv-side-btn is-sell">
+              <span>做空 SELL</span>
+              <strong id="ord-bid-price">—</strong>
+            </button>
+          </div>
+
+          <div class="tv-type-tabs" role="group" aria-label="委託類型">
+            <button type="button" id="ord-type-market" class="tv-type-btn is-active">市價 Market</button>
+            <button type="button" id="ord-type-limit" class="tv-type-btn">限價 Limit</button>
+          </div>
+
+          <div class="tv-form-stack">
+            <label class="tv-field" id="ord-entry-wrap">
+              <span>進場價格 <em id="ord-entry-mode-note">（依當前收盤市價）</em></span>
+              <input id="ord-entry" type="number" step="any" placeholder="市價自動帶入" readonly>
+            </label>
+
+            <div class="tv-grid-2">
+              <label class="tv-field">
+                <span>單筆風險 (%)</span>
+                <select id="ord-risk-pct">
+                  <option value="1">1%</option>
+                  <option value="2">2%</option>
+                  <option value="3">3%</option>
+                  <option value="5" selected>5%</option>
+                  <option value="10">10%</option>
+                </select>
+              </label>
+              <label class="tv-field">
+                <span>風報比快捷</span>
+                <div class="tv-rr-btns">
+                  <button type="button" class="tv-rr-chip" data-rr="2">2R</button>
+                  <button type="button" class="tv-rr-chip is-active" data-rr="3">3R</button>
+                  <button type="button" class="tv-rr-chip" data-rr="3.5">3.5R</button>
+                </div>
+              </label>
+            </div>
+
+            <div class="tv-grid-2">
+              <label class="tv-field">
+                <span>🛑 停損價 SL</span>
+                <input id="ord-sl" type="number" step="any" placeholder="自動依 ATR 估算">
+              </label>
+              <label class="tv-field">
+                <span>🎯 停利價 TP</span>
+                <input id="ord-tp" type="number" step="any" placeholder="自動依 3R 估算">
+              </label>
+            </div>
+
+            <div class="tv-calc-card" id="ord-calc-card">
+              <div class="tv-calc-row"><span>建議投入保證金</span><strong id="calc-margin" class="accent">— u</strong></div>
+              <div class="tv-calc-row"><span>手數 / 總倉位</span><span id="calc-lots">— 手 · — u</span></div>
+              <div class="tv-calc-row"><span>打到停利預計賺</span><span id="calc-reward" class="good">+— u</span></div>
+              <div class="tv-calc-row"><span>打到停損預計虧</span><span id="calc-risk" class="bad">−— u</span></div>
+            </div>
+
+            <button type="button" id="ord-submit" class="tv-submit-btn is-buy">市價做多 BUY</button>
+
+            <div class="tv-quick-pos" id="rp-quick-pos" hidden>
+              <div class="tv-panel-head"><span>目前持倉快捷控制</span></div>
+              <div class="tv-quick-pos-btns">
+                <button type="button" id="qp-be" class="tv-btn tv-btn-xs">移至保本 BE</button>
+                <button type="button" id="qp-half" class="tv-btn tv-btn-xs">平倉 50%</button>
+                <button type="button" id="qp-close" class="tv-btn tv-btn-xs tv-btn-danger">全部平倉</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="tv-panel-section tv-signals-section">
+          <div class="tv-panel-head">
+            <span>🎯 當根策略訊號偵測</span>
+            <span id="rp-sig-count" class="tv-muted-sm">0 筆</span>
+          </div>
+          <div id="rp-signals-list" class="tv-signals-list">
+            <div class="tv-empty-sm">播放或步進 K 線時，若出現 6 大高風報比掛單機會會顯示在此，點擊可直接帶入進場／SL／TP。</div>
+          </div>
+        </div>
+
+        <div class="tv-hotkeys-foot">
+          快捷鍵：<code>Space</code> 播放/暫停 · <code>←/→</code> 單步 · <code>J</code> 剪刀選起點 · <code>Esc</code> 十字線
+        </div>
+      </aside>
+    </div>
+  </div>
+</body>
+</html>

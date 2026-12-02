@@ -1733,7 +1733,7 @@ function syncRangeLines() {
 
 function renderBars(data) {
   fullBars = data;
-  replayToggle.disabled = fullBars.length < 35;
+  replayToggle.disabled = false;
   if (replay.active) {
     replay.index = Math.min(Math.max(replay.index, Math.min(30, fullBars.length)), fullBars.length);
     drawVisibleBars(fullBars.slice(0, replay.index), true);
@@ -1773,7 +1773,7 @@ function applyIncrementalBars(incomingBars) {
     changed = true;
   }
   if (!changed) return;
-  replayToggle.disabled = fullBars.length < 35;
+  replayToggle.disabled = false;
   if (replay.active) {
     updateReplayUi();
     return;
@@ -3738,7 +3738,16 @@ function changeSelection(opts = {}) {
   $('change').textContent = '';
   $('date-range').textContent = '';
   $('reset').disabled = true;
-  replayToggle.disabled = true;
+  replayToggle.disabled = false;
+  const headerReplayLink = $('header-replay-link');
+  if (headerReplayLink) {
+    const q = new URLSearchParams({
+      pair: selection.pair,
+      interval: selection.interval,
+      source: selection.source === 'demo' ? 'demo' : 'live',
+    });
+    headerReplayLink.href = `./replay.html?${q.toString()}`;
+  }
   displayCandle();
   syncApiKeyUi(false);
   if (selection.source === 'demo') {
@@ -4632,8 +4641,11 @@ planLiveBtn.addEventListener('click', () => {
 });
 
 replayToggle.addEventListener('click', () => {
-  if (replay.active) exitReplay(true);
-  else startReplay();
+  const pair = selection?.pair || pairInput?.value || 'EUR/USD';
+  const interval = selection?.interval || intervalInputs.find((i) => i.checked)?.value || '5m';
+  const source = (selection?.source || sourceInput?.value) === 'demo' ? 'demo' : 'live';
+  const q = new URLSearchParams({ pair, interval, source });
+  window.location.href = `./replay.html?${q.toString()}`;
 });
 replayExitBtn.addEventListener('click', () => exitReplay(true));
 replayMoreBtn.addEventListener('click', () => void loadOlderHistory());
