@@ -17,6 +17,8 @@ const stratScanPatternInput = $('strat-scan-pattern');
 const stratScanRunBtn = $('strat-scan-run');
 const stratScanAutoBtn = $('strat-scan-auto');
 const stratScanSoundInput = $('strat-scan-sound');
+const stratScanSoundTestBtn = $('strat-scan-sound-test');
+const stratScanPopupInput = $('strat-scan-popup');
 const stratScanStatusEl = $('strat-scan-status');
 const stratScanResultsEl = $('strat-scan-results');
 
@@ -25,6 +27,8 @@ const metalScanPatternInput = $('metal-scan-pattern');
 const metalScanRunBtn = $('metal-scan-run');
 const metalScanAutoBtn = $('metal-scan-auto');
 const metalScanSoundInput = $('metal-scan-sound');
+const metalScanSoundTestBtn = $('metal-scan-sound-test');
+const metalScanPopupInput = $('metal-scan-popup');
 const metalScanStatusEl = $('metal-scan-status');
 const metalScanResultsEl = $('metal-scan-results');
 
@@ -3884,10 +3888,143 @@ function unlockScanAudio() {
   } catch {}
 }
 
-function playScanAlert(soundCheckbox) {
-  const enabled = soundCheckbox
-    ? soundCheckbox.checked
-    : Boolean(stratScanSoundInput?.checked || metalScanSoundInput?.checked || scanSoundInput?.checked);
+// Unlock Web Audio on first user interaction anywhere on the page
+document.addEventListener('pointerdown', unlockScanAudio, { once: true, passive: true });
+document.addEventListener('keydown', unlockScanAudio, { once: true, passive: true });
+
+const baseDocumentTitle = document.title || 'FX-analysis';
+let titleFlashTimer = null;
+let titleFlashToggle = false;
+let scanAlertToastStack = null;
+
+function stopTitleAlertFlash() {
+  if (titleFlashTimer) {
+    clearInterval(titleFlashTimer);
+    titleFlashTimer = null;
+  }
+  document.title = baseDocumentTitle;
+}
+
+function startTitleAlertFlash(lineA, lineB) {
+  stopTitleAlertFlash();
+  titleFlashToggle = false;
+  document.title = lineA;
+  titleFlashTimer = setInterval(() => {
+    if (!document.hidden) {
+      stopTitleAlertFlash();
+      return;
+    }
+    titleFlashToggle = !titleFlashToggle;
+    document.title = titleFlashToggle ? lineB : lineA;
+  }, 850);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) stopTitleAlertFlash();
+});
+window.addEventListener('focus', stopTitleAlertFlash);
+
+function syncNotificationBadges() {
+  const badges = document.querySelectorAll('[data-notif-badge]');
+  if (!badges.length) return;
+  const supported = typeof window.Notification === 'function';
+  const perm = supported ? Notification.permission : 'unsupported';
+  for (const el of badges) {
+    el.className = 'scan-notif-badge';
+    if (!supported) {
+      el.textContent = '不支援';
+      el.classList.add('is-denied');
+    } else if (perm === 'granted') {
+      el.textContent = '已授權';
+      el.classList.add('is-granted');
+    } else if (perm === 'denied') {
+      el.textContent = '已被封鎖';
+      el.classList.add('is-denied');
+    } else {
+      el.textContent = '待授權';
+      el.classList.add('is-prompt');
+    }
+  }
+}
+
+async function ensureNotificationPermission() {
+  if (typeof window.Notification !== 'function') {
+    syncNotificationBadges();
+    return 'unsupported';
+  }
+  if (Notification.permission === 'default') {
+    try {
+      await Notification.requestPermission();
+    } catch {}
+  }
+  syncNotificationBadges();
+  return Notification.permission;
+}
+
+function showScanAlertToast({ profile = 'fx', title, body, firstMatch = null }) {
+  if (!scanAlertToastStack) {
+    scanAlertToastStack = document.createElement('div');
+    scanAlertToastStack.className = 'scan-alert-toast-stack';
+    scanAlertToastStack.setAttribute('role', 'region');
+    scanAlertToastStack.setAttribute('aria-label', '新掛單即時提醒');
+    document.body.append(scanAlertToastStack);
+  }
+  const toast = document.createElement('div');
+  toast.className = `scan-alert-toast${profile === 'metal' ? ' is-metal' : ''}`;
+
+  const head = document.createElement('div');
+  head.className = 'scan-alert-toast-head';
+  const titleSpan = document.createElement('span');
+  titleSpan.textContent = title;
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'scan-alert-toast-close';
+  closeBtn.setAttribute('aria-label', '關閉提醒');
+  closeBtn.textContent = '✕';
+  head.append(titleSpan, closeBtn);
+
+  const bodyEl = document.createElement('div');
+  bodyEl.className = 'scan-alert-toast-body';
+  bodyEl.textContent = body;
+
+  const actions = document.createElement('div');
+  actions.className = 'scan-alert-toast-actions';
+  if (firstMatch) {
+    const jumpBtn = document.createElement('button');
+    jumpBtn.type = 'button';
+    jumpBtn.className = 'scan-alert-toast-btn';
+    jumpBtn.textContent = `立即查看 ${firstMatch.pair} 圖表`;
+    jumpBtn.addEventListener('click', () => {
+      openRangeMatch(firstMatch);
+      toast.remove();
+    });
+    actions.append(jumpBtn);
+  }
+
+  toast.append(head, bodyEl);
+  if (actions.childNodes.length) toast.append(actions);
+
+  let timer = setTimeout(() => toast.remove(), 15_000);
+  toast.addEventListener('mouseenter', () => clearTimeout(timer));
+  toast.addEventListener('mouseleave', () => {
+    timer = setTimeout(() => toast.remove(), 6_000);
+  });
+  closeBtn.addEventListener('click', () => {
+    clearTimeout(timer);
+    toast.remove();
+  });
+
+  scanAlertToastStack.prepend(toast);
+  while (scanAlertToastStack.children.length > 3) {
+    scanAlertToastStack.lastElementChild?.remove();
+  }
+}
+
+function playScanAlert(soundCheckbox, { profile = 'fx', force = false } = {}) {
+  const enabled = force
+    || (soundCheckbox
+      ? soundCheckbox.checked
+      : Boolean(stratScanSoundInput?.checked || metalScanSoundInput?.checked || scanSoundInput?.checked));
   if (!enabled) return;
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -3895,22 +4032,142 @@ function playScanAlert(soundCheckbox) {
     if (!sharedScanAudioCtx) sharedScanAudioCtx = new AudioCtx();
     const ctx = sharedScanAudioCtx;
     if (ctx.state === 'suspended') void ctx.resume();
-    const now = ctx.currentTime;
-    for (const [offset, freq, dur] of [[0, 880, 0.11], [0.12, 1174.66, 0.16]]) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + offset);
-      gain.gain.setValueAtTime(0.0001, now + offset);
-      gain.gain.exponentialRampToValueAtTime(0.08, now + offset + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + dur);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + offset);
-      osc.stop(now + offset + dur + 0.02);
+
+    const master = ctx.createDynamicsCompressor();
+    master.threshold.setValueAtTime(-10, ctx.currentTime);
+    master.knee.setValueAtTime(12, ctx.currentTime);
+    master.ratio.setValueAtTime(6, ctx.currentTime);
+    master.attack.setValueAtTime(0.003, ctx.currentTime);
+    master.release.setValueAtTime(0.15, ctx.currentTime);
+    master.connect(ctx.destination);
+
+    // Distinct, unmistakable multi-round trading terminal chimes
+    // [offsetSec, freqHz, durSec, peakGain, harmonicMult]
+    const sequences = {
+      fx: [
+        [0.00, 1046.50, 0.13, 0.40, 2.0],
+        [0.11, 1318.51, 0.13, 0.42, 2.0],
+        [0.22, 1567.98, 0.22, 0.44, 2.0],
+        [0.50, 1046.50, 0.13, 0.42, 2.0],
+        [0.61, 1318.51, 0.13, 0.44, 2.0],
+        [0.72, 1567.98, 0.16, 0.45, 2.0],
+        [0.86, 2093.00, 0.42, 0.46, 1.5],
+      ],
+      metal: [
+        [0.00, 880.00, 0.16, 0.42, 2.0],
+        [0.15, 1318.51, 0.16, 0.44, 1.5],
+        [0.30, 1760.00, 0.28, 0.46, 2.0],
+        [0.64, 880.00, 0.16, 0.44, 2.0],
+        [0.79, 1318.51, 0.16, 0.46, 1.5],
+        [0.94, 1760.00, 0.46, 0.48, 2.0],
+      ],
+      basic: [
+        [0.00, 987.77, 0.14, 0.34, 2.0],
+        [0.15, 1318.51, 0.24, 0.36, 2.0],
+      ],
+    };
+
+    const notes = sequences[profile] || sequences.fx;
+    const now = ctx.currentTime + 0.01;
+    for (const [offset, freq, dur, peak, overtoneMult] of notes) {
+      const startAt = now + offset;
+      // Fundamental (triangle wave cuts through laptop speakers much better than pure sine)
+      const osc1 = ctx.createOscillator();
+      const gain1 = ctx.createGain();
+      osc1.type = 'triangle';
+      osc1.frequency.setValueAtTime(freq, startAt);
+      gain1.gain.setValueAtTime(0.0001, startAt);
+      gain1.gain.linearRampToValueAtTime(peak, startAt + 0.012);
+      gain1.gain.exponentialRampToValueAtTime(0.0001, startAt + dur);
+      osc1.connect(gain1);
+      gain1.connect(master);
+      osc1.start(startAt);
+      osc1.stop(startAt + dur + 0.03);
+
+      // Bright harmonic overtone for crispness
+      const osc2 = ctx.createOscillator();
+      const gain2 = ctx.createGain();
+      osc2.type = 'sine';
+      osc2.frequency.setValueAtTime(freq * overtoneMult, startAt);
+      gain2.gain.setValueAtTime(0.0001, startAt);
+      gain2.gain.linearRampToValueAtTime(peak * 0.35, startAt + 0.01);
+      gain2.gain.exponentialRampToValueAtTime(0.0001, startAt + dur * 0.85);
+      osc2.connect(gain2);
+      gain2.connect(master);
+      osc2.start(startAt);
+      osc2.stop(startAt + dur + 0.03);
     }
   } catch {}
 }
+
+function triggerScanPopupNotification({
+  profile = 'fx',
+  newMatches = [],
+  popupCheckbox = null,
+  isTest = false,
+  skipToast = false,
+} = {}) {
+  const badgeText = profile === 'metal' ? '金銀貴金屬' : (profile === 'fx' ? 'FX 外匯' : '基礎型態');
+  const first = newMatches[0] || null;
+  let title = '';
+  let body = '';
+
+  if (isTest) {
+    title = `🔔 [${badgeText}] 提示音＆背景通知測試`;
+    body = '當有「未觸價新掛單」且網頁在背景時，系統會彈出此通知；點擊通知即可立刻跳回本頁並開啟該商品圖表。';
+  } else if (first) {
+    const digits = digitsForPair(first.pair);
+    const kindLabel = scanPatternLabels[first.kind] || first.kind;
+    const extraCount = newMatches.length > 1 ? `（共 ${newMatches.length} 筆新掛單）` : '';
+    title = `🔔 [${badgeText}] 新掛單：${first.pair} ${extraCount}`.trim();
+    const parts = [kindLabel];
+    if (Number.isFinite(first.entry)) parts.push(`掛單 ${first.entry.toFixed(digits)}`);
+    if (Number.isFinite(first.sl)) parts.push(`SL ${first.sl.toFixed(digits)}`);
+    if (Number.isFinite(first.target)) parts.push(`TP ${first.target.toFixed(digits)}`);
+    body = `${parts.join(' · ')}（點擊立即切回圖表）`;
+  } else {
+    return;
+  }
+
+  // 1. High-visibility in-page floating toast
+  if (!skipToast) {
+    showScanAlertToast({ profile, title, body, firstMatch: first });
+  }
+
+  // 2. If page is in background, flash tab title & try to focus window
+  if (document.hidden && !isTest) {
+    startTitleAlertFlash(
+      `🔔【新掛單】${first.pair} (${badgeText})`,
+      `⚡ ${newMatches.length} 筆未觸價新掛單！`,
+    );
+    if (!popupCheckbox || popupCheckbox.checked) {
+      try { window.focus(); } catch {}
+    }
+  }
+
+  // 3. OS Desktop Notification (stays on screen with requireInteraction; click jumps straight back to tab)
+  const popupEnabled = isTest || !popupCheckbox || popupCheckbox.checked;
+  if (!popupEnabled || typeof window.Notification !== 'function') return;
+  if (Notification.permission !== 'granted') return;
+
+  try {
+    const notif = new Notification(title, {
+      body,
+      tag: `fx-scan-${profile}-${Date.now()}`,
+      requireInteraction: !isTest,
+      renotify: true,
+      silent: false,
+    });
+    notif.onclick = () => {
+      try { window.focus(); } catch {}
+      stopTitleAlertFlash();
+      if (first) openRangeMatch(first);
+      notif.close();
+    };
+  } catch {}
+}
+
+syncNotificationBadges();
 
 async function fetchScanCandlesCached(pair, interval, callerSignal) {
   if (callerSignal?.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -4153,6 +4410,9 @@ function createPatternScanner({
   runBtnEl,
   autoBtnEl,
   soundInputEl,
+  soundTestBtnEl = null,
+  popupInputEl = null,
+  alertProfile = 'fx',
   statusEl,
   resultsEl,
   filterPair = () => true,
@@ -4381,7 +4641,15 @@ function createPatternScanner({
       if (!(fromAuto && rateLimited && checked === 0)) {
         renderRangeMatches(mergedMatches, resultsEl, newKeys);
       }
-      if (newKeys.size > 0) playScanAlert(soundInputEl);
+      if (newKeys.size > 0) {
+        const newPendingMatches = pendingNow.filter((m) => newKeys.has(rangeMatchKey(m)));
+        playScanAlert(soundInputEl, { profile: alertProfile });
+        triggerScanPopupNotification({
+          profile: alertProfile,
+          newMatches: newPendingMatches,
+          popupCheckbox: popupInputEl,
+        });
+      }
 
       let matchSummaryText;
       if (pendingNow.length > 0) {
@@ -4438,12 +4706,38 @@ function createPatternScanner({
       return;
     }
     unlockScanAudio();
+    if (!popupInputEl || popupInputEl.checked) void ensureNotificationPermission();
     state.active = true;
     state.seenKeys.clear();
     state.hasBaseline = false;
     state.lastSummary = '';
     syncAutoBtn();
     void runScan({ fromAuto: true, force: true });
+  });
+  soundTestBtnEl?.addEventListener('click', () => {
+    unlockScanAudio();
+    playScanAlert(soundInputEl, { profile: alertProfile, force: true });
+    const wantPopup = !popupInputEl || popupInputEl.checked;
+    triggerScanPopupNotification({
+      profile: alertProfile,
+      popupCheckbox: popupInputEl,
+      isTest: true,
+    });
+    if (wantPopup && typeof window.Notification === 'function' && Notification.permission === 'default') {
+      void ensureNotificationPermission().then((perm) => {
+        if (perm === 'granted') {
+          triggerScanPopupNotification({
+            profile: alertProfile,
+            popupCheckbox: popupInputEl,
+            isTest: true,
+            skipToast: true,
+          });
+        }
+      });
+    }
+  });
+  popupInputEl?.addEventListener('change', () => {
+    if (popupInputEl.checked) void ensureNotificationPermission();
   });
   patternSelectEl?.addEventListener('change', handleConfigChange);
   for (const input of intervalInputsEl) {
@@ -4459,6 +4753,9 @@ createPatternScanner({
   runBtnEl: stratScanRunBtn,
   autoBtnEl: stratScanAutoBtn,
   soundInputEl: stratScanSoundInput,
+  soundTestBtnEl: stratScanSoundTestBtn,
+  popupInputEl: stratScanPopupInput,
+  alertProfile: 'fx',
   statusEl: stratScanStatusEl,
   resultsEl: stratScanResultsEl,
   filterPair: (pair) => !metalPairs.has(pair),
@@ -4474,6 +4771,9 @@ createPatternScanner({
   runBtnEl: metalScanRunBtn,
   autoBtnEl: metalScanAutoBtn,
   soundInputEl: metalScanSoundInput,
+  soundTestBtnEl: metalScanSoundTestBtn,
+  popupInputEl: metalScanPopupInput,
+  alertProfile: 'metal',
   statusEl: metalScanStatusEl,
   resultsEl: metalScanResultsEl,
   filterPair: (pair) => metalPairs.has(pair),
@@ -4489,6 +4789,7 @@ createPatternScanner({
   runBtnEl: scanRunBtn,
   autoBtnEl: scanAutoBtn,
   soundInputEl: scanSoundInput,
+  alertProfile: 'basic',
   statusEl: scanStatusEl,
   resultsEl: scanResultsEl,
   filterPair: () => true,
