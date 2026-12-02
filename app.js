@@ -4800,6 +4800,7 @@ function initPanelVisibilityControls() {
   const targetSelectors = {
     pageHeading: ['.page-heading'],
     macro: ['#macro-radar'],
+    passiveOrb: ['.passive-panel'],
     fxScan: ['.fx-strat-scan'],
     metalScan: ['.metal-strat-scan'],
     basicScan: ['.basic-scan'],
@@ -4840,6 +4841,11 @@ function initPanelVisibilityControls() {
         const el = document.querySelector(sel);
         if (el) el.classList.toggle('panel-user-hidden', !shown);
       }
+    }
+    const legacyScansEl = document.querySelector('.legacy-scans');
+    if (legacyScansEl) {
+      const hideLegacyWrap = visibility.fxScan === false && visibility.metalScan === false;
+      legacyScansEl.classList.toggle('panel-user-hidden', hideLegacyWrap);
     }
     for (const cb of checkboxes) {
       const key = cb.dataset.panelToggle;
