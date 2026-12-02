@@ -8,6 +8,7 @@
   const scope = $('strategy-scope');
   const refresh = $('strategy-refresh');
   const table = $('strategy-table');
+  const topTwo = $('strategy-top-two');
   const winners = $('strategy-winners');
   const endpoint = 'https://raw.githubusercontent.com/timsam8888-lab/fx-analysis-web/strategy-data/strategy-performance.json';
   const labels = ['', '一 · SMC', '二 · 亞盤 ORB', '三 · 三重 ST', '四 · SMT', '五 · 長影線', '六 · 唐奇安'];
@@ -33,21 +34,63 @@
     return true;
   }
 
+  const rankByNet = (a, b) => b.net - a.net || b.closed - a.closed || a.id - b.id;
+
   function summarize(hours) {
     const totals = Array.from({ length: 7 }, () => empty());
     const pairs = Object.entries(snapshot.windows[hours]).filter(([pair]) => include(pair, 1));
+    const leaders = new Map();
     let bestTrade = null;
     for (const [pair, data] of pairs) {
+      const eligible = [];
       for (let i = 1; i <= 6; i++) {
         const row = data[i];
         if (!row || !include(pair, i)) continue;
         for (const key of Object.keys(totals[i])) totals[i][key] += row[key];
-        if (row.closed && (!bestTrade || row.net > bestTrade.net)) bestTrade = { ...row, pair, id: i };
+        if (row.closed) eligible.push({ ...row, id: i, pair });
       }
+      const ranks = eligible.sort(rankByNet).slice(0, 2);
+      leaders.set(pair, ranks);
+      if (ranks.length && (!bestTrade || rankByNet(ranks[0], bestTrade) < 0)) bestTrade = ranks[0];
     }
     const ranks = totals.map((row, id) => ({ ...row, id })).filter(row => row.closed)
-      .sort((a, b) => b.net - a.net || b.closed - a.closed || a.id - b.id);
-    return { totals, pairs, best: ranks[0], bestTrade };
+      .sort(rankByNet);
+    return { totals, pairs, leaders, best: ranks[0], bestTrade };
+  }
+
+  function productHeading(tr, pair) {
+    const name = make('th', pair);
+    name.scope = 'row';
+    tr.append(name);
+  }
+
+  function drawTopTwo(summaries) {
+    const body = topTwo.tBodies[0];
+    body.replaceChildren();
+    for (const [pair] of summaries[24].pairs) {
+      const tr = body.insertRow();
+      productHeading(tr, pair);
+      for (const hours of intervals) {
+        const td = tr.insertCell();
+        const ranked = summaries[hours].leaders.get(pair);
+        if (!ranked.length) {
+          td.textContent = '無已平倉交易';
+          continue;
+        }
+        const list = document.createElement('ol');
+        for (const entry of ranked) {
+          const item = document.createElement('li');
+          const result = make('b', profit(entry.net));
+          result.dataset.profit = entry.net > 0 ? 'positive' : entry.net < 0 ? 'negative' : 'flat';
+          item.append(make('b', '方案' + labels[entry.id]), ' ', result,
+            make('span', `${entry.closed} 筆已平倉 · 勝率 ${percent(entry)}`));
+          list.append(item);
+        }
+        td.append(list);
+        if (ranked.length < 2) td.append(make('span', '僅一套方案有平倉'));
+        if (ranked[0].net <= 0) td.append(make('span', '本區間無獲利方案'));
+      }
+    }
   }
 
   function drawCell(tr, row, best = false) {
@@ -67,6 +110,7 @@
     if (!snapshot) return;
     const hours = Number(period.querySelector(':checked').value);
     const summaries = Object.fromEntries(intervals.map(h => [h, summarize(h)]));
+    drawTopTwo(summaries);
     winners.replaceChildren(...intervals.map(h => {
       const card = make('div', '');
       card.className = 'strategy-winner';
@@ -79,18 +123,13 @@
       } else card.append(make('strong', '沒有已平倉交易'));
       return card;
     }));
-    const { totals, pairs, best } = summaries[hours];
+    const { totals, pairs, leaders, best } = summaries[hours];
     const body = table.tBodies[0];
     body.replaceChildren();
     for (const [pair, rows] of pairs) {
       const tr = body.insertRow();
-      const name = make('th', pair);
-      name.scope = 'row';
-      tr.append(name);
-      let leader = 0;
-      for (let i = 1; i <= 6; i++) {
-        if (include(pair, i) && rows[i]?.closed && (!leader || rows[i].net > rows[leader].net)) leader = i;
-      }
+      productHeading(tr, pair);
+      const leader = leaders.get(pair)[0]?.id;
       for (let i = 1; i <= 6; i++) drawCell(tr, include(pair, i) ? rows[i] : null, i === leader && rows[i].net > 0);
     }
     table.tFoot.replaceChildren();

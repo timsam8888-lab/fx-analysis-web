@@ -644,6 +644,13 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 .strategy-table [data-profit="positive"] { color: #087568; }
 .strategy-table [data-profit="negative"] { color: #a42d40; }
 .strategy-table [data-best] { background: #eaf7f0; }
+.strategy-leaderboard h3 { margin: 12px 0 0; font-size: .94rem; }
+#strategy-top-two { min-width: 600px; }
+#strategy-top-two td { vertical-align: top; }
+#strategy-top-two ol { margin: 0; padding-inline-start: 1.3rem; }
+#strategy-top-two li + li { margin-top: 4px; }
+#strategy-top-two li b + b { white-space: nowrap; margin-inline-start: 4px; }
+#strategy-top-two td > span { margin-top: 4px; }
 .strategy-leaderboard summary { cursor: pointer; font-size: .83rem; color: #215976; }
 .strategy-leaderboard details p { font-size: .82rem; color: #445d73; margin: 6px 0; }
 @media (max-width: 700px) {

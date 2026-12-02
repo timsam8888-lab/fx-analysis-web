@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261202layout">
+  <link rel="stylesheet" href="./style.css?v=20261202top2">
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261201metal2"></script>
   <script defer src="./macro-calendar.js?v=20261201rr1"></script>
   <script defer src="./app.js?v=20261202layout"></script>
-  <script defer src="./strategy-dashboard.js?v=1"></script>
+  <script defer src="./strategy-dashboard.js?v=2"></script>
 </head>
 <body>
   <header class="site-header">
@@ -122,15 +122,25 @@
       <p class="range-scan-status" id="strategy-status" role="status">正在讀取回測結果…</p>
       <div id="strategy-winners" class="strategy-winners"></div>
       <div class="strategy-filters">
+        <label>商品範圍
+          <select id="strategy-scope"><option value="all">14 個商品</option><option value="scanner">按現行掃描分組</option><option value="fx">外匯</option><option value="metal">黃金／白銀</option></select>
+        </label>
+      </div>
+      <h3 id="strategy-top-two-heading">各商品前兩名</h3>
+      <p class="range-scan-status">按已平倉淨損益排名。同分時優先顯示已平倉筆數較多的方案。</p>
+      <div class="strategy-scroll" tabindex="0" role="region" aria-labelledby="strategy-top-two-heading">
+        <table id="strategy-top-two" class="strategy-table">
+          <thead><tr><th scope="col">商品</th><th scope="col">24 小時</th><th scope="col">48 小時</th><th scope="col">72 小時</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="strategy-filters">
         <fieldset id="strategy-window" class="threshold-toggle">
-          <legend>回測區間</legend>
+          <legend>六套方案明細</legend>
           <label><input type="radio" name="leaderboard-hours" value="24"><span>24 小時</span></label>
           <label><input type="radio" name="leaderboard-hours" value="48"><span>48 小時</span></label>
           <label><input type="radio" name="leaderboard-hours" value="72" checked><span>72 小時</span></label>
         </fieldset>
-        <label>商品範圍
-          <select id="strategy-scope"><option value="all">14 個商品</option><option value="scanner">按現行掃描分組</option><option value="fx">外匯</option><option value="metal">黃金／白銀</option></select>
-        </label>
       </div>
       <p id="strategy-window-caption" class="range-scan-status"></p>
       <p class="range-scan-status">成交筆數包含未平倉。勝率與淨損益只計區間內進場且已平倉的交易。</p>
