@@ -4817,6 +4817,293 @@ createPatternScanner({
   nounLabel: '基礎型態',
   idleStatusText: '使用已收盤 K 線掃描 15 組商品剛成形的基礎技術型態：橫盤箱型、上升／下降三角形、破底翻／破頂翻、回後買上漲（點選自動畫出支撐壓力與滿足點）。',
 });
+
+function initSmartRotationScanner() {
+  const intervalInputsEl = [...document.querySelectorAll('[name="smart-rot-interval"]')];
+  const runBtnEl = $('smart-rot-run');
+  const autoBtnEl = $('smart-rot-auto');
+  const includeWatchEl = $('smart-rot-include-watch');
+  const soundInputEl = $('smart-rot-sound');
+  const soundTestBtnEl = $('smart-rot-sound-test');
+  const popupInputEl = $('smart-rot-popup');
+  const statusEl = $('smart-rot-status');
+  const resultsEl = $('smart-rot-results');
+  if (!runBtnEl || !autoBtnEl || !statusEl || !resultsEl) return;
+
+  const state = {
+    active: false,
+    timer: null,
+    countdownTimer: null,
+    abortController: null,
+    nextAt: 0,
+    lastSummary: '',
+    seenKeys: new Set(),
+    sessionArchive: new Map(),
+    hasBaseline: false,
+    epoch: 0,
+  };
+
+  const getSelectedInterval = () => intervalInputsEl.find((i) => i.checked)?.value ?? '5m';
+  const clearTimers = () => {
+    clearTimeout(state.timer);
+    clearInterval(state.countdownTimer);
+    state.timer = null;
+    state.countdownTimer = null;
+  };
+  const syncAutoBtn = () => {
+    autoBtnEl.classList.toggle('is-active', state.active);
+    autoBtnEl.setAttribute('aria-pressed', String(state.active));
+    autoBtnEl.textContent = state.active ? '停止自動輪動掃描' : '自動持續輪動掃描';
+  };
+  const updateCountdown = () => {
+    if (!state.active || !state.nextAt || state.abortController) return;
+    const sec = Math.max(1, Math.ceil((state.nextAt - Date.now()) / 1_000));
+    const label = intervalMeta[getSelectedInterval()].label;
+    statusEl.textContent = `${state.lastSummary} · 下次 ${label} 輪動掃描 ${sec} 秒後`;
+  };
+  const scheduleNext = (delayOverrideMs = 0) => {
+    clearTimers();
+    if (!state.active) return;
+    const stepMs = intervalMeta[getSelectedInterval()].stepSec * 1_000;
+    const now = Date.now();
+    const nextSlotDelay = Math.min(Math.max(stepMs - (now % stepMs) + 3_000, 12_000), 60_000);
+    const delayMs = delayOverrideMs > 0 ? delayOverrideMs : nextSlotDelay;
+    state.nextAt = now + delayMs;
+    state.timer = setTimeout(() => void runScan({ fromAuto: true }), delayMs);
+    state.countdownTimer = setInterval(updateCountdown, 1_000);
+    updateCountdown();
+  };
+  const stopAuto = (announce = true) => {
+    state.active = false;
+    state.epoch++;
+    clearTimers();
+    state.abortController?.abort();
+    state.abortController = null;
+    syncAutoBtn();
+    runBtnEl.disabled = false;
+    if (announce && state.lastSummary) statusEl.textContent = `${state.lastSummary} · 自動輪動掃描已停止`;
+  };
+
+  async function runScan({ fromAuto = false } = {}) {
+    const plan = window.SmartRotation?.getPlan?.();
+    if (!plan) {
+      statusEl.textContent = '正在等待策略排行資料載入，請稍候再按掃描…';
+      if (state.active) scheduleNext(5_000);
+      return;
+    }
+    const jobs = includeWatchEl?.checked ? [...plan.primary, ...plan.watch] : [...plan.primary];
+    if (!jobs.length) {
+      statusEl.textContent = '目前無符合條件的主力配對（可勾選「含輕倉觀察組」或切換輪動風格）。';
+      resultsEl.replaceChildren();
+      resultsEl.hidden = true;
+      if (state.active) scheduleNext(60_000);
+      return;
+    }
+
+    const epoch = state.epoch;
+    state.abortController?.abort();
+    const runAbort = new AbortController();
+    state.abortController = runAbort;
+    runBtnEl.disabled = true;
+
+    const interval = getSelectedInterval();
+    const step = intervalMeta[interval].stepSec;
+    const isClosed = (time) => isFxBarClosed(time, interval);
+    const asOf = Math.floor(Date.now() / 1_000);
+    const matches = [];
+    let cursor = 0;
+    let checked = 0;
+    let failed = 0;
+    let rateLimited = false;
+    let retryAfterMs = 60_000;
+
+    statusEl.textContent = `${fromAuto ? '自動輪動掃描中' : '掃描今日配對中'}（${intervalMeta[interval].label}）· 0 / ${jobs.length}`;
+
+    async function worker() {
+      while (!rateLimited && !runAbort.signal.aborted && cursor < jobs.length) {
+        const job = jobs[cursor++];
+        const pair = job.pair;
+        try {
+          const needsPeer = job.stratId === 4;
+          const peerPair = needsPeer ? getSmtPeerPair(pair) : null;
+          const [data, peerData] = await Promise.all([
+            fetchScanCandlesCached(pair, interval, runAbort.signal),
+            peerPair ? fetchScanCandlesCached(peerPair, interval, runAbort.signal).catch(() => null) : Promise.resolve(null),
+          ]);
+          const pipSize = pipSizes[pair] ?? 0.0001;
+          const scanOpts = {
+            pair,
+            isMetal: metalPairs.has(pair),
+            peerData,
+            pipSize,
+            spread: backtestSpreads[pair] ?? pipSize,
+            includeArchive: true,
+            rr: job.rr,
+          };
+          const kinds = [job.bullKind, job.bearKind];
+          let ready = false;
+          const pairFound = [];
+          for (const kind of kinds) {
+            const res = patternScanners[kind]?.(data, step, asOf, isClosed, scanOpts);
+            if (!res) continue;
+            ready ||= res.ready;
+            if (res.match) {
+              const tierTag = job.tier === 'primary' ? '🎯主力' : '🟡觀察';
+              pairFound.push({
+                ...res.match,
+                pair,
+                interval,
+                kind,
+                rr: job.rr,
+                stageLabel: `${tierTag} 1:${job.rr} · ${res.match.stageLabel || ''}`.trim(),
+              });
+            }
+          }
+          if (pairFound.length) {
+            const pairPending = pairFound.filter((m) => isActionablePendingMatch(m, asOf));
+            const pairTracking = pairFound.filter((m) => resolveEffectiveSignalStatus(m, asOf) === 'tracking');
+            const pairExpired = pairFound.filter((m) => resolveEffectiveSignalStatus(m, asOf) === 'expired');
+            matches.push(...pairPending, ...pairTracking);
+            if (!pairPending.length && !pairTracking.length && pairExpired.length) {
+              pairExpired.sort((a, b) => (b.formedAt ?? 0) - (a.formedAt ?? 0));
+              matches.push(pairExpired[0]);
+            }
+          }
+          if (ready) checked++;
+        } catch (error) {
+          if (runAbort.signal.aborted) return;
+          failed++;
+          if (error.code === 429) {
+            rateLimited = true;
+            if (Number.isFinite(error.retryAfterMs) && error.retryAfterMs > retryAfterMs) retryAfterMs = error.retryAfterMs;
+          }
+        }
+        statusEl.textContent = `${fromAuto ? '自動輪動掃描中' : '掃描今日配對中'}（${intervalMeta[interval].label}）· ${checked + failed} / ${jobs.length}`;
+      }
+    }
+
+    try {
+      await Promise.all(Array.from({ length: Math.min(3, jobs.length) }, worker));
+      if (runAbort.signal.aborted || epoch !== state.epoch) return;
+
+      const byKey = new Map();
+      for (const m of matches) {
+        const k = rangeMatchKey(m);
+        byKey.set(k, m);
+        state.sessionArchive.set(k, { item: m, seenAt: asOf });
+      }
+      for (const [k, rec] of state.sessionArchive.entries()) {
+        if (asOf - rec.seenAt > 10_800) {
+          state.sessionArchive.delete(k);
+          continue;
+        }
+        if (!byKey.has(k) && rec.item.interval === interval) {
+          byKey.set(k, { ...rec.item, signalStatus: 'expired', invalidReason: rec.item.invalidReason || '已逾掛單有效時間' });
+        }
+      }
+
+      const mergedMatches = [...byKey.values()];
+      const pendingNow = mergedMatches.filter((m) => isActionablePendingMatch(m, asOf));
+      const archiveNowCount = mergedMatches.length - pendingNow.length;
+
+      const newKeys = new Set();
+      if (state.active) {
+        for (const result of pendingNow) {
+          const key = rangeMatchKey(result);
+          if (state.hasBaseline && !state.seenKeys.has(key)) newKeys.add(key);
+          state.seenKeys.add(key);
+        }
+        if (state.seenKeys.size > 400) state.seenKeys = new Set(pendingNow.map(rangeMatchKey));
+        state.hasBaseline = true;
+      }
+
+      if (!(fromAuto && rateLimited && checked === 0)) {
+        renderRangeMatches(mergedMatches, resultsEl, newKeys);
+      }
+      if (newKeys.size > 0) {
+        const newPendingMatches = pendingNow.filter((m) => newKeys.has(rangeMatchKey(m)));
+        const hasMetal = newPendingMatches.some((m) => metalPairs.has(m.pair));
+        playScanAlert(soundInputEl, { profile: hasMetal ? 'metal' : 'fx' });
+        triggerScanPopupNotification({
+          profile: hasMetal ? 'metal' : 'fx',
+          newMatches: newPendingMatches,
+          popupCheckbox: popupInputEl,
+        });
+      }
+
+      let matchText;
+      if (pendingNow.length > 0) {
+        matchText = newKeys.size
+          ? `找到 ${pendingNow.length} 筆輪動有效進場（🔔 新增 ${newKeys.size} 筆）`
+          : `找到 ${pendingNow.length} 筆輪動有效進場`;
+        if (archiveNowCount > 0) matchText += ` · 追蹤/已失效 ${archiveNowCount} 筆`;
+      } else if (archiveNowCount > 0) {
+        matchText = `0 筆新進場 · 已收合 ${archiveNowCount} 筆追蹤/失效紀錄`;
+      } else {
+        matchText = '目前無剛成形的輪動進場點';
+      }
+      state.lastSummary = `${intervalMeta[interval].label} 已依今日配對判讀 ${checked}/${jobs.length} 組（略過 ${plan.avoid.length} 組熔斷）· ${matchText}`;
+      statusEl.textContent = state.lastSummary;
+    } finally {
+      if (state.abortController === runAbort) state.abortController = null;
+      if (epoch === state.epoch) {
+        runBtnEl.disabled = false;
+        if (state.active) scheduleNext(rateLimited ? Math.max(retryAfterMs, 60_000) : 0);
+      }
+    }
+  }
+
+  runBtnEl.addEventListener('click', () => void runScan({ fromAuto: false }));
+  autoBtnEl.addEventListener('click', () => {
+    if (state.active) {
+      stopAuto(true);
+      return;
+    }
+    unlockScanAudio();
+    if (!popupInputEl || popupInputEl.checked) void ensureNotificationPermission();
+    state.active = true;
+    state.seenKeys.clear();
+    state.hasBaseline = false;
+    state.lastSummary = '';
+    syncAutoBtn();
+    void runScan({ fromAuto: true });
+  });
+  soundTestBtnEl?.addEventListener('click', () => {
+    unlockScanAudio();
+    playScanAlert(soundInputEl, { profile: 'fx', force: true });
+    const wantPopup = !popupInputEl || popupInputEl.checked;
+    triggerScanPopupNotification({ profile: 'fx', popupCheckbox: popupInputEl, isTest: true });
+    if (wantPopup && typeof window.Notification === 'function' && Notification.permission === 'default') {
+      void ensureNotificationPermission().then((perm) => {
+        if (perm === 'granted') {
+          triggerScanPopupNotification({ profile: 'fx', popupCheckbox: popupInputEl, isTest: true, skipToast: true });
+        }
+      });
+    }
+  });
+  popupInputEl?.addEventListener('change', () => {
+    if (popupInputEl.checked) void ensureNotificationPermission();
+  });
+  includeWatchEl?.addEventListener('change', () => {
+    if (state.active) {
+      clearTimers();
+      void runScan({ fromAuto: true });
+    }
+  });
+  for (const input of intervalInputsEl) {
+    input.addEventListener('change', () => {
+      state.seenKeys.clear();
+      state.hasBaseline = false;
+      if (state.active) {
+        clearTimers();
+        void runScan({ fromAuto: true });
+      }
+    });
+  }
+  syncNotificationBadges();
+}
+
+initSmartRotationScanner();
 apiKeyToggle.addEventListener('click', () => {
   apiKeyPanel.hidden = !apiKeyPanel.hidden;
   if (!apiKeyPanel.hidden) {
@@ -5138,6 +5425,7 @@ function initPanelVisibilityControls() {
   const targetSelectors = {
     pageHeading: ['.page-heading'],
     macro: ['#macro-radar'],
+    smartRotation: ['#smart-rotation-panel'],
     fxScan: ['.fx-strat-scan'],
     metalScan: ['.metal-strat-scan'],
     basicScan: ['.basic-scan'],

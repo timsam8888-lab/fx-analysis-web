@@ -623,6 +623,160 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 .range-status-pill.is-fresh-entry { background: #fef3c7; color: #92400e !important; border: 1px solid #fcd34d; }
 .ssc-status-banner.is-fresh-entry { background: #fffbeb; border-color: #f59e0b; color: #92400e; }
 
+/* Smart Daily Strategy Rotation Panel */
+.smart-rotation-panel {
+  border-color: #99f6e4;
+  background: linear-gradient(180deg, #f0fdfa 0%, #ffffff 36%);
+}
+.scan-badge-smart {
+  background: linear-gradient(135deg, #0f766e, #0d9488);
+  color: #ffffff;
+}
+.smart-rot-head-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.smart-rot-style-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .8rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+.smart-rot-style-label select {
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  font-size: .8rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+.smart-rot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(225px, 1fr));
+  gap: 10px;
+  margin: 10px 0 12px;
+}
+.smart-rot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #cceee7;
+  border-left: 4px solid #0d9488;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  transition: transform .12s, box-shadow .15s, border-color .15s;
+}
+.smart-rot-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(13, 148, 136, .12);
+  border-color: #14b8a6;
+}
+.smart-rot-card.is-metal {
+  border-left-color: #d97706;
+  border-color: #fde68a;
+  background: #fffdf5;
+}
+.smart-rot-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.smart-rot-pair {
+  font-size: .92rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+.smart-rot-rr {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #ccfbf1;
+  color: #115e59;
+  font-size: .72rem;
+  font-weight: 800;
+}
+.smart-rot-card.is-metal .smart-rot-rr {
+  background: #fef3c7;
+  color: #92400e;
+}
+.smart-rot-strat {
+  font-size: .82rem;
+  font-weight: 700;
+  color: #1e293b;
+}
+.smart-rot-metrics {
+  font-size: .74rem;
+  color: #475569;
+  line-height: 1.4;
+}
+.smart-rot-metrics b { color: #059669; }
+.smart-rot-sub {
+  margin: 4px 0 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: .78rem;
+}
+.smart-rot-sub summary {
+  cursor: pointer;
+  font-weight: 700;
+  color: #334155;
+}
+.smart-rot-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.smart-rot-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: .74rem;
+  font-weight: 600;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+}
+.smart-rot-chip.is-watch {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #92400e;
+  cursor: pointer;
+}
+.smart-rot-chip.is-avoid {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #991b1b;
+}
+.smart-rot-scanner {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px dashed #cbd5e1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.smart-rot-scanner-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+
 
 
 .strategy-leaderboard { scroll-margin-top: 12px; }

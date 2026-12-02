@@ -5,22 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261202top2">
+  <link rel="stylesheet" href="./style.css?v=20261202rot1">
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261202cross"></script>
   <script defer src="./macro-calendar.js?v=20261202pairs"></script>
-  <script defer src="./app.js?v=20261202cross"></script>
-  <script defer src="./strategy-dashboard.js?v=5"></script>
+  <script defer src="./app.js?v=20261202rot1"></script>
+  <script defer src="./strategy-dashboard.js?v=20261202rot1"></script>
 </head>
 <body>
   <header class="site-header">
     <div class="shell site-header-inner">
       <a class="wordmark" href="./" aria-label="FX-analysis 首頁"><span class="brand-icon" aria-hidden="true">FX</span> FX-analysis</a>
       <div class="header-right">
+        <a href="#smart-rotation-panel" class="header-guide-btn">🎯 今日輪動</a>
         <a href="#strategy-leaderboard" class="header-guide-btn">策略排行</a>
         <a id="header-replay-link" class="header-guide-btn" href="./replay.html" title="開啟獨立 TradingView 風格歷史覆盤室">🎬 歷史覆盤室</a>
         <div class="layout-menu-wrap">
-          <button type="button" id="layout-toggle-btn" class="header-guide-btn header-layout-btn" aria-expanded="false" aria-controls="layout-panel" title="自訂開啟或隱藏各功能面板（商品名稱、報價與 K 線圖永遠保留）">🎛️ 版面顯示 <span id="layout-count-pill" class="layout-count-pill">12/12</span></button>
+          <button type="button" id="layout-toggle-btn" class="header-guide-btn header-layout-btn" aria-expanded="false" aria-controls="layout-panel" title="自訂開啟或隱藏各功能面板（商品名稱、報價與 K 線圖永遠保留）">🎛️ 版面顯示 <span id="layout-count-pill" class="layout-count-pill">13/13</span></button>
           <div id="layout-panel" class="layout-panel" role="dialog" aria-label="版面模組顯示設定" hidden>
             <div class="layout-panel-head">
               <div>
@@ -35,6 +36,7 @@
             <div class="layout-panel-grid">
               <label class="layout-opt"><input type="checkbox" data-panel-toggle="pageHeading" checked><span>🏷️ 頁面標題與更新提示</span></label>
               <label class="layout-opt"><input type="checkbox" data-panel-toggle="macro" checked><span>📅 每週大事雷達（升息／非農）</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="smartRotation" checked><span>🎯 今日最優配對與智慧輪動掃描</span></label>
               <label class="layout-opt"><input type="checkbox" data-panel-toggle="fxScan" checked><span>🟢 FX 外匯專屬掃描（一／三／六）</span></label>
               <label class="layout-opt"><input type="checkbox" data-panel-toggle="metalScan" checked><span>🟡 金銀貴金屬掃描（二／四／五）</span></label>
               <label class="layout-opt"><input type="checkbox" data-panel-toggle="basicScan" checked><span>🔵 基礎型態掃描（經典技術）</span></label>
@@ -112,6 +114,51 @@
         </div>
 
         <div id="macro-week-grid" class="macro-week-grid" aria-label="週一至週五重大財經事件表"></div>
+      </div>
+    </section>
+    <section id="smart-rotation-panel" class="range-scan smart-rotation-panel" aria-labelledby="smart-rot-heading">
+      <div class="range-scan-head">
+        <h2 id="smart-rot-heading"><span class="scan-badge scan-badge-smart">24h 智慧輪動</span>今日最優配對 ＆ 自動掃描</h2>
+        <div class="smart-rot-head-controls">
+          <label class="smart-rot-style-label">輪動風格
+            <select id="smart-rot-style" aria-label="智慧輪動選策風格">
+              <option value="steady" selected>🛡️ 高勝率穩健型（優先 1:1～1:1.5）</option>
+              <option value="balanced">⚖️ 平衡型（1:1～1:3 動態取優）</option>
+              <option value="aggressive">🚀 大波段進攻型（優先 1:2～1:3）</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <p id="smart-rot-summary" class="range-scan-status" role="status">正在依 24h／48h／72h 滾動績效計算今日最優商品配對…</p>
+      <div id="smart-rot-primary" class="smart-rot-grid" aria-label="今日主力推薦配對"></div>
+      <details id="smart-rot-sub" class="smart-rot-sub" hidden>
+        <summary id="smart-rot-sub-summary">查看輕倉觀察與今日避開（熔斷）清單</summary>
+        <div id="smart-rot-watch" class="smart-rot-chips"></div>
+        <div id="smart-rot-avoid" class="smart-rot-chips"></div>
+      </details>
+      <div class="smart-rot-scanner">
+        <div class="smart-rot-scanner-row">
+          <fieldset class="range-scan-periods">
+            <legend>輪動掃描週期</legend>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="1m">1 分</label>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="3m">3 分</label>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="5m" checked>5 分</label>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="15m">15 分</label>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="30m">30 分</label>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="1h">1 小時</label>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="4h">4 小時</label>
+          </fieldset>
+          <div class="range-scan-actions">
+            <button type="button" class="button button-teal-solid" id="smart-rot-run">🎯 立即掃描今日配對</button>
+            <button type="button" class="button" id="smart-rot-auto" aria-pressed="false">自動持續輪動掃描</button>
+            <label class="indicator" title="勾選後一併掃描「🟡 輕倉觀察組」；未勾選則僅掃描「🟢 今日主力」並自動跳過「⛔ 今日避開」"><input type="checkbox" id="smart-rot-include-watch">含輕倉觀察組</label>
+            <label class="indicator" title="對「未觸價新掛單」與「剛觸價仍在進場區」之今日最優配對訊號響鈴提醒"><input type="checkbox" id="smart-rot-sound" checked>有效進場提示音</label>
+            <button type="button" class="scan-sound-test" id="smart-rot-sound-test" title="試聽提示音並測試背景跳出通知">🔊 試聽</button>
+            <label class="indicator scan-popup-label" title="網頁在背景時彈出系統桌面通知，點擊立即跳回本頁並套用該商品專屬停利比"><input type="checkbox" id="smart-rot-popup" checked>背景跳出通知 <span class="scan-notif-badge" data-notif-badge></span></label>
+          </div>
+        </div>
+        <p id="smart-rot-status" class="range-scan-status" role="status">一鍵依上方「今日最優配對」自動幫每個商品套用專屬策略與專屬停利盈虧比，自動跳過熔斷商品，每 30 分鐘隨排程無縫輪動。</p>
+        <ul id="smart-rot-results" class="range-scan-results" aria-label="今日智慧輪動掃描結果" hidden></ul>
       </div>
     </section>
     <section id="strategy-leaderboard" class="range-scan strategy-leaderboard" aria-labelledby="leaderboard-heading">
