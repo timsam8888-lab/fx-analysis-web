@@ -5425,7 +5425,8 @@ function initPanelVisibilityControls() {
   const targetSelectors = {
     pageHeading: ['.page-heading'],
     macro: ['#macro-radar'],
-    smartRotation: ['#smart-rotation-panel'],
+    smartRotation: ['#smart-rotation-panel', 'a[href="#smart-rotation-panel"]'],
+    strategyLeaderboard: ['#strategy-leaderboard', 'a[href="#strategy-leaderboard"]'],
     fxScan: ['.fx-strat-scan'],
     metalScan: ['.metal-strat-scan'],
     basicScan: ['.basic-scan'],
