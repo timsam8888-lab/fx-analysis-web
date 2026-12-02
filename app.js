@@ -5137,7 +5137,6 @@ function initPanelVisibilityControls() {
   const targetSelectors = {
     pageHeading: ['.page-heading'],
     macro: ['#macro-radar'],
-    passiveOrb: ['.passive-panel'],
     fxScan: ['.fx-strat-scan'],
     metalScan: ['.metal-strat-scan'],
     basicScan: ['.basic-scan'],

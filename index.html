@@ -5,13 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261201metal2">
+  <link rel="stylesheet" href="./style.css?v=20261202layout">
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261201metal2"></script>
   <script defer src="./macro-calendar.js?v=20261201rr1"></script>
-  <script defer src="./app.js?v=20261201metal2"></script>
-  <script defer src="./passive-orb.js?v=1"></script>
-  <script defer src="./passive-panel.js?v=1"></script>
+  <script defer src="./app.js?v=20261202layout"></script>
   <script defer src="./strategy-dashboard.js?v=1"></script>
 </head>
 <body>
@@ -22,7 +20,7 @@
         <a href="#strategy-leaderboard" class="header-guide-btn">策略排行</a>
         <a id="header-replay-link" class="header-guide-btn" href="./replay.html" title="開啟獨立 TradingView 風格歷史覆盤室">🎬 歷史覆盤室</a>
         <div class="layout-menu-wrap">
-          <button type="button" id="layout-toggle-btn" class="header-guide-btn header-layout-btn" aria-expanded="false" aria-controls="layout-panel" title="自訂開啟或隱藏各功能面板（商品名稱、報價與 K 線圖永遠保留）">🎛️ 版面顯示 <span id="layout-count-pill" class="layout-count-pill">13/13</span></button>
+          <button type="button" id="layout-toggle-btn" class="header-guide-btn header-layout-btn" aria-expanded="false" aria-controls="layout-panel" title="自訂開啟或隱藏各功能面板（商品名稱、報價與 K 線圖永遠保留）">🎛️ 版面顯示 <span id="layout-count-pill" class="layout-count-pill">12/12</span></button>
           <div id="layout-panel" class="layout-panel" role="dialog" aria-label="版面模組顯示設定" hidden>
             <div class="layout-panel-head">
               <div>
@@ -37,7 +35,6 @@
             <div class="layout-panel-grid">
               <label class="layout-opt"><input type="checkbox" data-panel-toggle="pageHeading" checked><span>🏷️ 頁面標題與更新提示</span></label>
               <label class="layout-opt"><input type="checkbox" data-panel-toggle="macro" checked><span>📅 每週大事雷達（升息／非農）</span></label>
-              <label class="layout-opt"><input type="checkbox" data-panel-toggle="passiveOrb" checked><span>⚡ 被動操作 · 金銀 ORB 五分盤</span></label>
               <label class="layout-opt"><input type="checkbox" data-panel-toggle="fxScan" checked><span>🟢 FX 外匯專屬掃描（一／三／六）</span></label>
               <label class="layout-opt"><input type="checkbox" data-panel-toggle="metalScan" checked><span>🟡 金銀貴金屬掃描（二／四／五）</span></label>
               <label class="layout-opt"><input type="checkbox" data-panel-toggle="basicScan" checked><span>🔵 基礎型態掃描（經典技術）</span></label>
@@ -148,20 +145,6 @@
         <p id="strategy-settings"></p>
         <p>使用原策略的回踩掛單、歐美時段濾網與超時平倉。淨損益扣網站預設點差，未計額外佣金、滑價、隔夜費或券商最小手數。各商品與方案各自模擬，排名按已平倉淨損益排序。</p>
       </details>
-    </section>
-    <section class="range-scan passive-panel" aria-labelledby="passive-heading">
-      <h2 id="passive-heading">被動操作 · 金銀 ORB 五分盤</h2>
-      <p>回踩收盤確認後，下一根開盤評估進場。原結構停損與 2.5R 目標固定，扣成本後至少有 2R 才符合模擬進場條件。</p>
-      <div id="passive-performance" aria-live="polite">正在讀取回測…</div>
-      <div class="range-scan-actions"><button type="button" class="button" id="passive-run">掃描一次</button>
-        <button type="button" class="button" id="passive-auto" aria-pressed="false">開始持續觀察</button></div>
-      <p id="passive-status" role="status">開啟本頁後可每 30 秒掃描。負期望品種只保留觀察紀錄。</p>
-      <details><summary>券商規格與風險預算</summary>
-        <div id="passive-specs"></div>
-        <p>手續費以每盎司來回美元計。手數依步進向下取整，低於最低手數即略過。</p>
-      </details>
-      <h3>訊號與模擬成交紀錄</h3>
-      <div id="passive-journal"></div>
     </section>
     <details class="legacy-scans"><summary>其他策略掃描（手動選用）</summary>
     <section class="range-scan strategy-scan fx-strat-scan" aria-labelledby="strat-scan-heading">
