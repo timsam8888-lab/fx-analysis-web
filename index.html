@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=passive1">
+  <link rel="stylesheet" href="./style.css?v=20261201strict">
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261201sidecard"></script>
-  <script defer src="./macro-calendar.js?v=20261201sidecard"></script>
-  <script defer src="./app.js?v=passive1"></script>
+  <script defer src="./range-scan.js?v=20261201strict"></script>
+  <script defer src="./macro-calendar.js?v=20261201strict"></script>
+  <script defer src="./app.js?v=20261201strict"></script>
   <script defer src="./passive-orb.js?v=1"></script>
   <script defer src="./passive-panel.js?v=1"></script>
 </head>
@@ -156,10 +156,10 @@
         <div class="range-scan-actions">
           <button type="button" class="button button-teal-solid" id="strat-scan-run">掃描剛成形</button>
           <button type="button" class="button" id="strat-scan-auto" aria-pressed="false">自動持續掃描</button>
-          <label class="indicator"><input type="checkbox" id="strat-scan-sound" checked>提示音</label>
+          <label class="indicator" title="僅對「尚未觸價、仍有效」的新掛單響鈴提醒；已觸價或失效訊號靜音歸入追蹤區"><input type="checkbox" id="strat-scan-sound" checked>未觸價掛單提示音</label>
         </div>
       </div>
-      <p id="strat-scan-status" class="range-scan-status" role="status">專掃 12 組外匯貨幣對：依滾動影子帳本在「方案一 SMC (3R) ⇄ 方案三 三重ST (3R) ⇄ 方案六 唐奇安壓縮 (3.5R)」間智慧篩選，自動標出進場／停損 SL／停利 TP。</p>
+      <p id="strat-scan-status" class="range-scan-status" role="status">專掃 12 組外匯貨幣對：僅推播「尚未觸價、仍有效」之限價掛單並附到期時間；已觸價或失效訊號收合追蹤防誤掛。</p>
       <ul id="strat-scan-results" class="range-scan-results" aria-label="外匯專屬策略掃描結果" hidden></ul>
     </section>
     <section class="range-scan metal-strat-scan" aria-labelledby="metal-scan-heading">
@@ -190,7 +190,7 @@
         <div class="range-scan-actions">
           <button type="button" class="button button-gold-solid" id="metal-scan-run">掃描剛成形</button>
           <button type="button" class="button" id="metal-scan-auto" aria-pressed="false">自動持續掃描</button>
-          <label class="indicator"><input type="checkbox" id="metal-scan-sound" checked>提示音</label>
+          <label class="indicator" title="僅對「尚未觸價、仍有效」的新掛單響鈴提醒；已觸價或失效訊號靜音歸入追蹤區"><input type="checkbox" id="metal-scan-sound" checked>未觸價掛單提示音</label>
         </div>
       </div>
       <p id="metal-scan-status" class="range-scan-status" role="status">專掃黃金（XAU/USD）與白銀（XAG/USD）：同步比對金銀雙生 K 線，在「方案二 亞盤ORB (3R) ⇄ 方案四 金銀SMT背離 (3.5R) ⇄ 方案五 關鍵區影線拒絕 (3.5R)」間智慧篩選並標出 SL／TP。</p>
@@ -516,7 +516,12 @@
             <button type="button" id="ssc-close" class="ssc-close-btn" aria-label="關閉右側下單小卡" title="關閉下單小卡">✕</button>
           </div>
 
-          <div class="ssc-capital-bar" aria-label="本金與槓桿風險設定">
+          <div id="ssc-status-banner" class="ssc-status-banner is-pending">
+            <strong id="ssc-status-title">🟢 尚未觸價 · 掛單有效中</strong>
+            <span id="ssc-status-detail">請設限價掛單與到期自動撤單</span>
+          </div>
+
+          <div id="ssc-capital-bar" class="ssc-capital-bar" aria-label="本金與槓桿風險設定">
             <label class="ssc-cap-field">
               <span>總本金 (u)</span>
               <input id="ssc-equity-input" type="number" min="10" max="1000000" step="10" value="100">
@@ -542,25 +547,33 @@
           </div>
 
           <div class="ssc-metrics-stack">
-            <div class="ssc-box ssc-box-entry">
+            <div id="ssc-box-entry" class="ssc-box ssc-box-entry">
               <div class="ssc-box-top">
-                <span class="ssc-label">📍 進場價格</span>
+                <span id="ssc-entry-label" class="ssc-label">📍 進場價格</span>
                 <span id="ssc-entry-mode" class="ssc-tag">限價掛單</span>
-                <button type="button" class="ssc-copy-btn" data-copy-target="ssc-entry-val">複製</button>
+                <button type="button" id="ssc-entry-copy-btn" class="ssc-copy-btn" data-copy-target="ssc-entry-val">複製</button>
               </div>
               <strong id="ssc-entry-val" class="ssc-big-val">—</strong>
               <span id="ssc-entry-sub" class="ssc-sub">現價 —</span>
             </div>
 
-            <div class="ssc-box ssc-box-u">
+            <div id="ssc-box-u" class="ssc-box ssc-box-u">
               <div class="ssc-box-top">
                 <span class="ssc-label">💵 要下多少 u（投入保證金）</span>
-                <button type="button" class="ssc-copy-btn" data-copy-target="ssc-margin-raw">複製</button>
+                <button type="button" id="ssc-u-copy-btn" class="ssc-copy-btn" data-copy-target="ssc-margin-raw">複製</button>
               </div>
               <strong id="ssc-margin-u" class="ssc-big-val">— u</strong>
               <span id="ssc-margin-raw" hidden></span>
               <span id="ssc-notional-sub" class="ssc-sub">總倉位價值 — u · MT4/5 約 — 手</span>
               <span id="ssc-cap-warn" class="ssc-cap-warn" hidden></span>
+            </div>
+
+            <div id="ssc-tracking-box" class="ssc-box ssc-box-tracking" hidden>
+              <div class="ssc-box-top">
+                <span id="ssc-track-label" class="ssc-label">🔒 已鎖定新單建議（防照舊價重掛）</span>
+              </div>
+              <strong id="ssc-track-val" class="ssc-track-val">—</strong>
+              <span id="ssc-track-sub" class="ssc-sub">原價位已被觸及或已過期，僅供既有持倉或覆盤追蹤。</span>
             </div>
 
             <div class="ssc-box ssc-box-tp">
