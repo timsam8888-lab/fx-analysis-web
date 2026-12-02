@@ -887,9 +887,19 @@ function evaluateStrategySignalLifecycle(bars, openBars, setupIdx, {
   const expiresAt = computePendingExpiresAt(setupBar.time, expireBars, stepSeconds, isClosedSlot);
 
   let fillTime = null;
+  let maxFavorableR = 0;
+  let maxAdverseR = 0;
   let invalidReason = '';
   let shortReason = '';
   let invalidAt = null;
+
+  const trackExcursion = (bar) => {
+    if (!(riskDist > 0) || !bar) return;
+    const fav = dir === 1 ? (bar.high - entry) / riskDist : (entry - bar.low) / riskDist;
+    const adv = dir === 1 ? (entry - bar.low) / riskDist : (bar.high - entry) / riskDist;
+    if (fav > maxFavorableR) maxFavorableR = fav;
+    if (adv > maxAdverseR) maxAdverseR = adv;
+  };
 
   for (let m = setupIdx + 1; m < bars.length; m++) {
     const b = bars[m];
@@ -928,6 +938,7 @@ function evaluateStrategySignalLifecycle(bars, openBars, setupIdx, {
       }
       if (touched) {
         fillTime = barEnd;
+        trackExcursion(b);
         if (hitSl) {
           invalidReason = '回踩觸價當根即掃破停損（已結案）';
           shortReason = '觸價已停損';
@@ -945,6 +956,8 @@ function evaluateStrategySignalLifecycle(bars, openBars, setupIdx, {
       shortReason = '已達標停利';
       invalidAt = barEnd;
       break;
+    } else {
+      trackExcursion(b);
     }
   }
 
@@ -976,6 +989,7 @@ function evaluateStrategySignalLifecycle(bars, openBars, setupIdx, {
           }
           if (touched) {
             fillTime = nowSeconds;
+            trackExcursion(ob);
             if (hitSl) {
               invalidReason = '即時 K 觸價後已掃破停損（已結案）';
               shortReason = '觸價已停損';
@@ -993,6 +1007,8 @@ function evaluateStrategySignalLifecycle(bars, openBars, setupIdx, {
           shortReason = '已達標停利';
           invalidAt = nowSeconds;
           break;
+        } else {
+          trackExcursion(ob);
         }
       }
     }
@@ -1017,8 +1033,18 @@ function evaluateStrategySignalLifecycle(bars, openBars, setupIdx, {
   }
 
   if (fillTime !== null) {
+    const currentR = riskDist > 0 ? ((lastPrice - entry) * dir) / riskDist : 0;
+    const barsSinceTouch = stepSeconds > 0 ? Math.max(0, (nowSeconds - fillTime) / stepSeconds) : 0;
+    const notExpired = expiresAt == null || nowSeconds < expiresAt;
+    // Recently touched & still right inside entry zone (not bounced out and fallen back)
+    const isFreshEntry = notExpired
+      && barsSinceTouch <= 3
+      && maxFavorableR < 0.45
+      && maxAdverseR < 0.55
+      && currentR >= -0.35
+      && currentR <= 0.35;
     return {
-      status: 'tracking',
+      status: isFreshEntry ? 'fresh-entry' : 'tracking',
       setupFormedAt,
       expiresAt,
       expireBars,
@@ -1027,6 +1053,8 @@ function evaluateStrategySignalLifecycle(bars, openBars, setupIdx, {
       invalidReason: '',
       shortReason: '',
       lastPrice,
+      currentR,
+      maxFavorableR,
     };
   }
 
@@ -1097,11 +1125,13 @@ function scanFreshSmcFvg(data, stepSeconds, nowSeconds, isClosedSlot, dir = 1, {
 
     const kzSuffix = plan.session.inKillzone ? ` · ${plan.session.shortZone}` : '';
     const isPending = life.status === 'pending';
+    const isFreshEntry = life.status === 'fresh-entry';
+    const isActionable = isPending || isFreshEntry;
     const isTracking = life.status === 'tracking';
-    const stage = isPending ? 'S1' : (isTracking ? 'S2' : 'S1X');
+    const stage = isPending ? 'S1' : (isFreshEntry ? 'S1+' : (isTracking ? 'S2' : 'S1X'));
     const stageLabel = isPending
       ? `S1 待回踩掛單${kzSuffix}`
-      : (isTracking ? `S2 已觸價追蹤${kzSuffix}` : `已失效 · ${life.shortReason}`);
+      : (isFreshEntry ? `S1+ 剛觸價·仍在進場區${kzSuffix}` : (isTracking ? `S2 已觸價追蹤${kzSuffix}` : `已失效 · ${life.shortReason}`));
     const candidate = {
       kind,
       stage,
@@ -1121,7 +1151,7 @@ function scanFreshSmcFvg(data, stepSeconds, nowSeconds, isClosedSlot, dir = 1, {
       target: plan.tpPrice,
       rr,
       extreme: plan.sweepExtreme,
-      formedAt: isPending ? life.setupFormedAt : (life.touchedAt ?? life.invalidAt ?? life.setupFormedAt),
+      formedAt: isActionable ? life.setupFormedAt : (life.touchedAt ?? life.invalidAt ?? life.setupFormedAt),
       smcPlan: {
         dir: dir === 1 ? 'buy' : 'sell',
         entry: plan.entry,
@@ -1137,13 +1167,13 @@ function scanFreshSmcFvg(data, stepSeconds, nowSeconds, isClosedSlot, dir = 1, {
         lower: plan.fvgBottom,
       },
       guideLines: [
-        { price: plan.entry, title: isPending ? 'FVG 50% 掛單' : 'FVG 原進場位（勿重掛）', color: '#245bc0' },
+        { price: plan.entry, title: isPending ? 'FVG 50% 掛單' : (isFreshEntry ? 'FVG 剛觸價·仍在進場區' : 'FVG 原進場位（勿重掛）'), color: '#245bc0' },
         { price: plan.slPrice, title: `SMC 停損 (${sweepTitle})`, color: '#b53247' },
         { price: plan.tpPrice, title: `${rr}R 停利目標`, color: '#087a67' },
       ],
     };
 
-    if (isPending) {
+    if (isActionable) {
       return { ready: true, match: candidate };
     }
     if (includeArchive) {
@@ -1583,11 +1613,13 @@ function scanFreshTripleSt(data, stepSeconds, nowSeconds, isClosedSlot, dir = 1,
 
     const kzSuffix = plan.session.inKillzone ? ` · ${plan.session.shortZone}` : '';
     const isPending = life.status === 'pending';
+    const isFreshEntry = life.status === 'fresh-entry';
+    const isActionable = isPending || isFreshEntry;
     const isTracking = life.status === 'tracking';
-    const stage = isPending ? 'T1' : (isTracking ? 'T2' : 'T1X');
+    const stage = isPending ? 'T1' : (isFreshEntry ? 'T1+' : (isTracking ? 'T2' : 'T1X'));
     const stageLabel = isPending
       ? `T1 共振待回踩${kzSuffix}`
-      : (isTracking ? `T2 已觸價追蹤${kzSuffix}` : `已失效 · ${life.shortReason}`);
+      : (isFreshEntry ? `T1+ 剛觸價·仍在進場區${kzSuffix}` : (isTracking ? `T2 已觸價追蹤${kzSuffix}` : `已失效 · ${life.shortReason}`));
     const candidate = {
       kind,
       stage,
@@ -1607,7 +1639,7 @@ function scanFreshTripleSt(data, stepSeconds, nowSeconds, isClosedSlot, dir = 1,
       target: plan.tpPrice,
       rr,
       adx: plan.adx,
-      formedAt: isPending ? life.setupFormedAt : (life.touchedAt ?? life.invalidAt ?? life.setupFormedAt),
+      formedAt: isActionable ? life.setupFormedAt : (life.touchedAt ?? life.invalidAt ?? life.setupFormedAt),
       smcPlan: {
         dir: dir === 1 ? 'buy' : 'sell',
         entry: plan.entry,
@@ -1623,13 +1655,13 @@ function scanFreshTripleSt(data, stepSeconds, nowSeconds, isClosedSlot, dir = 1,
         lower: plan.fvgBottom,
       },
       guideLines: [
-        { price: plan.entry, title: isPending ? 'ST 快線中軸掛單' : 'ST 原進場位（勿重掛）', color: '#245bc0' },
+        { price: plan.entry, title: isPending ? 'ST 快線中軸掛單' : (isFreshEntry ? 'ST 剛觸價·仍在進場區' : 'ST 原進場位（勿重掛）'), color: '#245bc0' },
         { price: plan.slPrice, title: 'ST(11,2) 停損', color: '#b53247' },
         { price: plan.tpPrice, title: `${rr}R 停利目標`, color: '#087a67' },
       ],
     };
 
-    if (isPending) {
+    if (isActionable) {
       return { ready: true, match: candidate };
     }
     if (includeArchive) {
@@ -2151,11 +2183,13 @@ function scanFreshAsianOrb(data, stepSeconds, nowSeconds, isClosedSlot, dir = 1,
 
     const kzSuffix = plan.session.inKillzone ? ` · ${plan.session.shortZone}` : '';
     const isPending = life.status === 'pending';
+    const isFreshEntry = life.status === 'fresh-entry';
+    const isActionable = isPending || isFreshEntry;
     const isTracking = life.status === 'tracking';
-    const stage = isPending ? 'O1' : (isTracking ? 'O2' : 'O1X');
+    const stage = isPending ? 'O1' : (isFreshEntry ? 'O1+' : (isTracking ? 'O2' : 'O1X'));
     const stageLabel = isPending
       ? `O1 突破亞盤待回踩${kzSuffix}`
-      : (isTracking ? `O2 已觸價追蹤${kzSuffix}` : `已失效 · ${life.shortReason}`);
+      : (isFreshEntry ? `O1+ 剛觸價·仍在進場區${kzSuffix}` : (isTracking ? `O2 已觸價追蹤${kzSuffix}` : `已失效 · ${life.shortReason}`));
     const candidate = {
       kind,
       stage,
@@ -2174,7 +2208,7 @@ function scanFreshAsianOrb(data, stepSeconds, nowSeconds, isClosedSlot, dir = 1,
       sl: plan.slPrice,
       target: plan.tpPrice,
       rr,
-      formedAt: isPending ? life.setupFormedAt : (life.touchedAt ?? life.invalidAt ?? life.setupFormedAt),
+      formedAt: isActionable ? life.setupFormedAt : (life.touchedAt ?? life.invalidAt ?? life.setupFormedAt),
       smcPlan: {
         dir: dir === 1 ? 'buy' : 'sell',
         entry: plan.entry,
@@ -2190,13 +2224,13 @@ function scanFreshAsianOrb(data, stepSeconds, nowSeconds, isClosedSlot, dir = 1,
         lower: plan.fvgBottom,
       },
       guideLines: [
-        { price: plan.entry, title: isPending ? '亞盤箱緣掛單' : '亞盤原進場位（勿重掛）', color: '#245bc0' },
+        { price: plan.entry, title: isPending ? '亞盤箱緣掛單' : (isFreshEntry ? '亞盤箱緣剛觸價·仍在進場區' : '亞盤原進場位（勿重掛）'), color: '#245bc0' },
         { price: plan.slPrice, title: 'ORB 結構停損', color: '#b53247' },
         { price: plan.tpPrice, title: `${rr}R 停利目標`, color: '#087a67' },
       ],
     };
 
-    if (isPending) {
+    if (isActionable) {
       return { ready: true, match: candidate };
     }
     if (includeArchive) {
@@ -2718,11 +2752,13 @@ function scanFreshLimitSetup(data, stepSeconds, nowSeconds, isClosedSlot, dir, c
 
     const kzSuffix = plan.session.inKillzone ? ` · ${plan.session.shortZone}` : '';
     const isPending = life.status === 'pending';
+    const isFreshEntry = life.status === 'fresh-entry';
+    const isActionable = isPending || isFreshEntry;
     const isTracking = life.status === 'tracking';
-    const stage = isPending ? stage1Code : (isTracking ? stage2Code : `${stage1Code}X`);
+    const stage = isPending ? stage1Code : (isFreshEntry ? `${stage1Code}+` : (isTracking ? stage2Code : `${stage1Code}X`));
     const stageLabel = isPending
       ? `${stage1Label}${kzSuffix}`
-      : (isTracking ? `${stage2Label}${kzSuffix}` : `已失效 · ${life.shortReason}`);
+      : (isFreshEntry ? `${stage1Code}+ 剛觸價·仍在進場區${kzSuffix}` : (isTracking ? `${stage2Label}${kzSuffix}` : `已失效 · ${life.shortReason}`));
     const candidate = {
       kind,
       stage,
@@ -2741,7 +2777,7 @@ function scanFreshLimitSetup(data, stepSeconds, nowSeconds, isClosedSlot, dir, c
       sl: plan.slPrice,
       target: plan.tpPrice,
       rr,
-      formedAt: isPending ? life.setupFormedAt : (life.touchedAt ?? life.invalidAt ?? life.setupFormedAt),
+      formedAt: isActionable ? life.setupFormedAt : (life.touchedAt ?? life.invalidAt ?? life.setupFormedAt),
       smcPlan: {
         dir: dir === 1 ? 'buy' : 'sell',
         entry: plan.entry,
@@ -2757,13 +2793,13 @@ function scanFreshLimitSetup(data, stepSeconds, nowSeconds, isClosedSlot, dir, c
         lower: plan.fvgBottom,
       },
       guideLines: [
-        { price: plan.entry, title: isPending ? entryTitlePending : `${entryTitleFilled}（勿重掛）`, color: '#245bc0' },
+        { price: plan.entry, title: isPending ? entryTitlePending : (isFreshEntry ? `${entryTitlePending}（剛觸價·可進場）` : `${entryTitleFilled}（勿重掛）`), color: '#245bc0' },
         { price: plan.slPrice, title: slTitle, color: '#b53247' },
         { price: plan.tpPrice, title: `${rr}R 停利 TP`, color: '#087a67' },
       ],
     };
 
-    if (isPending) {
+    if (isActionable) {
       return { ready: true, match: candidate };
     }
     if (includeArchive) {
@@ -3601,7 +3637,8 @@ function backtestAdaptiveStrategy(bars, {
 function pickPreferredAdaptiveSubMatch(bullRes, bearRes) {
   const rank = (m) => {
     if (!m) return 0;
-    if (m.signalStatus === 'pending') return 3;
+    if (m.signalStatus === 'pending') return 4;
+    if (m.signalStatus === 'fresh-entry') return 3;
     if (m.signalStatus === 'tracking') return 2;
     return 1;
   };
@@ -3666,28 +3703,30 @@ function scanFreshAdaptiveSignal(data, stepSeconds, nowSeconds, isClosedSlot, {
 
   if (route.circuitBroken) return { match: null, ready: true };
 
+  let chosenKey = route.chosenKey;
+  let chosenShort = route.chosenShort;
   let sub;
-  if (route.chosenKey === 'orb') {
+  if (chosenKey === 'orb') {
     sub = pickPreferredAdaptiveSubMatch(
       scanFreshAsianOrbBull(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal: true, includeArchive, rr }),
       scanFreshAsianOrbBear(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal: true, includeArchive, rr }),
     );
-  } else if (route.chosenKey === 'smt') {
+  } else if (chosenKey === 'smt') {
     sub = pickPreferredAdaptiveSubMatch(
       scanFreshSmtBull(data, stepSeconds, nowSeconds, isClosedSlot, { peerData, isMetal: true, includeArchive, rr }),
       scanFreshSmtBear(data, stepSeconds, nowSeconds, isClosedSlot, { peerData, isMetal: true, includeArchive, rr }),
     );
-  } else if (route.chosenKey === 'zwr') {
+  } else if (chosenKey === 'zwr') {
     sub = pickPreferredAdaptiveSubMatch(
       scanFreshZoneRejectBull(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal: true, includeArchive, rr }),
       scanFreshZoneRejectBear(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal: true, includeArchive, rr }),
     );
-  } else if (route.chosenKey === 'don') {
+  } else if (chosenKey === 'don') {
     sub = pickPreferredAdaptiveSubMatch(
-      scanFreshDonchianBull(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal: false, includeArchive, rr }),
-      scanFreshDonchianBear(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal: false, includeArchive, rr }),
+      scanFreshDonchianBull(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal, includeArchive, rr }),
+      scanFreshDonchianBear(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal, includeArchive, rr }),
     );
-  } else if (route.chosenKey === 'st3') {
+  } else if (chosenKey === 'st3') {
     sub = pickPreferredAdaptiveSubMatch(
       scanFreshTripleStBull(data, stepSeconds, nowSeconds, isClosedSlot, { includeArchive, rr }),
       scanFreshTripleStBear(data, stepSeconds, nowSeconds, isClosedSlot, { includeArchive, rr }),
@@ -3699,14 +3738,33 @@ function scanFreshAdaptiveSignal(data, stepSeconds, nowSeconds, isClosedSlot, {
     );
   }
 
+  // For precious metals, also check Option 1 (SMC) & Option 6 (Donchian) when primary metal route has no actionable setup
+  const isSubActionable = sub?.match && (sub.match.signalStatus === 'pending' || sub.match.signalStatus === 'fresh-entry');
+  if (isMetal && !isSubActionable) {
+    const smcSub = pickPreferredAdaptiveSubMatch(
+      scanFreshSmcBull(data, stepSeconds, nowSeconds, isClosedSlot, { includeArchive, rr }),
+      scanFreshSmcBear(data, stepSeconds, nowSeconds, isClosedSlot, { includeArchive, rr }),
+    );
+    const donSub = pickPreferredAdaptiveSubMatch(
+      scanFreshDonchianBull(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal: true, includeArchive, rr }),
+      scanFreshDonchianBear(data, stepSeconds, nowSeconds, isClosedSlot, { isMetal: true, includeArchive, rr }),
+    );
+    const metalExtra = pickPreferredAdaptiveSubMatch(smcSub, donSub);
+    if (metalExtra?.match && (metalExtra.match.signalStatus === 'pending' || metalExtra.match.signalStatus === 'fresh-entry')) {
+      sub = metalExtra;
+      chosenKey = metalExtra.match.kind.startsWith('don-') ? 'don' : 'smc';
+      chosenShort = chosenKey === 'don' ? '唐奇安' : 'SMC';
+    }
+  }
+
   if (!sub.match) return { match: null, ready: sub.ready };
   const dirWord = sub.match.smcPlan?.dir === 'sell' ? '做空' : '做多';
   return {
     ready: true,
     match: {
       ...sub.match,
-      routedKey: route.chosenKey,
-      stageLabel: `${route.chosenShort}${dirWord} · ${sub.match.stageLabel}`,
+      routedKey: chosenKey,
+      stageLabel: `${chosenShort}${dirWord} · ${sub.match.stageLabel}`,
     },
   };
 }

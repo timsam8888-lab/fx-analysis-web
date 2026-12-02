@@ -626,3 +626,9 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+/* Fresh-entry (recently touched, still inside entry zone) */
+.range-match.is-fresh-entry { border-left: 3.5px solid #d97706; background: #fffbeb; }
+.range-status-pill.is-fresh-entry { background: #fef3c7; color: #92400e !important; border: 1px solid #fcd34d; }
+.ssc-status-banner.is-fresh-entry { background: #fffbeb; border-color: #f59e0b; color: #92400e; }
+
+

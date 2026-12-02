@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261201alert1">
+  <link rel="stylesheet" href="./style.css?v=20261201metal2">
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261201rr1"></script>
+  <script defer src="./range-scan.js?v=20261201metal2"></script>
   <script defer src="./macro-calendar.js?v=20261201rr1"></script>
-  <script defer src="./app.js?v=20261201alert1"></script>
+  <script defer src="./app.js?v=20261201metal2"></script>
   <script defer src="./passive-orb.js?v=1"></script>
   <script defer src="./passive-panel.js?v=1"></script>
 </head>
@@ -158,7 +158,7 @@
         <div class="range-scan-actions">
           <button type="button" class="button button-teal-solid" id="strat-scan-run">掃描剛成形</button>
           <button type="button" class="button" id="strat-scan-auto" aria-pressed="false">自動持續掃描</button>
-          <label class="indicator" title="僅對「尚未觸價、仍有效」的新掛單響鈴提醒；已觸價或失效訊號靜音歸入追蹤區"><input type="checkbox" id="strat-scan-sound" checked>未觸價掛單提示音</label>
+          <label class="indicator" title="對「未觸價新掛單」與「剛觸價且仍在進場區（未跑開）」訊號響鈴提醒；已跑開或失效訊號靜音歸入追蹤區"><input type="checkbox" id="strat-scan-sound" checked>有效進場提示音</label>
           <button type="button" class="scan-sound-test" id="strat-scan-sound-test" title="試聽外匯新掛單提示音並測試背景跳出通知">🔊 試聽</button>
           <label class="indicator scan-popup-label" title="網頁在背景時彈出系統桌面通知（停留不自動消失），點擊通知立即跳回本頁並開啟該商品圖表"><input type="checkbox" id="strat-scan-popup" checked>背景跳出通知 <span class="scan-notif-badge" data-notif-badge></span></label>
         </div>
@@ -168,7 +168,7 @@
     </section>
     <section class="range-scan metal-strat-scan" aria-labelledby="metal-scan-heading">
       <div class="range-scan-head">
-        <h2 id="metal-scan-heading"><span class="scan-badge scan-badge-metal">金銀貴金屬</span>方案二／四／五 ＆ 智慧篩選</h2>
+        <h2 id="metal-scan-heading"><span class="scan-badge scan-badge-metal">金銀貴金屬</span>方案二／四／五／一／六 ＆ 智慧篩選</h2>
         <fieldset class="range-scan-periods">
           <legend>掃描週期</legend>
           <label class="indicator"><input type="radio" name="metal-scan-interval" value="1m">1 分</label>
@@ -181,25 +181,29 @@
         </fieldset>
         <div class="select-wrap compact-select">
           <select id="metal-scan-pattern" aria-label="貴金屬專屬策略掃描模式">
-            <option value="auto-signal">★ 金銀智慧篩選 · 自動派駐二／四／五（含熔斷）</option>
-            <option value="all-metal-strat" selected>全部貴金屬策略（方案二＋四＋五）</option>
-            <option value="orb-bull">方案二 · 亞盤箱型 ORB 做多 (3R)</option>
-            <option value="orb-bear">方案二 · 亞盤箱型 ORB 做空 (3R)</option>
-            <option value="smt-bull">方案四 · 金銀雙生 SMT 背離＋CISD 做多 (3.5R) ★</option>
-            <option value="smt-bear">方案四 · 金銀雙生 SMT 背離＋CISD 做空 (3.5R) ★</option>
-            <option value="zwr-bull">方案五 · 關鍵支撐長影線拒絕 001B 做多 (3.5R) ★</option>
-            <option value="zwr-bear">方案五 · 關鍵壓力長影線拒絕 001B 做空 (3.5R) ★</option>
+            <option value="auto-signal">★ 金銀智慧篩選 · 自動派駐二／四／五＋SMC／唐奇安（含熔斷）</option>
+            <option value="all-metal-strat" selected>全部貴金屬策略（方案二＋四＋五＋一＋六）</option>
+            <option value="orb-bull">方案二 · 亞盤箱型 ORB 做多</option>
+            <option value="orb-bear">方案二 · 亞盤箱型 ORB 做空</option>
+            <option value="smt-bull">方案四 · 金銀雙生 SMT 背離＋CISD 做多 ★</option>
+            <option value="smt-bear">方案四 · 金銀雙生 SMT 背離＋CISD 做空 ★</option>
+            <option value="zwr-bull">方案五 · 關鍵支撐長影線拒絕 001B 做多 ★</option>
+            <option value="zwr-bear">方案五 · 關鍵壓力長影線拒絕 001B 做空 ★</option>
+            <option value="smc-bull">方案一 · SMC 獵殺＋FVG 做多</option>
+            <option value="smc-bear">方案一 · SMC 獵殺＋FVG 做空</option>
+            <option value="don-bull">方案六 · 唐奇安窄幅壓縮回踩做多 ★</option>
+            <option value="don-bear">方案六 · 唐奇安窄幅壓縮回踩做空 ★</option>
           </select>
         </div>
         <div class="range-scan-actions">
           <button type="button" class="button button-gold-solid" id="metal-scan-run">掃描剛成形</button>
           <button type="button" class="button" id="metal-scan-auto" aria-pressed="false">自動持續掃描</button>
-          <label class="indicator" title="僅對「尚未觸價、仍有效」的新掛單響鈴提醒；已觸價或失效訊號靜音歸入追蹤區"><input type="checkbox" id="metal-scan-sound" checked>未觸價掛單提示音</label>
+          <label class="indicator" title="對「未觸價新掛單」與「剛觸價且仍在進場區（未跑開）」訊號響鈴提醒；已跑開或失效訊號靜音歸入追蹤區"><input type="checkbox" id="metal-scan-sound" checked>有效進場提示音</label>
           <button type="button" class="scan-sound-test" id="metal-scan-sound-test" title="試聽金銀貴金屬新掛單提示音並測試背景跳出通知">🔊 試聽</button>
           <label class="indicator scan-popup-label" title="網頁在背景時彈出系統桌面通知（停留不自動消失），點擊通知立即跳回本頁並開啟該商品圖表"><input type="checkbox" id="metal-scan-popup" checked>背景跳出通知 <span class="scan-notif-badge" data-notif-badge></span></label>
         </div>
       </div>
-      <p id="metal-scan-status" class="range-scan-status" role="status">專掃黃金（XAU/USD）與白銀（XAG/USD）：同步比對金銀雙生 K 線，在「方案二 亞盤ORB (3R) ⇄ 方案四 金銀SMT背離 (3.5R) ⇄ 方案五 關鍵區影線拒絕 (3.5R)」間智慧篩選並標出 SL／TP。</p>
+      <p id="metal-scan-status" class="range-scan-status" role="status">專掃黃金（XAU/USD）與白銀（XAG/USD）：涵蓋亞盤 ORB、金銀 SMT、影線拒絕、SMC 與唐奇安；推播「未觸價掛單」與「剛觸價仍在進場區」之有效機會。</p>
       <ul id="metal-scan-results" class="range-scan-results" aria-label="貴金屬專屬策略掃描結果" hidden></ul>
     </section>
     </details>

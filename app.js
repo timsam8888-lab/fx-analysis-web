@@ -49,6 +49,8 @@ const metalStrategyPatternKinds = [
   'orb-bull', 'orb-bear',
   'smt-bull', 'smt-bear',
   'zwr-bull', 'zwr-bear',
+  'smc-bull', 'smc-bear',
+  'don-bull', 'don-bear',
 ];
 const basicPatternKinds = [
   'box',
@@ -3817,7 +3819,7 @@ function openRangeMatch(result) {
 
   changeSelection({ preserveSideCard: true });
   selectedRange = result;
-  const isActionablePending = !sideSig || sideSig.signalStatus === 'pending';
+  const isActionablePending = !sideSig || sideSig.signalStatus === 'pending' || sideSig.signalStatus === 'fresh-entry';
   if (isActionablePending && result.smcPlan) {
     const prefix = getPatternKindPrefix(result.kind);
     const rrVal = result.smcPlan.rr ?? result.rr ?? 3;
@@ -3852,11 +3854,12 @@ function resolveEffectiveSignalStatus(result, nowSec = Math.floor(Date.now() / 1
   const raw = result.signalStatus ?? (/^(S2|O2|T2|D2|Z2|C2)$/.test(result.stage || '') ? 'tracking' : 'pending');
   if (raw === 'expired' || raw === 'tracking' || raw === 'historical') return raw;
   if (Number.isFinite(result.expiresAt) && nowSec >= result.expiresAt) return 'expired';
-  return 'pending';
+  return raw === 'fresh-entry' ? 'fresh-entry' : 'pending';
 }
 
 function isActionablePendingMatch(result, nowSec = Math.floor(Date.now() / 1_000)) {
-  return resolveEffectiveSignalStatus(result, nowSec) === 'pending';
+  const st = resolveEffectiveSignalStatus(result, nowSec);
+  return st === 'pending' || st === 'fresh-entry';
 }
 
 function formatClockShort(tsSec, nowSec = Math.floor(Date.now() / 1_000)) {
@@ -4235,6 +4238,8 @@ function formatScanCountdown(ms) {
 function buildRangeMatchRow(result, { isNew = false, nowSec = Math.floor(Date.now() / 1_000), formatter }) {
   const effStatus = resolveEffectiveSignalStatus(result, nowSec);
   const isPending = effStatus === 'pending';
+  const isFreshEntry = effStatus === 'fresh-entry';
+  const isActionable = isPending || isFreshEntry;
   const isTracking = effStatus === 'tracking';
   const stepSec = intervalMeta[result.interval]?.stepSec ?? 300;
   const digits = quoteDigits[result.pair];
@@ -4243,19 +4248,19 @@ function buildRangeMatchRow(result, { isNew = false, nowSec = Math.floor(Date.no
   const row = document.createElement('li');
   const button = document.createElement('button');
   button.type = 'button';
-  const stateCls = isPending ? 'is-pending-valid' : (isTracking ? 'is-tracking' : 'is-expired');
-  button.className = `button range-match ${stateCls}${isPending && isNew ? ' is-new' : ''}`;
+  const stateCls = isPending ? 'is-pending-valid' : (isFreshEntry ? 'is-fresh-entry' : (isTracking ? 'is-tracking' : 'is-expired'));
+  button.className = `button range-match ${stateCls}${isActionable && isNew ? ' is-new' : ''}`;
 
   const pill = document.createElement('span');
-  pill.className = `range-status-pill ${isPending ? 'is-pending' : (isTracking ? 'is-tracking' : 'is-expired')}`;
-  pill.textContent = isPending ? '🟢 待掛單' : (isTracking ? '🟡 已觸價追蹤' : '⚪ 已失效');
+  pill.className = `range-status-pill ${isPending ? 'is-pending' : (isFreshEntry ? 'is-fresh-entry' : (isTracking ? 'is-tracking' : 'is-expired'))}`;
+  pill.textContent = isPending ? '🟢 待掛單' : (isFreshEntry ? '🟠 剛觸價·可進場' : (isTracking ? '🟡 已觸價追蹤' : '⚪ 已失效'));
 
   const instrument = document.createElement('strong');
   const stageSuffix = result.stageLabel ? `（${result.stageLabel}）` : '';
   instrument.textContent = `${result.pair} · ${intervalMeta[result.interval].label} · ${scanPatternLabels[result.kind]}${stageSuffix}`;
 
   const bounds = document.createElement('span');
-  const entryWord = isPending ? '限價掛單' : '原進場(勿重掛)';
+  const entryWord = isPending ? '限價掛單' : (isFreshEntry ? '剛觸價·進場位' : '原進場(勿重掛)');
   if (result.kind === 'auto-signal') {
     bounds.textContent = `區間 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${entryWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · TP ${rrVal}R ${result.target.toFixed(digits)}`;
   } else if (result.kind === 'smc-bull' || result.kind === 'smc-bear') {
@@ -4287,6 +4292,19 @@ function buildRangeMatchRow(result, { isNew = false, nowSec = Math.floor(Date.no
     const expClock = formatClockShort(result.expiresAt, nowSec);
     const remBrief = formatRemainingBrief(result.expiresAt, nowSec, stepSec);
     tail.textContent = `⏳ 有效至 ${expClock}（${remBrief}）`;
+  } else if (isFreshEntry) {
+    tail.className = 'range-expiry-pill';
+    const tStr = Number.isFinite(result.touchedAt) ? formatClockShort(result.touchedAt, nowSec) : '';
+    let floatText = '';
+    if (Number.isFinite(result.lastPrice) && Number.isFinite(result.entry) && Number.isFinite(result.sl)) {
+      const riskD = Math.abs(result.entry - result.sl);
+      if (riskD > 0) {
+        const dirSign = result.smcPlan?.dir === 'sell' ? -1 : 1;
+        const rNow = ((result.lastPrice - result.entry) * dirSign) / riskD;
+        floatText = ` · 現價 ${rNow >= 0 ? '+' : ''}${rNow.toFixed(2)}R`;
+      }
+    }
+    tail.textContent = `⚡ ${tStr ? `${tStr} 剛觸價` : '剛觸價'}${floatText} · 仍在進場區`;
   } else if (isPending) {
     tail.className = 'range-archive-note';
     tail.textContent = `成形 ${formatter.format(result.formedAt * 1_000)}`;
@@ -4309,7 +4327,7 @@ function buildRangeMatchRow(result, { isNew = false, nowSec = Math.floor(Date.no
     tail.textContent = `${reason}`;
   }
 
-  if (isPending && isNew) {
+  if (isActionable && isNew) {
     const badge = document.createElement('span');
     badge.className = 'range-new-badge';
     badge.textContent = 'NEW';
@@ -5376,7 +5394,7 @@ function syncLiveSideSignalState(sig, nowSec) {
             break;
           }
         }
-      } else if (sig.signalStatus === 'tracking') {
+      } else if (sig.signalStatus === 'tracking' || sig.signalStatus === 'fresh-entry') {
         if (hitSl) {
           sig.signalStatus = 'expired';
           sig.invalidAt = barStamp;
@@ -5389,6 +5407,20 @@ function syncLiveSideSignalState(sig, nowSec) {
           sig.invalidReason = '觸價後已達標停利結案（勿重掛）';
           break;
         }
+        if (sig.signalStatus === 'fresh-entry' && riskDist > 0) {
+          const favR = isBuy ? (b.high - sig.entry) / riskDist : (sig.entry - b.low) / riskDist;
+          if (favR >= 0.45) {
+            sig.signalStatus = 'tracking';
+          }
+        }
+      }
+    }
+    if (sig.signalStatus === 'fresh-entry' && riskDist > 0 && bars.length) {
+      const lastClose = bars.at(-1).close;
+      const curR = ((lastClose - sig.entry) * (isBuy ? 1 : -1)) / riskDist;
+      const expiredNow = Number.isFinite(sig.expiresAt) && nowSec >= sig.expiresAt;
+      if (expiredNow || curR < -0.35 || curR > 0.35) {
+        sig.signalStatus = 'tracking';
       }
     }
   }
@@ -5424,6 +5456,7 @@ function renderSignalSideCard() {
 
   const effStatus = sig.signalStatus || (sig.isLimit ? 'pending' : 'tracking');
   const isPending = effStatus === 'pending';
+  const isFreshEntry = effStatus === 'fresh-entry';
   const isTracking = effStatus === 'tracking';
   const isExpired = effStatus === 'expired';
   const isHistorical = effStatus === 'historical';
@@ -5463,6 +5496,10 @@ function renderSignalSideCard() {
       } else {
         bannerDetailEl.textContent = '尚未觸及進場位，可依下方金額掛限價單與硬停損';
       }
+    } else if (isFreshEntry) {
+      const tClock = Number.isFinite(sig.touchedAt) ? `${formatClockShort(sig.touchedAt, nowSec)} ` : '';
+      bannerTitleEl.textContent = '🟠 剛觸價 · 仍在進場區（未跑開，可進場）';
+      bannerDetailEl.textContent = `${tClock}剛碰觸進場位且尚未大幅彈出（非二次回測），可視現價市價或貼近進場位承接並嚴守硬停損`;
     } else if (isTracking) {
       const tClock = Number.isFinite(sig.touchedAt) ? `${formatClockShort(sig.touchedAt, nowSec)} ` : '';
       bannerTitleEl.textContent = '⚠️ 已觸價追蹤中 · 請勿照舊價重掛';
