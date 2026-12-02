@@ -1,3 +1,6 @@
+// Chart and replay order previews use indicative FX conversion for these crosses.
+const indicativeCrossBaseUsd = Object.freeze({ 'AUD/JPY': 0.66, 'GBP/AUD': 1.30 });
+
 'use strict';
 
 // Results describe the most recent structure visible on closed candles.

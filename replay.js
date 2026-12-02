@@ -6,16 +6,16 @@
 
   const QUOTE_DIGITS = {
     'USD/JPY': 3, 'GBP/USD': 5, 'USD/CAD': 5, 'AUD/USD': 5,
-    'USD/CHF': 5, 'USD/HKD': 5, 'USD/SGD': 5, 'EUR/GBP': 5,
+    'USD/CHF': 5, 'USD/HKD': 5, 'USD/SGD': 5, 'EUR/GBP': 5, 'AUD/JPY': 3, 'GBP/AUD': 5,
     'USD/MXN': 5, 'NZD/USD': 5, 'USD/SEK': 5,
     'XAU/USD': 2, 'XAG/USD': 3,
   };
-  const PIP_SIZES = { 'USD/JPY': 0.01, 'XAU/USD': 0.01, 'XAG/USD': 0.001 };
+  const PIP_SIZES = { 'USD/JPY': 0.01, 'AUD/JPY': 0.01, 'XAU/USD': 0.01, 'XAG/USD': 0.001 };
   const METAL_PAIRS = new Set(['XAU/USD', 'XAG/USD']);
   const DEMO_PRICES = {
     'USD/JPY': 149.2, 'GBP/USD': 1.268, 'USD/CAD': 1.385,
     'AUD/USD': 0.654, 'USD/CHF': 0.882, 'USD/HKD': 7.78, 'USD/SGD': 1.335,
-    'EUR/GBP': 0.855, 'USD/MXN': 19.6, 'NZD/USD': 0.594, 'USD/SEK': 10.65,
+    'EUR/GBP': 0.855, 'AUD/JPY': 107, 'GBP/AUD': 1.96, 'USD/MXN': 19.6, 'NZD/USD': 0.594, 'USD/SEK': 10.65,
     'XAU/USD': 2665.0, 'XAG/USD': 31.2,
   };
   const INTERVAL_META = {
@@ -210,7 +210,8 @@
       const pip = pipOf(pair);
       return price > 0 ? (100000 * pip) / price : 10;
     }
-    return 10;
+    const baseUsd = indicativeCrossBaseUsd[pair];
+    return baseUsd && price > 0 ? (100000 * pipOf(pair) * baseUsd) / price : 10;
   }
 
   function contractUnits(pair) {
@@ -228,7 +229,7 @@
   function calcMarginUsd(pair, price, lots, leverage) {
     if (!price || !lots || !leverage) return 0;
     const units = contractUnits(pair);
-    const notional = pair.startsWith('USD/') ? units * lots : units * lots * price;
+    const notional = pair.startsWith('USD/') ? units * lots : units * lots * (indicativeCrossBaseUsd[pair] ?? price);
     return notional / leverage;
   }
 

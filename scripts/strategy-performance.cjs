@@ -19,8 +19,8 @@ for (const name of ['pipSizes', 'backtestSpreads']) {
 const pairs = [...fs.readFileSync(join(root, 'index.html'), 'utf8')
   .match(/<select id="pair">([\s\S]*?)<\/select>/)[1].matchAll(/value="([A-Z]{3}\/[A-Z]{3})"/g)].map(match => match[1]);
 const peers = { 'GBP/USD': 'EUR/USD', 'XAU/USD': 'XAG/USD', 'XAG/USD': 'XAU/USD' };
-const conversionPairs = ['EUR/USD', 'GBP/USD'];
-// Reference candles support SMT and EUR/GBP conversion without adding ranked instruments.
+const conversionPairs = ['EUR/USD', 'GBP/USD', 'AUD/USD', 'USD/JPY'];
+// Reference candles support SMT and cross-rate conversion without adding ranked instruments.
 const requiredPairs = new Set([...pairs, ...Object.values(peers), ...conversionPairs]);
 const strategies = {
   1: 'backtestSmcStrategy',
@@ -65,11 +65,12 @@ function pnl(pair, trade) {
   const move = trade.rMultiple * trade.riskDist; // Strategy engine already deducts the configured spread.
   if (quote === 'USD') return notional * move / trade.entry;
   if (base === 'USD') return notional * move / trade.exit;
-  assert.equal(pair, 'EUR/GBP');
-  const euroRate = rates['EUR/USD'].get(trade.entryTime)?.open;
-  const poundRate = rates['GBP/USD'].get(trade.exitTime)?.close;
-  assert(euroRate > 0 && poundRate > 0, 'Missing EUR/GBP conversion rate');
-  return notional * move * poundRate / euroRate;
+  const baseUsd = rates[base + '/USD']?.get(trade.entryTime)?.open;
+  const quoteUsd = quote === 'JPY'
+    ? 1 / rates['USD/JPY'].get(trade.exitTime)?.close
+    : rates[quote + '/USD']?.get(trade.exitTime)?.close;
+  assert(baseUsd > 0 && quoteUsd > 0, `Missing ${pair} conversion rate`);
+  return notional * move * quoteUsd / baseUsd;
 }
 
 const windows = Object.fromEntries(intervals.map(hours => [hours, {}]));

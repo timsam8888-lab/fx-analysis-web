@@ -175,17 +175,17 @@ const quoteDigits = {
   'EUR/USD': 5, 'USD/JPY': 3,
   'GBP/USD': 5, 'USD/CAD': 5, 'AUD/USD': 5,
   'USD/CHF': 5, 'USD/HKD': 5, 'USD/SGD': 5,
-  'EUR/GBP': 5,
+  'EUR/GBP': 5, 'AUD/JPY': 3, 'GBP/AUD': 5,
   'USD/MXN': 5, 'NZD/USD': 5, 'USD/SEK': 5,
   'XAU/USD': 2, 'XAG/USD': 3,
 };
 const metalPairs = new Set(['XAU/USD', 'XAG/USD']);
 const pipSizes = {
-  'USD/JPY': 0.01,
+  'USD/JPY': 0.01, 'AUD/JPY': 0.01,
   'XAU/USD': 0.01, 'XAG/USD': 0.001,
 };
 const backtestSpreads = {
-  'EUR/USD': 0.00008, 'USD/JPY': 0.010, 'GBP/USD': 0.00010,
+  'EUR/USD': 0.00008, 'USD/JPY': 0.010, 'GBP/USD': 0.00010, 'AUD/JPY': 0.012, 'GBP/AUD': 0.00018,
   'XAU/USD': 0.20, 'XAG/USD': 0.015,
 };
 const krakenPairs = {
@@ -195,7 +195,7 @@ const krakenPairs = {
 const oandaInstruments = {
   'EUR/USD': 'EUR_USD', 'USD/JPY': 'USD_JPY', 'GBP/USD': 'GBP_USD',
   'USD/CAD': 'USD_CAD', 'AUD/USD': 'AUD_USD', 'USD/CHF': 'USD_CHF',
-  'USD/HKD': 'USD_HKD', 'USD/SGD': 'USD_SGD', 'EUR/GBP': 'EUR_GBP',
+  'USD/HKD': 'USD_HKD', 'USD/SGD': 'USD_SGD', 'EUR/GBP': 'EUR_GBP', 'AUD/JPY': 'AUD_JPY', 'GBP/AUD': 'GBP_AUD',
   'USD/MXN': 'USD_MXN', 'NZD/USD': 'NZD_USD', 'USD/SEK': 'USD_SEK',
   'XAU/USD': 'XAU_USD', 'XAG/USD': 'XAG_USD',
 };
@@ -203,7 +203,7 @@ const demoPrices = {
   'EUR/USD': 1.08, 'USD/JPY': 145,
   'GBP/USD': 1.27, 'USD/CAD': 1.36, 'AUD/USD': 0.66,
   'USD/CHF': 0.88, 'USD/HKD': 7.8, 'USD/SGD': 1.32,
-  'EUR/GBP': 0.86,
+  'EUR/GBP': 0.86, 'AUD/JPY': 107, 'GBP/AUD': 1.96,
   'USD/MXN': 18.5, 'NZD/USD': 0.59, 'USD/SEK': 10.3,
   'XAU/USD': 4000, 'XAG/USD': 47,
 };
@@ -1513,7 +1513,8 @@ function pipValuePerLotUsd(pair, price) {
   if (pair === 'XAG/USD') return 5_000 * pip;
   if (pair.endsWith('/USD')) return 100_000 * pip;
   if (pair.startsWith('USD/')) return (100_000 * pip) / price;
-  return 100_000 * pip * 1.27;
+  const baseUsd = indicativeCrossBaseUsd[pair];
+  return 100_000 * pip * (baseUsd ? baseUsd / price : 1.27);
 }
 
 function marginPerLotUsd(pair, price, leverage) {
@@ -1521,7 +1522,7 @@ function marginPerLotUsd(pair, price, leverage) {
   if (pair === 'XAG/USD') return (5_000 * price) / leverage;
   if (pair.endsWith('/USD')) return (100_000 * price) / leverage;
   if (pair.startsWith('USD/')) return 100_000 / leverage;
-  return (100_000 * 1.08) / leverage;
+  return (100_000 * (indicativeCrossBaseUsd[pair] ?? 1.08)) / leverage;
 }
 
 function clearOrderPlanLines() {
@@ -4780,7 +4781,7 @@ createPatternScanner({
   needsPeer: false,
   resolveKinds: (pattern) => (pattern === 'all-fx-strat' ? fxStrategyPatternKinds : [pattern]),
   nounLabel: '外匯策略訊號',
-  idleStatusText: '專掃 11 組外匯貨幣對：僅推播「尚未觸價、仍有效」之限價掛單並附到期時間；已觸價或失效訊號收合追蹤防誤掛。',
+  idleStatusText: '專掃 13 組外匯貨幣對：僅推播「尚未觸價、仍有效」之限價掛單並附到期時間；已觸價或失效訊號收合追蹤防誤掛。',
 });
 
 createPatternScanner({
@@ -4814,7 +4815,7 @@ createPatternScanner({
   needsPeer: false,
   resolveKinds: (pattern) => (pattern === 'all-basic' || pattern === 'all' ? basicPatternKinds : [pattern]),
   nounLabel: '基礎型態',
-  idleStatusText: '使用已收盤 K 線掃描 13 組商品剛成形的基礎技術型態：橫盤箱型、上升／下降三角形、破底翻／破頂翻、回後買上漲（點選自動畫出支撐壓力與滿足點）。',
+  idleStatusText: '使用已收盤 K 線掃描 15 組商品剛成形的基礎技術型態：橫盤箱型、上升／下降三角形、破底翻／破頂翻、回後買上漲（點選自動畫出支撐壓力與滿足點）。',
 });
 apiKeyToggle.addEventListener('click', () => {
   apiKeyPanel.hidden = !apiKeyPanel.hidden;

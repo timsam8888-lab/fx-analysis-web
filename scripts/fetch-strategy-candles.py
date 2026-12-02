@@ -12,7 +12,7 @@ import websockets
 SYMBOLS = (
     # EURUSD is a reference for GBP/USD SMT and EUR/GBP profit conversion.
     'EURUSD', 'USDJPY', 'GBPUSD', 'USDCAD', 'AUDUSD', 'USDCHF', 'USDHKD',
-    'USDSGD', 'EURGBP', 'USDMXN', 'NZDUSD', 'USDSEK', 'XAUUSD', 'XAGUSD',
+    'USDSGD', 'EURGBP', 'AUDJPY', 'GBPAUD', 'USDMXN', 'NZDUSD', 'USDSEK', 'XAUUSD', 'XAGUSD',
 )
 ENDPOINT = 'wss://data.tradingview.com/socket.io/websocket'
 
