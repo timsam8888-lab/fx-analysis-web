@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261201rr1">
+  <link rel="stylesheet" href="./style.css?v=20261201alert1">
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261201rr1"></script>
   <script defer src="./macro-calendar.js?v=20261201rr1"></script>
-  <script defer src="./app.js?v=20261201fxfeed"></script>
+  <script defer src="./app.js?v=20261201alert1"></script>
   <script defer src="./passive-orb.js?v=1"></script>
   <script defer src="./passive-panel.js?v=1"></script>
 </head>
@@ -159,6 +159,8 @@
           <button type="button" class="button button-teal-solid" id="strat-scan-run">掃描剛成形</button>
           <button type="button" class="button" id="strat-scan-auto" aria-pressed="false">自動持續掃描</button>
           <label class="indicator" title="僅對「尚未觸價、仍有效」的新掛單響鈴提醒；已觸價或失效訊號靜音歸入追蹤區"><input type="checkbox" id="strat-scan-sound" checked>未觸價掛單提示音</label>
+          <button type="button" class="scan-sound-test" id="strat-scan-sound-test" title="試聽外匯新掛單提示音並測試背景跳出通知">🔊 試聽</button>
+          <label class="indicator scan-popup-label" title="網頁在背景時彈出系統桌面通知（停留不自動消失），點擊通知立即跳回本頁並開啟該商品圖表"><input type="checkbox" id="strat-scan-popup" checked>背景跳出通知 <span class="scan-notif-badge" data-notif-badge></span></label>
         </div>
       </div>
       <p id="strat-scan-status" class="range-scan-status" role="status">專掃 12 組外匯貨幣對：僅推播「尚未觸價、仍有效」之限價掛單並附到期時間；已觸價或失效訊號收合追蹤防誤掛。</p>
@@ -193,6 +195,8 @@
           <button type="button" class="button button-gold-solid" id="metal-scan-run">掃描剛成形</button>
           <button type="button" class="button" id="metal-scan-auto" aria-pressed="false">自動持續掃描</button>
           <label class="indicator" title="僅對「尚未觸價、仍有效」的新掛單響鈴提醒；已觸價或失效訊號靜音歸入追蹤區"><input type="checkbox" id="metal-scan-sound" checked>未觸價掛單提示音</label>
+          <button type="button" class="scan-sound-test" id="metal-scan-sound-test" title="試聽金銀貴金屬新掛單提示音並測試背景跳出通知">🔊 試聽</button>
+          <label class="indicator scan-popup-label" title="網頁在背景時彈出系統桌面通知（停留不自動消失），點擊通知立即跳回本頁並開啟該商品圖表"><input type="checkbox" id="metal-scan-popup" checked>背景跳出通知 <span class="scan-notif-badge" data-notif-badge></span></label>
         </div>
       </div>
       <p id="metal-scan-status" class="range-scan-status" role="status">專掃黃金（XAU/USD）與白銀（XAG/USD）：同步比對金銀雙生 K 線，在「方案二 亞盤ORB (3R) ⇄ 方案四 金銀SMT背離 (3.5R) ⇄ 方案五 關鍵區影線拒絕 (3.5R)」間智慧篩選並標出 SL／TP。</p>
