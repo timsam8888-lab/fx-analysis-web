@@ -184,7 +184,7 @@ const backtestSpreads = {
 };
 const krakenPairs = {
   'EUR/USD': 'EURUSD', 'GBP/USD': 'GBPUSD', 'USD/CAD': 'USDCAD',
-  'AUD/USD': 'AUDUSD', 'USD/CHF': 'USDCHF', 'EUR/GBP': 'EURGBP',
+  'AUD/USD': 'AUDUSD', 'USD/CHF': 'USDCHF',
 };
 const oandaInstruments = {
   'EUR/USD': 'EUR_USD', 'USD/JPY': 'USD_JPY', 'GBP/USD': 'GBP_USD',
@@ -441,8 +441,8 @@ function getOandaEnv() {
   return readStorage(storageKeys.oandaEnv, 'practice') === 'live' ? 'live' : 'practice';
 }
 
-function usesKrakenPrimary(sel = selection) {
-  return sel?.source === 'live' && Boolean(krakenPairs[sel.pair]);
+function usesKrakenPrimary() {
+  return false;
 }
 
 function syncOscillatorPane() {
@@ -3520,20 +3520,21 @@ async function loadCandles(pair, interval, source, signal, fullReload) {
   const tdKey = getTwelveDataKey();
   if (source === 'live') {
     const preferred = [];
-    if (krakenPairs[pair]) preferred.push(() => fetchKraken(pair, interval, signal));
     if (tdKey) preferred.push(() => fetchTwelveData(pair, interval, tdKey, signal));
+    preferred.push(() => fetchBiquote(pair, interval, signal, { limitOverride: biquoteLimit }));
+    if (krakenPairs[pair]) preferred.push(() => fetchKraken(pair, interval, signal));
     let result = null;
+    let lastError = null;
     for (const fetchPreferred of preferred) {
       try {
         result = await fetchPreferred();
         break;
       } catch (error) {
         if (signal?.aborted || error.name === 'AbortError') throw error;
+        lastError = error;
       }
     }
-    if (!result) {
-      result = await fetchBiquote(pair, interval, signal, { limitOverride: biquoteLimit });
-    }
+    if (!result) throw lastError ?? new Error('無法取得即時外匯行情');
     if (fullReload && targetBackfill > 0 && result.candles.length > 0 && result.candles.length < targetBackfill) {
       let backfilled = false;
       if (tdKey || twelveDataTrialPairs.has(pair)) {
