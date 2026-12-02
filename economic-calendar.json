@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-02T08:44:22.451Z",
+  "updatedAt": "2026-12-02T14:30:32.663Z",
   "rangeFrom": "2026-11-25T00:00:00.000Z",
   "rangeTo": "2026-12-27T23:59:59.999Z",
   "count": 77,
@@ -284,9 +284,9 @@
       "category": "jobs",
       "titleEn": "ADP Employment Change",
       "titleZh": "美國 ADP 小非農就業人數",
-      "previous": "86K",
+      "previous": "67K",
       "forecast": "80K",
-      "actual": null,
+      "actual": "76K",
       "affectsMetals": false
     },
     {
@@ -555,7 +555,7 @@
       "titleEn": "Interest Rate",
       "titleZh": "聯準會 FOMC 利率決議（升／降息）",
       "previous": null,
-      "forecast": null,
+      "forecast": "4.25%",
       "actual": null,
       "affectsMetals": true
     },
