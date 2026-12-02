@@ -9,7 +9,7 @@
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261202cross"></script>
   <script defer src="./macro-calendar.js?v=20261202pairs"></script>
-  <script defer src="./app.js?v=20261202rot1"></script>
+  <script defer src="./app.js?v=20261202toggle1"></script>
   <script defer src="./strategy-dashboard.js?v=20261202rot1"></script>
 </head>
 <body>
@@ -21,7 +21,7 @@
         <a href="#strategy-leaderboard" class="header-guide-btn">策略排行</a>
         <a id="header-replay-link" class="header-guide-btn" href="./replay.html" title="開啟獨立 TradingView 風格歷史覆盤室">🎬 歷史覆盤室</a>
         <div class="layout-menu-wrap">
-          <button type="button" id="layout-toggle-btn" class="header-guide-btn header-layout-btn" aria-expanded="false" aria-controls="layout-panel" title="自訂開啟或隱藏各功能面板（商品名稱、報價與 K 線圖永遠保留）">🎛️ 版面顯示 <span id="layout-count-pill" class="layout-count-pill">13/13</span></button>
+          <button type="button" id="layout-toggle-btn" class="header-guide-btn header-layout-btn" aria-expanded="false" aria-controls="layout-panel" title="自訂開啟或隱藏各功能面板（商品名稱、報價與 K 線圖永遠保留）">🎛️ 版面顯示 <span id="layout-count-pill" class="layout-count-pill">14/14</span></button>
           <div id="layout-panel" class="layout-panel" role="dialog" aria-label="版面模組顯示設定" hidden>
             <div class="layout-panel-head">
               <div>
@@ -36,7 +36,8 @@
             <div class="layout-panel-grid">
               <label class="layout-opt"><input type="checkbox" data-panel-toggle="pageHeading" checked><span>🏷️ 頁面標題與更新提示</span></label>
               <label class="layout-opt"><input type="checkbox" data-panel-toggle="macro" checked><span>📅 每週大事雷達（升息／非農）</span></label>
-              <label class="layout-opt"><input type="checkbox" data-panel-toggle="smartRotation" checked><span>🎯 今日最優配對與智慧輪動掃描</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="smartRotation" checked><span>🎯 今日最優配對 ＆ 自動掃描</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="strategyLeaderboard" checked><span>🏆 策略排行（24／48／72h）</span></label>
               <label class="layout-opt"><input type="checkbox" data-panel-toggle="fxScan" checked><span>🟢 FX 外匯專屬掃描（一／三／六）</span></label>
               <label class="layout-opt"><input type="checkbox" data-panel-toggle="metalScan" checked><span>🟡 金銀貴金屬掃描（二／四／五）</span></label>
               <label class="layout-opt"><input type="checkbox" data-panel-toggle="basicScan" checked><span>🔵 基礎型態掃描（經典技術）</span></label>
