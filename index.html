@@ -10,7 +10,7 @@
   <script defer src="./range-scan.js?v=20261202cross"></script>
   <script defer src="./macro-calendar.js?v=20261202pairs"></script>
   <script defer src="./app.js?v=20261202cross"></script>
-  <script defer src="./strategy-dashboard.js?v=4"></script>
+  <script defer src="./strategy-dashboard.js?v=5"></script>
 </head>
 <body>
   <header class="site-header">
@@ -124,6 +124,12 @@
       <div class="strategy-filters">
         <label>商品範圍
           <select id="strategy-scope"><option value="all">15 個商品</option><option value="scanner">按現行掃描分組</option><option value="fx">外匯</option><option value="metal">黃金／白銀</option></select>
+        </label>
+        <label>停利盈虧比
+          <select id="strategy-rr"><option value="1">1 : 1</option><option value="1.5" selected>1 : 1.5</option><option value="2">1 : 2</option><option value="3">1 : 3</option></select>
+        </label>
+        <label>倉位計算基準
+          <select id="strategy-sizing"><option value="notional">固定保證金 0.1u（500× 名目 50u）</option><option value="risk-1">固定每筆風險 1u</option><option value="risk-2">固定每筆風險 2u</option><option value="risk-5">固定每筆風險 5u</option></select>
         </label>
       </div>
       <h3 id="strategy-top-two-heading">各商品前兩名</h3>

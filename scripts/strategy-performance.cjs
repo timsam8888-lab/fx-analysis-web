@@ -31,6 +31,7 @@ const strategies = {
   6: 'backtestDonchianCompressionStrategy',
 };
 const intervals = [24, 48, 72];
+const rrTargets = [1, 1.5, 2, 3];
 const margin = 0.1;
 const leverage = 500;
 const notional = margin * leverage;
@@ -73,41 +74,54 @@ function pnl(pair, trade) {
   return notional * move * quoteUsd / baseUsd;
 }
 
-const windows = Object.fromEntries(intervals.map(hours => [hours, {}]));
-for (const pair of pairs) {
-  const isMetal = pair.startsWith('XA');
-  const pipSize = configPip(pair);
-  const spread = vm.runInContext('backtestSpreads', config)[pair] ?? pipSize;
-  const options = { rr, pipSize, spread, killzoneOnly: true, isMetal };
-  for (const hours of intervals) windows[hours][pair] = {};
-  for (const [id, method] of Object.entries(strategies)) {
-    if (id === '4' && !peers[pair]) continue;
-    const args = id === '4' ? [series[pair], series[peers[pair]], options] : [series[pair], options];
-    const result = engine[method](...args);
-    const trades = result.trades.map(trade => {
-      const profit = pnl(pair, trade);
-      assert(Number.isFinite(profit) && Number.isFinite(trade.entryTime) && trade.exitTime >= trade.entryTime
-        && trade.exitTime < cutoff, `Invalid trade for ${pair} / ${id}`);
-      return { entry: trade.entryTime, profit };
-    });
-    const active = result.openPosition?.entryTime ?? result.openPosition?.fillTime;
-    assert(!result.openPosition || Number.isFinite(active), `Missing fill time for ${pair} / ${id}`);
-    for (const hours of intervals) {
-      const start = cutoff - hours * 3600;
-      const settled = trades.filter(trade => trade.entry >= start);
-      const open = Number(active >= start);
-      windows[hours][pair][id] = {
-        filled: settled.length + open, closed: settled.length, open,
-        wins: settled.filter(trade => trade.profit > 1e-12).length,
-        net: settled.reduce((sum, trade) => sum + trade.profit, 0),
-      };
+const byRr = {};
+for (const targetRr of rrTargets) {
+  const rrWindows = Object.fromEntries(intervals.map(hours => [hours, {}]));
+  for (const pair of pairs) {
+    const isMetal = pair.startsWith('XA');
+    const pipSize = configPip(pair);
+    const spread = vm.runInContext('backtestSpreads', config)[pair] ?? pipSize;
+    const options = { rr: targetRr, pipSize, spread, killzoneOnly: true, isMetal };
+    for (const hours of intervals) rrWindows[hours][pair] = {};
+    for (const [id, method] of Object.entries(strategies)) {
+      if (id === '4' && !peers[pair]) continue;
+      const args = id === '4' ? [series[pair], series[peers[pair]], options] : [series[pair], options];
+      const result = engine[method](...args);
+      const trades = result.trades.map(trade => {
+        const profit = pnl(pair, trade);
+        assert(Number.isFinite(profit) && Number.isFinite(trade.rMultiple) && Number.isFinite(trade.entryTime)
+          && trade.exitTime >= trade.entryTime && trade.exitTime < cutoff, `Invalid trade for ${pair} / ${id}`);
+        return { entry: trade.entryTime, profit, r: trade.rMultiple };
+      });
+      const active = result.openPosition?.entryTime ?? result.openPosition?.fillTime;
+      assert(!result.openPosition || Number.isFinite(active), `Missing fill time for ${pair} / ${id}`);
+      for (const hours of intervals) {
+        const start = cutoff - hours * 3600;
+        const settled = trades.filter(trade => trade.entry >= start);
+        const open = Number(active >= start);
+        rrWindows[hours][pair][id] = {
+          filled: settled.length + open, closed: settled.length, open,
+          wins: settled.filter(trade => trade.profit > 1e-12).length,
+          net: Number(settled.reduce((sum, trade) => sum + trade.profit, 0).toFixed(6)),
+          netR: Number(settled.reduce((sum, trade) => sum + trade.r, 0).toFixed(4)),
+        };
+      }
     }
   }
+  byRr[String(targetRr)] = rrWindows;
 }
 function configPip(pair) {
   return vm.runInContext('pipSizes', config)[pair] ?? 0.0001;
 }
-const snapshot = { version: 1, generatedAt: input.fetchedAt, cutoff, provider: input.provider,
-  latestBars, settings: { balance: 100, margin, leverage, notional, rr, step }, windows };
+const snapshot = {
+  version: 1,
+  generatedAt: input.fetchedAt,
+  cutoff,
+  provider: input.provider,
+  latestBars,
+  settings: { balance: 100, margin, leverage, notional, rr, rrTargets, step },
+  windows: byRr[String(rr)],
+  byRr,
+};
 fs.writeFileSync(process.argv[3], JSON.stringify(snapshot, null, 2) + '\n');
-console.log(`Published ${pairs.length} instruments as of ${new Date(cutoff * 1000).toISOString()}`);
+console.log(`Published ${pairs.length} instruments (${rrTargets.map(r => r + 'R').join('/')}) as of ${new Date(cutoff * 1000).toISOString()}`);
