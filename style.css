@@ -485,6 +485,10 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 .ssc-tag-bad { background: #fde2e6; color: #a8253a; }
 .ssc-copy-btn { margin-left: auto; padding: 1px 7px; border-radius: 5px; border: 1px solid #cbd8ea; background: #fff; color: #3a506b; font-size: .69rem; font-weight: 700; }
 .ssc-copy-btn:hover { background: #edf3fc; color: #1d4ed8; border-color: #9cb8e2; }
+.ssc-rr-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 3px 0 2px; }
+.ssc-rr-chip { height: 22px; border-radius: 5px; border: 1px solid #b8e3d5; background: #fff; color: #0b6e5c; font-size: .7rem; font-weight: 750; padding: 0; }
+.ssc-rr-chip:hover { background: #e3f7f0; }
+.ssc-rr-chip.is-active { background: #087a67; border-color: #087a67; color: #fff; }
 
 .ssc-big-val { font-size: 1.2rem; font-weight: 800; color: #0f1f35; letter-spacing: -.01em; line-height: 1.25; }
 .ssc-box-u .ssc-big-val { font-size: 1.32rem; color: #1947a3; }

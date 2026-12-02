@@ -76,7 +76,7 @@
     // Order Ticket
     side: 'buy',
     orderType: 'market',
-    rrRatio: 3,
+    rrRatio: 1.5,
     slTpManual: false,
 
     // Paper Trading Account
@@ -773,6 +773,7 @@
       pipSize: pipOf(),
       spread: pipOf(),
       includeArchive: false,
+      rr: state.rrRatio,
     };
 
     const scanners = isMetal
@@ -1835,14 +1836,16 @@
   }
   for (const chip of rrChips) {
     chip.addEventListener('click', () => {
-      state.rrRatio = Number(chip.dataset.rr) || 3;
+      state.rrRatio = Number(chip.dataset.rr) || 1.5;
       for (const c of rrChips) c.classList.toggle('is-active', c === chip);
+      try { localStorage.setItem('fx_target_rr_v1', String(state.rrRatio)); } catch {}
       const entry = Number(ordEntryEl.value);
       const sl = Number(ordSlEl.value);
       if (Number.isFinite(entry) && Number.isFinite(sl) && Math.abs(entry - sl) > 0) {
         const sign = state.side === 'buy' ? 1 : -1;
         ordTpEl.value = (entry + sign * Math.abs(entry - sl) * state.rrRatio).toFixed(digitsOf());
       }
+      detectSignalsAtCurrentBar();
       updateOrderCalc();
     });
   }
@@ -1918,6 +1921,11 @@
     try {
       const t = localStorage.getItem('fx_replay_theme_v1');
       if (t === 'light' || t === 'dark') savedTheme = t;
+      const savedRr = Number(localStorage.getItem('fx_target_rr_v1'));
+      if ([1, 1.5, 2, 3].includes(savedRr)) {
+        state.rrRatio = savedRr;
+        for (const c of rrChips) c.classList.toggle('is-active', Number(c.dataset.rr) === savedRr);
+      }
     } catch {}
     applyTheme(savedTheme);
 

@@ -706,6 +706,7 @@ function computeTechnicalAnalysis(data) {
   const pipSize = pipSizes[pair] ?? 0.0001;
   const spread = backtestSpreads[pair] ?? pipSize;
   const killzoneOnly = (smcKzInputs.find((i) => i.checked)?.value ?? 'kz') === 'kz';
+  const targetRr = getSelectedTargetRr();
   const lastTime = data.at(-1)?.time;
   const peerSlice = fullPeerBars.length && lastTime != null
     ? fullPeerBars.filter((b) => compareTime(b.time, lastTime) <= 0)
@@ -716,38 +717,41 @@ function computeTechnicalAnalysis(data) {
     pipSize,
     spread,
     ...getSmcConfig(),
+    rr: targetRr,
   });
   const orb = backtestAsianOrbStrategy(data, {
     isMetal,
     pipSize,
     spread,
     ...getOrbConfig(),
+    rr: targetRr,
   });
   const st3 = backtestTripleStStrategy(data, {
     pipSize,
     spread,
     ...getSt3Config(),
+    rr: targetRr,
   });
   const smt = backtestSmtDivergenceStrategy(data, peerSlice, {
     isMetal,
     pipSize,
     spread,
     killzoneOnly,
-    rr: 3.5,
+    rr: targetRr,
   });
   const zwr = backtestZoneRejectionStrategy(data, {
     isMetal,
     pipSize,
     spread,
     killzoneOnly,
-    rr: 3.5,
+    rr: targetRr,
   });
   const don = backtestDonchianCompressionStrategy(data, {
     isMetal,
     pipSize,
     spread,
     killzoneOnly,
-    rr: 3.5,
+    rr: targetRr,
   });
 
   const adxAtEnd = adxPoints.at(-1)?.value ?? 20;
@@ -3997,17 +4001,17 @@ function buildRangeMatchRow(result, { isNew = false, nowSec = Math.floor(Date.no
   if (result.kind === 'auto-signal') {
     bounds.textContent = `區間 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${entryWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · TP ${rrVal}R ${result.target.toFixed(digits)}`;
   } else if (result.kind === 'smc-bull' || result.kind === 'smc-bear') {
-    bounds.textContent = `FVG ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${isPending ? '50%掛單' : entryWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · TP 3R ${result.target.toFixed(digits)}`;
+    bounds.textContent = `FVG ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${isPending ? '50%掛單' : entryWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · TP ${rrVal}R ${result.target.toFixed(digits)}`;
   } else if (result.kind === 'orb-bull' || result.kind === 'orb-bear') {
-    bounds.textContent = `亞盤箱 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${isPending ? '箱緣掛單' : entryWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · TP 3R ${result.target.toFixed(digits)}`;
+    bounds.textContent = `亞盤箱 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${isPending ? '箱緣掛單' : entryWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · TP ${rrVal}R ${result.target.toFixed(digits)}`;
   } else if (result.kind === 'st3-bull' || result.kind === 'st3-bear') {
-    bounds.textContent = `ST軌道 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${isPending ? '快線掛單' : entryWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · TP 3R ${result.target.toFixed(digits)}`;
+    bounds.textContent = `ST軌道 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${isPending ? '快線掛單' : entryWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · TP ${rrVal}R ${result.target.toFixed(digits)}`;
   } else if (result.kind === 'smt-bull' || result.kind === 'smt-bear') {
-    bounds.textContent = `SMT區 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${isPending ? 'CISD掛單' : entryWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · TP 3.5R ${result.target.toFixed(digits)}`;
+    bounds.textContent = `SMT區 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${isPending ? 'CISD掛單' : entryWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · TP ${rrVal}R ${result.target.toFixed(digits)}`;
   } else if (result.kind === 'zwr-bull' || result.kind === 'zwr-bear') {
-    bounds.textContent = `關鍵區 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${isPending ? '影線掛單' : entryWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · TP 3.5R ${result.target.toFixed(digits)}`;
+    bounds.textContent = `關鍵區 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${isPending ? '影線掛單' : entryWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · TP ${rrVal}R ${result.target.toFixed(digits)}`;
   } else if (result.kind === 'don-bull' || result.kind === 'don-bear') {
-    bounds.textContent = `壓縮箱 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${isPending ? '箱緣掛單' : entryWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · TP 3.5R ${result.target.toFixed(digits)}`;
+    bounds.textContent = `壓縮箱 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${isPending ? '箱緣掛單' : entryWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · TP ${rrVal}R ${result.target.toFixed(digits)}`;
   } else if (result.kind === 'false-breakdown' || result.kind === 'false-breakout') {
     const extremeTag = result.kind === 'false-breakdown' ? '破底' : '破頂';
     bounds.textContent = `壓力 ${result.upper.toFixed(digits)} · 支撐 ${result.lower.toFixed(digits)} · ${extremeTag} ${result.extreme.toFixed(digits)} · 滿足點 ${result.target.toFixed(digits)}`;
@@ -4287,6 +4291,7 @@ function createPatternScanner({
             pipSize,
             spread: backtestSpreads[pair] ?? pipSize,
             includeArchive: true,
+            rr: getSelectedTargetRr(),
           };
           let ready = false;
           const pairFound = [];
@@ -5286,6 +5291,11 @@ function renderSignalSideCard() {
 
   const rrDisp = Number.isFinite(sig.rr) ? `${sig.rr}R` : `${(tpDist / slDist).toFixed(1)}R`;
   $('ssc-rr-tag').textContent = rrDisp;
+  document.querySelectorAll('.ssc-rr-chip').forEach((chip) => {
+    const val = Number(chip.dataset.sscRr);
+    chip.classList.toggle('is-active', Number.isFinite(sig.rr) && Math.abs(sig.rr - val) < 0.05);
+    chip.disabled = isLockedOrder;
+  });
   $('ssc-tp-val').textContent = tp.toFixed(digits);
   $('ssc-tp-sub').textContent = isLockedOrder
     ? `原目標距離 +${tpPips.toFixed(1)} 點（+${rrDisp} 停利參考）`
@@ -5305,6 +5315,61 @@ function renderSignalSideCard() {
     } else {
       newsWarnEl.hidden = true;
     }
+  }
+}
+
+const TARGET_RR_STORAGE_KEY = 'fx_target_rr_v1';
+const targetRrInputs = [...document.querySelectorAll('[name="target-rr"]')];
+
+function getSelectedTargetRr() {
+  const checked = targetRrInputs.find((i) => i.checked);
+  const val = Number(checked?.value);
+  return Number.isFinite(val) && val >= 0.5 ? val : 1.5;
+}
+
+function applyTargetRrChange(nextRr, { recompute = true } = {}) {
+  const rr = Number(nextRr);
+  if (!Number.isFinite(rr) || rr < 0.5) return;
+  for (const inp of targetRrInputs) {
+    inp.checked = Math.abs(Number(inp.value) - rr) < 0.01;
+  }
+  try { localStorage.setItem(TARGET_RR_STORAGE_KEY, String(rr)); } catch { /* ignore */ }
+
+  if (activeSideSignal && activeSideSignal.signalStatus === 'pending') {
+    const sign = activeSideSignal.dir === 'sell' ? -1 : 1;
+    const riskD = Math.abs(activeSideSignal.entry - activeSideSignal.sl);
+    if (riskD > 0) {
+      activeSideSignal.rr = rr;
+      activeSideSignal.tp = activeSideSignal.entry + sign * riskD * rr;
+      if (customSmcPlan) {
+        const pip = pipSizes[activeSideSignal.pair] ?? 0.0001;
+        customSmcPlan.rr = rr;
+        customSmcPlan.tpPips = Math.max(1.5, (riskD * rr) / pip);
+      }
+    }
+  }
+  if (recompute && bars.length) {
+    analysis = computeTechnicalAnalysis(bars);
+    applyAnalysisToChart(false);
+    updateOrderPlan();
+  }
+  renderSignalSideCard();
+}
+
+function initTargetRrControl() {
+  try {
+    const saved = Number(localStorage.getItem(TARGET_RR_STORAGE_KEY));
+    if ([1, 1.5, 2, 3].includes(saved)) {
+      for (const inp of targetRrInputs) {
+        inp.checked = Math.abs(Number(inp.value) - saved) < 0.01;
+      }
+    }
+  } catch { /* ignore */ }
+
+  for (const inp of targetRrInputs) {
+    inp.addEventListener('change', () => {
+      if (inp.checked) applyTargetRrChange(Number(inp.value), { recompute: true });
+    });
   }
 }
 
@@ -5372,6 +5437,15 @@ function initSignalSideCard() {
     }
   }, 15_000);
 
+  document.querySelectorAll('.ssc-rr-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const nextRr = Number(chip.dataset.sscRr);
+      if (Number.isFinite(nextRr)) {
+        applyTargetRrChange(nextRr, { recompute: true });
+      }
+    });
+  });
+
   document.querySelectorAll('.ssc-copy-btn').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const targetId = btn.dataset.copyTarget;
@@ -5387,6 +5461,7 @@ function initSignalSideCard() {
   });
 }
 
+initTargetRrControl();
 initSignalSideCard();
 initPanelVisibilityControls();
 syncOscillatorPane();
