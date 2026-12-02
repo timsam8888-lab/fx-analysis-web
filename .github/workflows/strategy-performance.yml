@@ -3,6 +3,15 @@ name: Update strategy performance
 on:
   schedule:
     - cron: '7,37 * * * *'
+  push:
+    branches: [main]
+    paths:
+      - index.html
+      - app.js
+      - range-scan.js
+      - scripts/fetch-strategy-candles.py
+      - scripts/strategy-performance.cjs
+      - .github/workflows/strategy-performance.yml
   workflow_dispatch:
 
 permissions:

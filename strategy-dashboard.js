@@ -12,6 +12,7 @@
   const winners = $('strategy-winners');
   const listedPairs = new Set([...$('pair').options].map(option => option.value));
   const endpoint = 'https://raw.githubusercontent.com/timsam8888-lab/fx-analysis-web/strategy-data/strategy-performance.json';
+  const apiEndpoint = 'https://api.github.com/repos/timsam8888-lab/fx-analysis-web/contents/strategy-performance.json';
   const labels = ['', '一 · SMC', '二 · 亞盤 ORB', '三 · 三重 ST', '四 · SMT', '五 · 長影線', '六 · 唐奇安'];
   const intervals = [24, 48, 72];
   const clock = new Intl.DateTimeFormat('zh-TW', {
@@ -39,13 +40,14 @@
 
   function summarize(hours) {
     const totals = Array.from({ length: 7 }, () => empty());
-    const pairs = Object.entries(snapshot.windows[hours]).filter(([pair]) => listedPairs.has(pair) && include(pair, 1));
+    const pairs = [...listedPairs].filter(pair => include(pair, 1))
+      .map(pair => [pair, snapshot.windows[hours][pair]]);
     const leaders = new Map();
     let bestTrade = null;
     for (const [pair, data] of pairs) {
       const eligible = [];
       for (let i = 1; i <= 6; i++) {
-        const row = data[i];
+        const row = data?.[i];
         if (!row || !include(pair, i)) continue;
         for (const key of Object.keys(totals[i])) totals[i][key] += row[key];
         if (row.closed) eligible.push({ ...row, id: i, pair });
@@ -73,6 +75,10 @@
       productHeading(tr, pair);
       for (const hours of intervals) {
         const td = tr.insertCell();
+        if (!snapshot.windows[hours][pair]) {
+          td.textContent = '等待更新';
+          continue;
+        }
         const ranked = summaries[hours].leaders.get(pair);
         if (!ranked.length) {
           td.textContent = '無已平倉交易';
@@ -130,6 +136,12 @@
     for (const [pair, rows] of pairs) {
       const tr = body.insertRow();
       productHeading(tr, pair);
+      if (!rows) {
+        const td = tr.insertCell();
+        td.colSpan = 6;
+        td.textContent = '等待此商品的回測資料';
+        continue;
+      }
       const leader = leaders.get(pair)[0]?.id;
       for (let i = 1; i <= 6; i++) drawCell(tr, include(pair, i) ? rows[i] : null, i === leader && rows[i].net > 0);
     }
@@ -143,30 +155,55 @@
     $('strategy-settings').textContent = `本金 ${balance}u · 每筆保證金 ${margin}u · ${leverage} 倍槓桿 · 固定名目部位 ${notional}u · 固定停利 ${rr}R · ${snapshot.provider} 五分 K`;
     $('strategy-window-caption').textContent = `${when(snapshot.cutoff - hours * 3600)} 至 ${when(snapshot.cutoff)}（台灣時間）`;
     const age = Date.now() / 1000 - snapshot.generatedAt;
-    const lastBar = Math.max(...[...listedPairs].map(pair => snapshot.latestBars[pair]));
+    const lastBar = Math.max(...[...listedPairs].map(pair => snapshot.latestBars[pair]).filter(Number.isFinite));
+    const covered = coverage(snapshot);
     const notes = [];
     if (updateFailed) notes.push('暫時無法取得新結果，顯示上次資料');
-    else if (age > 50 * 60) notes.push('更新延遲');
+    if (age > 50 * 60) notes.push('更新延遲');
+    if (covered < listedPairs.size) notes.push(`${covered}/${listedPairs.size} 個商品已有資料`);
     status.textContent = [...notes, `計算截止 ${when(snapshot.cutoff)}`, `最近行情 ${when(lastBar)}`, '每 30 分鐘排程更新'].join(' · ');
   }
 
-  async function load() {
+  function coverage(data) {
+    return [...listedPairs].filter(pair => Number.isFinite(data?.latestBars?.[pair]) &&
+      intervals.every(h => data.windows?.[h]?.[pair])).length;
+  }
+
+  async function readSnapshot(url, headers) {
+    try {
+      const response = await fetch(url, { headers, cache: 'no-store', signal: AbortSignal.timeout(6500) });
+      if (!response.ok) return null;
+      const data = await response.json();
+      if (data.version === 1 && Number.isFinite(data.cutoff) && Number.isFinite(data.generatedAt) &&
+        intervals.every(h => data.windows?.[h]) && data.settings && coverage(data)) return data;
+    } catch { /* Try another source. */ }
+    return null;
+  }
+
+  function useSnapshot(candidate) {
+    if (candidate && (!snapshot || candidate.generatedAt > snapshot.generatedAt ||
+      (candidate.generatedAt === snapshot.generatedAt && coverage(candidate) > coverage(snapshot)))) snapshot = candidate;
+  }
+
+  async function load(force = false) {
     if (busy) return;
     busy = true;
     refresh.disabled = true;
     try {
-      const response = await fetch(endpoint + '?minute=' + Math.floor(Date.now() / 60_000), {
-        cache: 'no-store', signal: AbortSignal.timeout(9000),
-      });
-      if (!response.ok) throw Error('Snapshot not available');
-      const data = await response.json();
-      if (data.version !== 1 || !Number.isFinite(data.cutoff) || !Number.isFinite(data.generatedAt) ||
-        ![...listedPairs].every(pair => Number.isFinite(data.latestBars?.[pair]) &&
-          intervals.every(h => data.windows?.[h]?.[pair]))) throw Error('Invalid snapshot');
-      if (!snapshot || snapshot.generatedAt <= data.generatedAt) snapshot = data;
-      updateFailed = false;
-    } catch {
-      updateFailed = true;
+      const token = force ? Date.now() : Math.floor(Date.now() / 60_000);
+      const raw = await readSnapshot(endpoint + '?v=' + token);
+      useSnapshot(raw);
+      render();
+      let alternate = null;
+      if (!raw || coverage(raw) < listedPairs.size || (force && Date.now() / 1000 - raw.generatedAt > 35 * 60)) {
+        alternate = await readSnapshot(apiEndpoint + '?ref=strategy-data&v=' + token,
+          { Accept: 'application/vnd.github.raw+json' });
+        useSnapshot(alternate);
+      }
+      updateFailed = !raw && !alternate;
+      if (!snapshot || coverage(snapshot) < listedPairs.size) {
+        useSnapshot(await readSnapshot('./strategy-performance-backup.json'));
+      }
       if (!snapshot) status.textContent = '目前無法載入策略排行。可按「檢查更新」重試。';
     } finally {
       busy = false;
@@ -177,7 +214,7 @@
 
   scope.addEventListener('change', render);
   period.addEventListener('change', render);
-  refresh.addEventListener('click', load);
+  refresh.addEventListener('click', () => void load(true));
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void load(); });
   setInterval(() => { if (!document.hidden) void load(); }, 60000);
   void load();
