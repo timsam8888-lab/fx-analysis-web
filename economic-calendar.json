@@ -1,7 +1,7 @@
 {
-  "updatedAt": "2026-12-01T20:19:29.178Z",
-  "rangeFrom": "2026-11-24T00:00:00.000Z",
-  "rangeTo": "2026-12-26T23:59:59.999Z",
+  "updatedAt": "2026-12-02T02:30:26.886Z",
+  "rangeFrom": "2026-11-25T00:00:00.000Z",
+  "rangeTo": "2026-12-27T23:59:59.999Z",
   "count": 77,
   "events": [
     {
@@ -239,9 +239,9 @@
       "category": "gdp",
       "titleEn": "GDP Growth Rate QoQ",
       "titleZh": "澳洲 GDP 季增率",
-      "previous": "0.4%",
+      "previous": "0.5%",
       "forecast": "0.5%",
-      "actual": null,
+      "actual": "0.3%",
       "affectsMetals": false
     },
     {
