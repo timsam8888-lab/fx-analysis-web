@@ -12,12 +12,14 @@
   <script defer src="./app.js?v=20261201metal2"></script>
   <script defer src="./passive-orb.js?v=1"></script>
   <script defer src="./passive-panel.js?v=1"></script>
+  <script defer src="./strategy-dashboard.js?v=1"></script>
 </head>
 <body>
   <header class="site-header">
     <div class="shell site-header-inner">
       <a class="wordmark" href="./" aria-label="FX-analysis 首頁"><span class="brand-icon" aria-hidden="true">FX</span> FX-analysis</a>
       <div class="header-right">
+        <a href="#strategy-leaderboard" class="header-guide-btn">策略排行</a>
         <a id="header-replay-link" class="header-guide-btn" href="./replay.html" title="開啟獨立 TradingView 風格歷史覆盤室">🎬 歷史覆盤室</a>
         <div class="layout-menu-wrap">
           <button type="button" id="layout-toggle-btn" class="header-guide-btn header-layout-btn" aria-expanded="false" aria-controls="layout-panel" title="自訂開啟或隱藏各功能面板（商品名稱、報價與 K 線圖永遠保留）">🎛️ 版面顯示 <span id="layout-count-pill" class="layout-count-pill">13/13</span></button>
@@ -114,6 +116,38 @@
 
         <div id="macro-week-grid" class="macro-week-grid" aria-label="週一至週五重大財經事件表"></div>
       </div>
+    </section>
+    <section id="strategy-leaderboard" class="range-scan strategy-leaderboard" aria-labelledby="leaderboard-heading">
+      <div class="range-scan-head">
+        <h2 id="leaderboard-heading">策略排行</h2>
+        <button class="button button-sm" type="button" id="strategy-refresh">檢查更新</button>
+      </div>
+      <p class="range-scan-status" id="strategy-status" role="status">正在讀取回測結果…</p>
+      <div id="strategy-winners" class="strategy-winners"></div>
+      <div class="strategy-filters">
+        <fieldset id="strategy-window" class="threshold-toggle">
+          <legend>回測區間</legend>
+          <label><input type="radio" name="leaderboard-hours" value="24"><span>24 小時</span></label>
+          <label><input type="radio" name="leaderboard-hours" value="48"><span>48 小時</span></label>
+          <label><input type="radio" name="leaderboard-hours" value="72" checked><span>72 小時</span></label>
+        </fieldset>
+        <label>商品範圍
+          <select id="strategy-scope"><option value="all">14 個商品</option><option value="scanner">按現行掃描分組</option><option value="fx">外匯</option><option value="metal">黃金／白銀</option></select>
+        </label>
+      </div>
+      <p id="strategy-window-caption" class="range-scan-status"></p>
+      <p class="range-scan-status">成交筆數包含未平倉。勝率與淨損益只計區間內進場且已平倉的交易。</p>
+      <div class="strategy-scroll" tabindex="0" role="region" aria-label="回測成交、勝率與淨損益">
+        <table id="strategy-table" class="strategy-table">
+          <thead><tr><th scope="col">商品</th><th scope="col">一 · SMC</th><th scope="col">二 · ORB</th><th scope="col">三 · 三重 ST</th><th scope="col">四 · SMT</th><th scope="col">五 · 長影線</th><th scope="col">六 · 唐奇安</th></tr></thead>
+          <tbody></tbody><tfoot></tfoot>
+        </table>
+      </div>
+      <details>
+        <summary>回測設定</summary>
+        <p id="strategy-settings"></p>
+        <p>使用原策略的回踩掛單、歐美時段濾網與超時平倉。淨損益扣網站預設點差，未計額外佣金、滑價、隔夜費或券商最小手數。各商品與方案各自模擬，排名按已平倉淨損益排序。</p>
+      </details>
     </section>
     <section class="range-scan passive-panel" aria-labelledby="passive-heading">
       <h2 id="passive-heading">被動操作 · 金銀 ORB 五分盤</h2>
