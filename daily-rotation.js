@@ -10,7 +10,7 @@ const stratKindsById = {
   6: ['don-bull', 'don-bear'],
 };
 function computeDailyRotation(snap, listedPairs, style = 'steady', {
-  maxPerPair = 1, minWinRate = 0, rejectNegativeWindows = false, pinMetalOrb = false,
+  maxPerPair = 1, winRateAbove = 0, rejectNegativeWindows = false, pinMetalOrb = false,
 } = {}) {
   if (!snap && !pinMetalOrb) return null;
   const primary = [];
@@ -76,8 +76,8 @@ function computeDailyRotation(snap, listedPairs, style = 'steady', {
     const netR72 = Number.isFinite(w72.netR) ? w72.netR : (w72.net > 0 ? 1 : -1);
     const netR48 = Number.isFinite(w48?.netR) ? w48.netR : 0;
     const netR24 = Number.isFinite(w24?.netR) ? w24.netR : 0;
-    const minWr = Math.max(minWinRate, cfg.minWr[rrKey] ?? 40);
-    if (netR72 <= 0 || !Number.isFinite(wr72) || wr72 < minWr || netR24 < -0.5) return null;
+    const minWr = cfg.minWr[rrKey] ?? 40;
+    if (netR72 <= 0 || !Number.isFinite(wr72) || wr72 <= winRateAbove || wr72 < minWr || netR24 < -0.5) return null;
     if (rejectNegativeWindows && (
       !Number.isFinite(w72.netR) || netR24 < 0 || netR48 < 0
       || (w24?.closed && !Number.isFinite(w24.netR))

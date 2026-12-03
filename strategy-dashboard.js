@@ -297,8 +297,9 @@
   function renderSmartRotation() {
     if (!rotPrimaryEl || !rotSummaryEl) return;
     const style = rotStyleSelect?.value || 'steady';
+    const winRateAbove = 50;
     const plan = computeDailyRotation(snapshot, listedPairs, style, {
-      maxPerPair: 2, minWinRate: 50, rejectNegativeWindows: true, pinMetalOrb: true,
+      maxPerPair: 2, winRateAbove, rejectNegativeWindows: true, pinMetalOrb: true,
     });
     latestRotationPlan = plan;
     window.dispatchEvent(new CustomEvent('fx-rotation-updated', { detail: plan }));
@@ -309,13 +310,14 @@
 
     rotPrimaryEl.replaceChildren();
     const formatR = value => Number.isFinite(value) ? `${value > 0 ? '+' : ''}${value.toFixed(2)}R` : '—';
-    if (!plan.primary.length && !plan.required.length) {
-      const emptyMsg = make('p', '目前沒有符合勝率、淨 R 與平倉筆數門檻的主力方案。');
+    const displayed = [...plan.required.filter(item => item.wr72 > winRateAbove), ...plan.primary];
+    if (!displayed.length) {
+      const emptyMsg = make('p', '目前沒有符合顯示門檻的方案。');
       emptyMsg.className = 'range-scan-status';
       rotPrimaryEl.append(emptyMsg);
     } else {
       const byProduct = new Map();
-      for (const item of [...plan.required, ...plan.primary]) {
+      for (const item of displayed) {
         if (!byProduct.has(item.pair)) byProduct.set(item.pair, []);
         byProduct.get(item.pair).push(item);
       }
