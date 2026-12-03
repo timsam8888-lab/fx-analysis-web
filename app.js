@@ -5821,8 +5821,11 @@ function renderSignalSideCard() {
   const slDist = Math.max(pip * 0.5, Math.abs(entry - sl));
   const tpDist = Math.max(pip * 0.5, Math.abs(tp - entry));
   const spread = backtestSpreads[pair] ?? pip;
-  const slFrac = entry > 0 ? (slDist + spread) / entry : 0;
-  const tpFrac = entry > 0 ? (tpDist - spread) / entry : 0;
+  const netSlDist = slDist + spread;
+  const netTpDist = tpDist - spread;
+  const netRr = netTpDist / netSlDist;
+  const slFrac = entry > 0 ? netSlDist / entry : 0;
+  const tpFrac = entry > 0 ? netTpDist / entry : 0;
 
   const rawNotionalU = slFrac > 0 ? targetRiskU / slFrac : 0;
   const rawMarginU = rawNotionalU / leverage;
@@ -5835,10 +5838,10 @@ function renderSignalSideCard() {
   const actualRiskPct = (actualRiskU / equityU) * 100;
   const actualRewardPct = (actualRewardU / equityU) * 100;
 
-  const slPips = slDist / pip;
-  const tpPips = tpDist / pip;
+  const netSlPips = netSlDist / pip;
+  const netTpPips = netTpDist / pip;
   const pipVal = pipValuePerLotUsd(pair, entry);
-  const mtLots = Math.max(0.01, Math.round((actualRiskU / Math.max(0.01, (slPips + spread / pip) * pipVal)) * 100) / 100);
+  const mtLots = Math.max(0.01, Math.round((actualRiskU / Math.max(0.01, netSlPips * pipVal)) * 100) / 100);
 
   const entryLabelEl = $('ssc-entry-label');
   const entryModeEl = $('ssc-entry-mode');
@@ -5873,6 +5876,11 @@ function renderSignalSideCard() {
     $('ssc-entry-sub').textContent = '載入即時報價中…';
   }
 
+  const spreadSummary = $('ssc-spread-summary');
+  const spreadLabel = backtestSpreads[pair] == null ? '預設點差' : 'STD 固定點差';
+  const spreadCost = !isLockedOrder && entry > 0 ? ` · 約 ${(notionalU * spread / entry).toFixed(2)} u／筆` : '';
+  spreadSummary.textContent = `${spreadLabel} ${spread.toFixed(digits)}（${(spread / pip).toFixed(1)} 點）${spreadCost}`;
+
   if (isLockedOrder) {
     const trackLabelEl = $('ssc-track-label');
     const trackValEl = $('ssc-track-val');
@@ -5881,11 +5889,12 @@ function renderSignalSideCard() {
       if (trackLabelEl) trackLabelEl.textContent = '📊 觸價後即時追蹤（已隱藏下單 u 數防誤掛）';
       if (liveClose != null) {
         const dirSign = isBuy ? 1 : -1;
-        const signedPips = ((liveClose - entry) * dirSign) / pip;
-        const signedR = ((liveClose - entry) * dirSign) / slDist;
+        const netMove = (liveClose - entry) * dirSign - spread;
+        const signedPips = netMove / pip;
+        const signedR = netMove / netSlDist;
         const remToTpPips = Math.max(0, ((tp - liveClose) * dirSign) / pip);
         if (trackValEl) {
-          trackValEl.textContent = `浮動 ${signedR >= 0 ? '+' : ''}${signedR.toFixed(2)} R（${signedPips >= 0 ? '+' : ''}${signedPips.toFixed(1)} 點 · 距停利 ${remToTpPips.toFixed(1)} 點）`;
+          trackValEl.textContent = `估算淨浮動 ${signedR >= 0 ? '+' : ''}${signedR.toFixed(2)} R（${signedPips >= 0 ? '+' : ''}${signedPips.toFixed(1)} 點 · 距停利價 ${remToTpPips.toFixed(1)} 點）`;
         }
       } else if (trackValEl) {
         trackValEl.textContent = '載入即時報價計算浮動 R 進度…';
@@ -5915,21 +5924,29 @@ function renderSignalSideCard() {
   }
 
   const rrDisp = Number.isFinite(sig.rr) ? `${sig.rr}R` : `${(tpDist / slDist).toFixed(1)}R`;
-  $('ssc-rr-tag').textContent = rrDisp;
+  $('ssc-rr-tag').textContent = `目標 ${rrDisp}`;
+  const netRrEl = $('ssc-net-rr');
+  netRrEl.textContent = netRr > 0 ? `含點差風報比 1:${netRr.toFixed(2)}` : '目標價差不足以覆蓋點差';
+  netRrEl.classList.toggle('ssc-sub-good', netRr > 0);
+  netRrEl.classList.toggle('ssc-sub-bad', netRr <= 0);
   document.querySelectorAll('.ssc-rr-chip').forEach((chip) => {
     const val = Number(chip.dataset.sscRr);
     chip.classList.toggle('is-active', Number.isFinite(sig.rr) && Math.abs(sig.rr - val) < 0.05);
     chip.disabled = isLockedOrder;
   });
   $('ssc-tp-val').textContent = tp.toFixed(digits);
-  $('ssc-tp-sub').textContent = isLockedOrder
-    ? `原目標距離 +${tpPips.toFixed(1)} 點（+${rrDisp} 停利參考）`
-    : `停利淨損益 ${formatUsdSigned(actualRewardU)}（${actualRewardPct.toFixed(1)}% · 目標距離 ${tpPips.toFixed(1)} 點）`;
+  const netTpPoints = `${netTpPips > 0 ? '+' : ''}${netTpPips.toFixed(1)} 點`;
+  const tpSubEl = $('ssc-tp-sub');
+  tpSubEl.textContent = isLockedOrder
+    ? `到達目標價的估算淨損益 ${netTpPoints}`
+    : `到達目標價的估算淨損益 ${formatUsdSigned(actualRewardU)}（${actualRewardPct.toFixed(1)}% · ${netTpPoints}）`;
+  tpSubEl.classList.toggle('ssc-sub-good', netTpPips > 0);
+  tpSubEl.classList.toggle('ssc-sub-bad', netTpPips <= 0);
 
   $('ssc-sl-val').textContent = sl.toFixed(digits);
   $('ssc-sl-sub').textContent = isLockedOrder
-    ? `原防守距離 −${slPips.toFixed(1)} 點（−1R 硬停損參考）`
-    : `估計停損 −${actualRiskU.toFixed(2)} u（−${actualRiskPct.toFixed(1)}% · −${slPips.toFixed(1)} 點）`;
+    ? `含點差停損 −${netSlPips.toFixed(1)} 點（−1R 參考）`
+    : `含點差停損 −${actualRiskU.toFixed(2)} u（−${actualRiskPct.toFixed(1)}% · −${netSlPips.toFixed(1)} 點）`;
 
   const newsWarnEl = $('ssc-news-warn');
   if (newsWarnEl) {
