@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
     paths:
-      - index.html
+      - instruments.js
       - app.js
       - range-scan.js
       - scripts/fetch-strategy-candles.py

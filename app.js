@@ -3752,7 +3752,7 @@ function changeSelection(opts = {}) {
     const q = new URLSearchParams({
       pair: selection.pair,
       interval: selection.interval,
-      source: selection.source === 'demo' ? 'demo' : 'live',
+      source: ['demo', 'oanda'].includes(selection.source) ? selection.source : 'live',
     });
     headerReplayLink.href = `./replay.html?${q.toString()}`;
   }
@@ -5252,8 +5252,8 @@ planLiveBtn.addEventListener('click', () => {
 replayToggle.addEventListener('click', () => {
   const pair = selection?.pair || pairInput?.value || 'USD/JPY';
   const interval = selection?.interval || intervalInputs.find((i) => i.checked)?.value || '5m';
-  const source = (selection?.source || sourceInput?.value) === 'demo' ? 'demo' : 'live';
-  const q = new URLSearchParams({ pair, interval, source });
+  const source = selection?.source || sourceInput?.value;
+  const q = new URLSearchParams({ pair, interval, source: ['demo', 'oanda'].includes(source) ? source : 'live' });
   window.location.href = `./replay.html?${q.toString()}`;
 });
 replayExitBtn.addEventListener('click', () => exitReplay(true));

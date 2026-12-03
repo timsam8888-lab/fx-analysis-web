@@ -6,9 +6,10 @@
   <meta name="description" content="FX-analysis TradingView 風格歷史 K 線覆盤室：剪刀點圖選起點、畫線與多空部位尺工具、市價／限價模擬下單、移至保本、部分平倉與資金曲線績效分析。">
   <title>歷史覆盤室 · FX-analysis Replay Studio</title>
   <link rel="stylesheet" href="./replay.css?v=20261201rr1">
+  <script defer src="./instruments.js?v=20261203"></script>
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261203std"></script>
-  <script defer src="./replay.js?v=20261203std"></script>
+  <script defer src="./replay.js?v=20261203history"></script>
 </head>
 <body>
   <div class="tv-app" id="tv-app">
@@ -23,27 +24,7 @@
         </div>
         <span class="tv-divider"></span>
         <div class="tv-select-box">
-          <select id="rp-pair" aria-label="選擇商品">
-            <optgroup label="外匯 FX">
-              <option value="USD/JPY">USD/JPY</option>
-              <option value="GBP/USD">GBP/USD</option>
-              <option value="USD/CAD">USD/CAD</option>
-              <option value="AUD/USD">AUD/USD</option>
-              <option value="USD/CHF">USD/CHF</option>
-              <option value="USD/HKD">USD/HKD</option>
-              <option value="USD/SGD">USD/SGD</option>
-              <option value="AUD/JPY">AUD/JPY</option>
-              <option value="GBP/AUD">GBP/AUD</option>
-              <option value="EUR/GBP">EUR/GBP</option>
-              <option value="USD/MXN">USD/MXN</option>
-              <option value="NZD/USD">NZD/USD</option>
-              <option value="USD/SEK">USD/SEK</option>
-            </optgroup>
-            <optgroup label="貴金屬 Metals">
-              <option value="XAU/USD">XAU/USD</option>
-              <option value="XAG/USD">XAG/USD</option>
-            </optgroup>
-          </select>
+          <select id="rp-pair" aria-label="選擇商品"></select>
         </div>
         <div class="tv-tf-group" id="rp-tf-group" role="group" aria-label="K 線週期">
           <button type="button" class="tv-tf-btn" data-tf="1m">1m</button>
@@ -79,7 +60,9 @@
       <div class="tv-top-group tv-top-right">
         <div class="tv-select-box tv-select-sm">
           <select id="rp-source" aria-label="資料來源">
-            <option value="live" selected>即時歷史</option>
+            <option value="live" selected>近期行情 · biquote</option>
+            <option value="archive">歷史資料庫</option>
+            <option value="oanda">OANDA · 使用首頁 Token</option>
             <option value="demo">離線示範</option>
           </select>
         </div>
@@ -168,7 +151,7 @@
               <option value="160">4x</option>
               <option value="80">8x</option>
             </select>
-            <input id="rp-slider" class="tv-pill-slider" type="range" min="35" max="100" value="50" aria-label="覆盤進度條">
+            <input id="rp-slider" class="tv-pill-slider" type="range" min="1" max="100" value="50" aria-label="覆盤進度條">
             <span id="rp-progress" class="tv-pill-progress">— / —</span>
           </div>
         </div>

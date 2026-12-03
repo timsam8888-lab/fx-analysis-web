@@ -16,8 +16,7 @@ for (const name of ['pipSizes']) {
   vm.runInContext(declaration[0], config);
 }
 
-const pairs = [...fs.readFileSync(join(root, 'index.html'), 'utf8')
-  .match(/<select id="pair">([\s\S]*?)<\/select>/)[1].matchAll(/value="([A-Z]{3}\/[A-Z]{3})"/g)].map(match => match[1]);
+const pairs = require('../instruments.js').flatMap(([, instruments]) => instruments.map(([pair]) => pair));
 const peers = { 'GBP/USD': 'EUR/USD', 'XAU/USD': 'XAG/USD', 'XAG/USD': 'XAU/USD' };
 const conversionPairs = ['EUR/USD', 'GBP/USD', 'AUD/USD', 'USD/JPY'];
 // Reference candles support SMT and cross-rate conversion without adding ranked instruments.

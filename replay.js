@@ -28,6 +28,14 @@
     '4h': { label: '4h', stepSec: 14400, intraday: true },
     '1d': { label: '1D', stepSec: 86400, intraday: false },
   };
+  const OANDA_INTERVALS = { '1m': 'M1', '5m': 'M5', '15m': 'M15', '30m': 'M30', '1h': 'H1', '4h': 'H4', '1d': 'D' };
+  const ARCHIVE_PAIRS = new Set([
+    'USD/JPY', 'GBP/USD', 'USD/CAD', 'AUD/USD', 'USD/CHF', 'AUD/JPY',
+    'GBP/AUD', 'EUR/GBP', 'NZD/USD', 'XAU/USD', 'XAG/USD',
+  ]);
+  const HISTORY_PAGE_SIZE = 500;
+  let historyRequest;
+  let previousRangeFrom;
 
   const THEMES = {
     dark: {
@@ -64,6 +72,9 @@
     playTimer: null,
     speedMs: 650,
     loading: false,
+    loadingEarlier: false,
+    historyExhausted: false,
+    archive: null,
 
     // Tools & Drawings
     tool: 'cursor', // cursor | scissors | trendline | hline | rect | long-rr | short-rr
@@ -443,38 +454,82 @@
     return [...map.values()].sort((a, b) => a.time - b.time);
   }
 
-  async function fetchBiquoteBars(pair, interval, { toIso = null } = {}) {
+  async function fetchBiquoteBars(pair, interval, before, signal) {
     const symbol = pair.replace('/', '');
     const meta = INTERVAL_META[interval];
     const providerInterval = meta.aggregateFrom ?? interval;
     const url = new URL(`https://biquote.io/api/${symbol}/ohlc`);
-    const limit = meta.aggregateFrom ? '600' : '500';
+    const limit = String(meta.aggregateFrom ? 3 * HISTORY_PAGE_SIZE : HISTORY_PAGE_SIZE);
     const params = { interval: providerInterval, limit };
-    if (toIso) params.to = toIso;
+    if (before != null) params.to = new Date((barSeconds(before) - 1) * 1000).toISOString();
     url.search = new URLSearchParams(params);
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 9000);
-    try {
-      const res = await fetch(url, { signal: ctrl.signal });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const payload = await res.json();
-      if (!Array.isArray(payload.bars)) throw new Error('Invalid bars');
-      const intraday = INTERVAL_META[providerInterval].intraday;
-      const byTime = new Map();
-      for (const row of payload.bars) {
-        if (row.isOpen === true) continue;
-        const ts = Date.parse(row.openTime);
-        const { open, high, low, close } = row;
-        if (!Number.isFinite(ts) || ![open, high, low, close].every((v) => Number.isFinite(v) && v > 0) || high < low) continue;
-        const time = intraday ? Math.floor(ts / 1000) : new Date(ts).toISOString().slice(0, 10);
-        if (intraday && isFxWeekendClosed(time, providerInterval)) continue;
-        if (!byTime.has(time)) byTime.set(time, { time, open, high, low, close, volume: Number(row.volume) || 0 });
-      }
-      const sorted = [...byTime.values()].sort((a, b) => (typeof a.time === 'number' ? a.time - b.time : String(a.time).localeCompare(String(b.time))));
-      return meta.aggregateFrom ? aggregateBars(sorted, meta.stepSec) : sorted;
-    } finally {
-      clearTimeout(timer);
+    const res = await fetch(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(12000)]) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const payload = await res.json();
+    if (payload.symbol !== symbol || payload.interval !== providerInterval || !Array.isArray(payload.bars)) {
+      throw new Error('回傳的商品或週期不符');
     }
+    const intraday = INTERVAL_META[providerInterval].intraday;
+    const byTime = new Map();
+    for (const row of payload.bars) {
+      if (row.isOpen === true) continue;
+      const ts = Date.parse(row.openTime);
+      const { open, high, low, close } = row;
+      if (!Number.isFinite(ts) || ![open, high, low, close].every((v) => Number.isFinite(v) && v > 0) || high < low) continue;
+      const time = intraday ? Math.floor(ts / 1000) : new Date(ts).toISOString().slice(0, 10);
+      if (intraday && isFxWeekendClosed(time, providerInterval)) continue;
+      if (!byTime.has(time)) byTime.set(time, { time, open, high, low, close, volume: Number(row.volume) || 0 });
+    }
+    const sorted = [...byTime.values()].sort((a, b) => (typeof a.time === 'number' ? a.time - b.time : String(a.time).localeCompare(String(b.time))));
+    return meta.aggregateFrom ? aggregateBars(sorted, meta.stepSec) : sorted;
+  }
+
+  function barSeconds(time) {
+    return typeof time === 'number' ? time : Date.parse(`${time}T00:00:00Z`) / 1000;
+  }
+
+  async function fetchOandaBars(pair, interval, before, signal) {
+    const token = localStorage.getItem('fx_oanda_token')?.trim();
+    if (!token) throw new Error('請先在首頁的 OANDA 設定儲存 Access Token');
+    const host = localStorage.getItem('fx_oanda_env') === 'live' ? 'api-fxtrade.oanda.com' : 'api-fxpractice.oanda.com';
+    const meta = INTERVAL_META[interval];
+    const granularity = OANDA_INTERVALS[meta.aggregateFrom ?? interval];
+    const instrument = pair.replace('/', '_');
+    const url = new URL(`https://${host}/v3/instruments/${instrument}/candles`);
+    const params = { granularity, count: String(meta.aggregateFrom ? 3 * HISTORY_PAGE_SIZE : HISTORY_PAGE_SIZE), price: 'M' };
+    if (before != null) params.to = new Date((barSeconds(before) - 1) * 1000).toISOString();
+    url.search = new URLSearchParams(params);
+    const res = await fetch(url, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+    });
+    if ([401, 403].includes(res.status)) throw new Error('請確認首頁的 OANDA Token 與模擬／正式帳號設定');
+    if (!res.ok) throw new Error(`OANDA HTTP ${res.status}`);
+    const payload = await res.json();
+    if (payload.instrument !== instrument || payload.granularity !== granularity || !Array.isArray(payload.candles)) {
+      throw new Error('OANDA 回傳的商品或週期不符');
+    }
+    const bars = [];
+    for (const row of payload.candles) {
+      if (!row.complete || !row.mid) continue;
+      const ts = Date.parse(row.time);
+      const [open, high, low, close] = [row.mid.o, row.mid.h, row.mid.l, row.mid.c].map(Number);
+      if (!Number.isFinite(ts) || ![open, high, low, close].every((price) => Number.isFinite(price) && price > 0) || high < low) continue;
+      bars.push({
+        time: meta.intraday ? Math.floor(ts / 1000) : new Date(ts + 3 * 3600000).toISOString().slice(0, 10),
+        open, high, low, close,
+        volume: Number(row.volume) || 0,
+      });
+    }
+    return meta.aggregateFrom ? aggregateBars(bars, meta.stepSec) : bars;
+  }
+
+  async function loadArchiveBars(pair, interval, signal) {
+    if (!ARCHIVE_PAIRS.has(pair)) throw new Error('此商品請用近期行情，或用 OANDA 取較長的歷史');
+    const { readReplayArchive } = await import('./replay-archive.mjs?v=20261203');
+    const meta = INTERVAL_META[interval];
+    const bars = await readReplayArchive(pair, meta.aggregateFrom ?? interval, signal);
+    return meta.aggregateFrom ? aggregateBars(bars, meta.stepSec) : bars;
   }
 
   function generateDemoBars(pair, interval, count = 420, endSec = null) {
@@ -508,36 +563,70 @@
     return bars;
   }
 
+  function syncHistoryControls() {
+    loadMoreBtn.disabled = state.loading || state.loadingEarlier || !state.fullBars.length || state.historyExhausted;
+    loadMoreBtn.textContent = state.loadingEarlier ? '載入中…' : (state.historyExhausted ? '已達來源上限' : '＋更早 K 棒');
+    prevBtn.disabled = state.loading || !state.fullBars.length || (state.replayIdx <= 1 && (state.loadingEarlier || state.historyExhausted));
+  }
+
+  function fetchHistoryPage(source, pair, interval, before, signal, archive) {
+    if (source === 'archive') {
+      const bars = archive.get(pair) ?? [];
+      const end = before == null ? bars.length : bars.findLastIndex((bar) => bar.time < before) + 1;
+      return bars.slice(Math.max(0, end - HISTORY_PAGE_SIZE), end);
+    }
+    if (source === 'demo') {
+      return generateDemoBars(pair, interval, HISTORY_PAGE_SIZE, before == null ? null : barSeconds(before));
+    }
+    return source === 'oanda'
+      ? fetchOandaBars(pair, interval, before, signal)
+      : fetchBiquoteBars(pair, interval, before, signal);
+  }
+
+  function updateHistoryStatus(note) {
+    const earliest = state.fullBars[0];
+    hudStatus.textContent = earliest
+      ? `${note} · 最早 ${formatTime(earliest.time)} · 共 ${state.fullBars.length} 根`
+      : note;
+  }
+
   async function loadHistoryData() {
+    historyRequest?.abort();
+    const request = new AbortController();
+    historyRequest = request;
+    const { pair, interval, source } = state;
+    const peerPair = pair === 'XAU/USD' ? 'XAG/USD' : (pair === 'XAG/USD' ? 'XAU/USD' : null);
+    const archive = new Map();
+    const sourceName = sourceEl.selectedOptions[0].textContent;
     stopPlay();
     state.loading = true;
-    hudStatus.textContent = `正在載入 ${state.pair} (${INTERVAL_META[state.interval].label}) 歷史 K 線…`;
+    state.loadingEarlier = false;
+    state.historyExhausted = false;
+    state.archive = null;
+    syncHistoryControls();
+    hudStatus.textContent = `正在載入 ${pair}（${INTERVAL_META[interval].label}）歷史 K 線…`;
     let loaded = [];
     let peer = [];
-    let usedDemo = state.source === 'demo';
-    if (!usedDemo) {
-      try {
-        const peerPair = state.pair === 'XAU/USD' ? 'XAG/USD' : (state.pair === 'XAG/USD' ? 'XAU/USD' : null);
-        const [mainRes, peerRes] = await Promise.all([
-          fetchBiquoteBars(state.pair, state.interval),
-          peerPair ? fetchBiquoteBars(peerPair, state.interval).catch(() => []) : Promise.resolve([]),
-        ]);
-        loaded = mainRes;
-        peer = peerRes;
-      } catch {
-        usedDemo = true;
-      }
+    let notice = sourceName;
+    async function initialPage(symbol) {
+      if (source === 'archive') archive.set(symbol, await loadArchiveBars(symbol, interval, request.signal));
+      if (request.signal.aborted) return [];
+      return fetchHistoryPage(source, symbol, interval, null, request.signal, archive);
     }
-    if (usedDemo || loaded.length < 60) {
-      loaded = generateDemoBars(state.pair, state.interval, 420);
-      peer = METAL_PAIRS.has(state.pair) ? generateDemoBars(state.pair === 'XAU/USD' ? 'XAG/USD' : 'XAU/USD', state.interval, 420) : [];
-      hudStatus.textContent = state.source === 'demo' ? '離線示範歷史行情 · 可點 ✂ 選起點開始覆盤' : '即時來源暫時無法連線，已切換示範歷史行情';
-    } else {
-      hudStatus.textContent = `已載入 ${loaded.length} 根真實歷史 K 線 · 點擊 ✂ 選起點或按 Space 開始覆盤`;
+    try {
+      [loaded, peer] = await Promise.all([
+        initialPage(pair),
+        peerPair ? initialPage(peerPair).catch(() => []) : [],
+      ]);
+      if (!loaded.length) notice = '此來源目前沒有可用的 K 線，請切換資料來源';
+    } catch (error) {
+      notice = `載入失敗 · ${error.message || '請稍後再試'}`;
     }
+    if (request.signal.aborted) return;
 
     state.fullBars = loaded;
     state.peerBars = peer;
+    state.archive = archive;
     state.drawings = [];
     state.draftPoint = null;
     state.seenSignalKeys.clear();
@@ -547,54 +636,64 @@
     const minMove = Number((10 ** -digits).toFixed(digits));
     candleSeries.applyOptions({ priceFormat: { type: 'price', precision: digits, minMove } });
 
-    const defaultStart = Math.max(40, Math.min(loaded.length - 20, Math.floor(loaded.length * 0.45)));
+    const defaultStart = loaded.length ? Math.max(1, Math.floor(loaded.length * 0.45)) : 0;
     state.startIdx = defaultStart;
     state.replayIdx = defaultStart;
-    sliderEl.min = String(Math.min(35, loaded.length - 1));
-    sliderEl.max = String(loaded.length);
-    sliderEl.value = String(defaultStart);
-
+    sliderEl.max = String(Math.max(1, loaded.length));
+    sliderEl.disabled = !loaded.length;
     state.loading = false;
     resetAccount(false);
     renderReplayFrame({ fit: true });
+    updateHistoryStatus(notice);
     autoFillSlTpFromAtr();
     updateOrderCalc();
   }
 
   async function loadEarlierBars() {
-    if (state.loading || !state.fullBars.length) return;
-    loadMoreBtn.disabled = true;
-    loadMoreBtn.textContent = '載入中…';
+    if (state.loading || state.loadingEarlier || state.historyExhausted || !state.fullBars.length) return 0;
+    const request = historyRequest;
+    const { pair, interval, source, archive } = state;
+    const oldestTime = state.fullBars[0].time;
+    const peerPair = pair === 'XAU/USD' ? 'XAG/USD' : (pair === 'XAG/USD' ? 'XAU/USD' : null);
+    const peerBefore = state.peerBars[0]?.time ?? oldestTime;
+    state.loadingEarlier = true;
+    syncHistoryControls();
     try {
-      const oldest = state.fullBars[0];
-      const oldestSec = typeof oldest.time === 'number'
-        ? oldest.time
-        : Math.floor(Date.parse(`${oldest.time}T00:00:00Z`) / 1000);
-      let older = [];
-      if (state.source === 'demo') {
-        older = generateDemoBars(state.pair, state.interval, 240, oldestSec - INTERVAL_META[state.interval].stepSec);
-      } else {
-        const toIso = new Date((oldestSec - 1) * 1000).toISOString();
-        older = await fetchBiquoteBars(state.pair, state.interval, { toIso });
+      const [older, peerOlder] = await Promise.all([
+        fetchHistoryPage(source, pair, interval, oldestTime, request.signal, archive),
+        peerPair ? Promise.resolve().then(() => fetchHistoryPage(source, peerPair, interval, peerBefore, request.signal, archive)).catch(() => []) : [],
+      ]);
+      if (request.signal.aborted) return 0;
+      const strictlyOlder = older.filter((bar) => bar.time < oldestTime);
+      const addCount = strictlyOlder.length;
+      if (!addCount) {
+        state.historyExhausted = true;
+        const alternateSource = ARCHIVE_PAIRS.has(pair) ? '「歷史資料庫」或「OANDA」' : '「OANDA」';
+        const notice = source === 'live' ? `已達近期行情上限，可切換${alternateSource}` : '已達此來源最早資料';
+        updateHistoryStatus(notice);
+        showToast(notice);
+        return 0;
       }
-      const strictlyOlder = older.filter((b) => (typeof b.time === 'number' ? b.time < oldest.time : String(b.time) < String(oldest.time)));
-      if (!strictlyOlder.length) {
-        showToast('此來源已無更早的歷史 K 線');
-      } else {
-        const addCount = strictlyOlder.length;
-        state.fullBars = [...strictlyOlder, ...state.fullBars];
-        state.startIdx += addCount;
-        state.replayIdx += addCount;
-        sliderEl.max = String(state.fullBars.length);
-        sliderEl.value = String(state.replayIdx);
-        renderReplayFrame({ fit: false });
-        showToast(`已往前補載 ${addCount} 根更早 K 棒（總計 ${state.fullBars.length} 根）`);
-      }
+
+      const range = chart.timeScale().getVisibleLogicalRange();
+      state.fullBars = [...strictlyOlder, ...state.fullBars];
+      state.peerBars = [...peerOlder.filter((bar) => bar.time < peerBefore), ...state.peerBars];
+      state.startIdx += addCount;
+      state.replayIdx += addCount;
+      sliderEl.max = String(state.fullBars.length);
+      renderReplayFrame();
+      if (range) chart.timeScale().setVisibleLogicalRange({ from: range.from + addCount, to: range.to + addCount });
+      updateHistoryStatus(sourceEl.selectedOptions[0].textContent);
+      showToast(`已往前補載 ${addCount} 根 K 棒`);
+      return addCount;
     } catch {
-      showToast('暫時無法載入更早 K 棒');
+      if (!request.signal.aborted) showToast('暫時無法載入更早 K 棒，請再試一次');
+      return 0;
     } finally {
-      loadMoreBtn.disabled = false;
-      loadMoreBtn.textContent = '＋更早 K 棒';
+      if (!request.signal.aborted) {
+        state.loadingEarlier = false;
+        syncHistoryControls();
+      }
     }
   }
 
@@ -606,7 +705,11 @@
   function updateHud(bar) {
     hudPair.textContent = state.pair;
     hudTf.textContent = INTERVAL_META[state.interval].label;
-    if (!bar) return;
+    if (!bar) {
+      hudClock.textContent = '—';
+      hudOhlc.textContent = '—';
+      return;
+    }
     const d = digitsOf();
     const isUp = bar.close >= bar.open;
     const chg = bar.open > 0 ? ((bar.close - bar.open) / bar.open) * 100 : 0;
@@ -737,15 +840,19 @@
         ordEntryEl.value = cur.close.toFixed(d);
         if (!state.slTpManual) autoFillSlTpFromAtr();
       }
+    } else {
+      askPriceEl.textContent = '—';
+      bidPriceEl.textContent = '—';
     }
 
     sliderEl.value = String(state.replayIdx);
     progressEl.textContent = `${state.replayIdx} / ${state.fullBars.length}`;
-    prevBtn.disabled = state.replayIdx <= 35;
+    syncHistoryControls();
+    playBtn.disabled = !bars.length;
     nextBtn.disabled = state.replayIdx >= state.fullBars.length;
     skip5Btn.disabled = state.replayIdx >= state.fullBars.length;
 
-    if (fit) {
+    if (fit && bars.length) {
       const from = Math.max(0, bars.length - 95);
       chart.timeScale().setVisibleLogicalRange({ from, to: bars.length + 10 });
     }
@@ -849,10 +956,13 @@
   }
 
   // Paper Trading Simulation Engine
-  function stepReplayBy(delta) {
-    if (!state.fullBars.length) return;
+  async function stepReplayBy(delta) {
+    if (state.loading || !state.fullBars.length) return;
+    if (delta < 0 && state.replayIdx <= 1) {
+      if (!await loadEarlierBars()) return;
+    }
     if (state.tool === 'scissors') setTool('cursor');
-    const target = Math.max(35, Math.min(state.fullBars.length, state.replayIdx + delta));
+    const target = Math.max(1, Math.min(state.fullBars.length, state.replayIdx + delta));
     if (target === state.replayIdx) {
       if (state.playing) stopPlay();
       return;
@@ -1370,6 +1480,7 @@
       stopPlay();
       return;
     }
+    if (state.loading || !state.fullBars.length) return;
     if (state.tool === 'scissors') setTool('cursor');
     if (state.replayIdx >= state.fullBars.length) {
       state.replayIdx = state.startIdx;
@@ -1662,7 +1773,7 @@
         const logical = chart.timeScale().coordinateToLogical(pt.x);
         if (logical != null) idx = Math.round(logical);
       }
-      const clamped = Math.max(35, Math.min(state.fullBars.length - 1, idx + 1));
+      const clamped = Math.max(1, Math.min(state.fullBars.length, idx + 1));
       state.startIdx = clamped;
       state.replayIdx = clamped;
       state.seenSignalKeys.clear();
@@ -1707,7 +1818,12 @@
   });
 
   // Chart subscriptions
-  chart.timeScale().subscribeVisibleLogicalRangeChange(() => redrawOverlay());
+  chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+    redrawOverlay();
+    const movingLeft = range && previousRangeFrom != null && range.from < previousRangeFrom;
+    previousRangeFrom = range?.from;
+    if (movingLeft && !state.playing && range.from <= 5) void loadEarlierBars();
+  });
   chart.subscribeCrosshairMove((param) => {
     if (param?.time != null) {
       const bar = state.visibleBars.find((b) => String(b.time) === String(param.time));
@@ -1813,7 +1929,7 @@
     stopPlay();
     const target = Number(sliderEl.value);
     if (Number.isFinite(target)) {
-      state.replayIdx = Math.max(35, Math.min(state.fullBars.length, target));
+      state.replayIdx = Math.max(1, Math.min(state.fullBars.length, target));
       renderReplayFrame({ fit: false });
     }
   });
@@ -1940,13 +2056,13 @@
       state.pair = qPair;
       pairEl.value = qPair;
     }
-    if (qTf && qTf in INTERVAL_META) {
+    if (Object.hasOwn(INTERVAL_META, qTf)) {
       state.interval = qTf;
       for (const b of tfBtns) b.classList.toggle('is-active', b.dataset.tf === qTf);
     }
-    if (qSource === 'demo') {
-      state.source = 'demo';
-      sourceEl.value = 'demo';
+    if ([...sourceEl.options].some((option) => option.value === qSource)) {
+      state.source = qSource;
+      sourceEl.value = qSource;
     }
     resizeOverlay();
     void loadHistoryData();
