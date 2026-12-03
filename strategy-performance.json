@@ -1,48 +1,48 @@
 {
   "version": 1,
-  "generatedAt": 1796302603,
-  "cutoff": 1796302500,
+  "generatedAt": 1796303023,
+  "cutoff": 1796302800,
   "provider": "OANDA（TradingView）",
   "latestBars": {
-    "USD/JPY": 1796302500,
-    "AUD/USD": 1796302500,
-    "EUR/USD": 1796302500,
-    "GBP/USD": 1796302500,
-    "NZD/USD": 1796302500,
-    "USD/CAD": 1796302500,
-    "USD/CHF": 1796302500,
-    "AUD/CAD": 1796302500,
-    "AUD/CHF": 1796302500,
-    "AUD/JPY": 1796302500,
-    "AUD/NZD": 1796302500,
-    "CAD/CHF": 1796302500,
-    "CAD/JPY": 1796302500,
-    "CHF/JPY": 1796302500,
-    "EUR/CAD": 1796302500,
-    "EUR/GBP": 1796302500,
-    "EUR/JPY": 1796302500,
-    "EUR/NZD": 1796302500,
-    "GBP/AUD": 1796302500,
-    "GBP/CAD": 1796302500,
-    "GBP/CHF": 1796302500,
-    "GBP/JPY": 1796302500,
-    "GBP/NZD": 1796302500,
-    "NZD/CAD": 1796302500,
-    "NZD/CHF": 1796302500,
-    "NZD/JPY": 1796302500,
-    "USD/CNH": 1796302500,
-    "USD/HKD": 1796302500,
-    "USD/MXN": 1796302500,
-    "USD/NOK": 1796302500,
-    "USD/PLN": 1796302500,
-    "USD/SEK": 1796302500,
-    "USD/SGD": 1796302500,
-    "USD/ZAR": 1796302500,
-    "XAU/USD": 1796302500,
-    "XAG/USD": 1796302500,
-    "BR/USD": 1796302500,
-    "XNG/USD": 1796302500,
-    "XTI/USD": 1796302500
+    "USD/JPY": 1796302800,
+    "AUD/USD": 1796302800,
+    "EUR/USD": 1796302800,
+    "GBP/USD": 1796302800,
+    "NZD/USD": 1796302800,
+    "USD/CAD": 1796302800,
+    "USD/CHF": 1796302800,
+    "AUD/CAD": 1796302800,
+    "AUD/CHF": 1796302800,
+    "AUD/JPY": 1796302800,
+    "AUD/NZD": 1796302800,
+    "CAD/CHF": 1796302800,
+    "CAD/JPY": 1796302800,
+    "CHF/JPY": 1796302800,
+    "EUR/CAD": 1796302800,
+    "EUR/GBP": 1796302800,
+    "EUR/JPY": 1796302800,
+    "EUR/NZD": 1796302800,
+    "GBP/AUD": 1796302800,
+    "GBP/CAD": 1796302800,
+    "GBP/CHF": 1796302800,
+    "GBP/JPY": 1796302800,
+    "GBP/NZD": 1796302800,
+    "NZD/CAD": 1796302800,
+    "NZD/CHF": 1796302800,
+    "NZD/JPY": 1796302800,
+    "USD/CNH": 1796302800,
+    "USD/HKD": 1796302800,
+    "USD/MXN": 1796302800,
+    "USD/NOK": 1796302800,
+    "USD/PLN": 1796302800,
+    "USD/SEK": 1796302800,
+    "USD/SGD": 1796302800,
+    "USD/ZAR": 1796302800,
+    "XAU/USD": 1796302800,
+    "XAG/USD": 1796302800,
+    "BR/USD": 1796302800,
+    "XNG/USD": 1796302800,
+    "XTI/USD": 1796302800
   },
   "settings": {
     "balance": 100,
@@ -196,12 +196,12 @@
           "netR": -1.2
         },
         "5": {
-          "filled": 3,
-          "closed": 3,
+          "filled": 2,
+          "closed": 2,
           "open": 0,
           "wins": 1,
-          "net": -0.06384,
-          "netR": -1.8394
+          "net": -0.035261,
+          "netR": -0.2535
         },
         "6": {
           "filled": 0,
@@ -257,11 +257,11 @@
       "GBP/USD": {
         "1": {
           "filled": 1,
-          "closed": 0,
-          "open": 1,
+          "closed": 1,
+          "open": 0,
           "wins": 0,
-          "net": 0,
-          "netR": 0
+          "net": -0.04312,
+          "netR": -1.1201
         },
         "2": {
           "filled": 1,
@@ -331,11 +331,11 @@
         },
         "5": {
           "filled": 2,
-          "closed": 1,
-          "open": 1,
+          "closed": 2,
+          "open": 0,
           "wins": 0,
-          "net": -0.046665,
-          "netR": -1.383
+          "net": -0.081751,
+          "netR": -2.9685
         },
         "6": {
           "filled": 2,
@@ -532,9 +532,9 @@
           "netR": 1.3691
         },
         "3": {
-          "filled": 0,
+          "filled": 1,
           "closed": 0,
-          "open": 0,
+          "open": 1,
           "wins": 0,
           "net": 0,
           "netR": 0
@@ -574,9 +574,9 @@
           "netR": 0
         },
         "3": {
-          "filled": 0,
+          "filled": 1,
           "closed": 0,
-          "open": 0,
+          "open": 1,
           "wins": 0,
           "net": 0,
           "netR": 0
@@ -1036,9 +1036,9 @@
           "netR": 0
         },
         "3": {
-          "filled": 1,
+          "filled": 2,
           "closed": 1,
-          "open": 0,
+          "open": 1,
           "wins": 1,
           "net": 0.057041,
           "netR": 1.4396
@@ -1162,9 +1162,9 @@
           "netR": 1.3
         },
         "3": {
-          "filled": 1,
+          "filled": 2,
           "closed": 1,
-          "open": 0,
+          "open": 1,
           "wins": 1,
           "net": 0.070769,
           "netR": 1.3
@@ -1724,12 +1724,12 @@
           "netR": -1.1088
         },
         "3": {
-          "filled": 1,
-          "closed": 1,
+          "filled": 0,
+          "closed": 0,
           "open": 0,
           "wins": 0,
-          "net": -0.246033,
-          "netR": -1.0686
+          "net": 0,
+          "netR": 0
         },
         "5": {
           "filled": 0,
@@ -1921,11 +1921,11 @@
       "GBP/USD": {
         "1": {
           "filled": 2,
-          "closed": 1,
-          "open": 1,
+          "closed": 2,
+          "open": 0,
           "wins": 1,
-          "net": 0.029961,
-          "netR": 1.3
+          "net": -0.013159,
+          "netR": 0.1799
         },
         "2": {
           "filled": 3,
@@ -1995,11 +1995,11 @@
         },
         "5": {
           "filled": 3,
-          "closed": 2,
-          "open": 1,
+          "closed": 3,
+          "open": 0,
           "wins": 0,
-          "net": -0.082116,
-          "netR": -2.9542
+          "net": -0.117202,
+          "netR": -4.5396
         },
         "6": {
           "filled": 3,
@@ -2196,9 +2196,9 @@
           "netR": 1.3691
         },
         "3": {
-          "filled": 1,
+          "filled": 2,
           "closed": 1,
-          "open": 0,
+          "open": 1,
           "wins": 1,
           "net": 0.057298,
           "netR": 1.3175
@@ -2238,9 +2238,9 @@
           "netR": 0
         },
         "3": {
-          "filled": 0,
+          "filled": 1,
           "closed": 0,
-          "open": 0,
+          "open": 1,
           "wins": 0,
           "net": 0,
           "netR": 0
@@ -2700,9 +2700,9 @@
           "netR": 2.8705
         },
         "3": {
-          "filled": 1,
+          "filled": 2,
           "closed": 1,
-          "open": 0,
+          "open": 1,
           "wins": 1,
           "net": 0.057041,
           "netR": 1.4396
@@ -2826,9 +2826,9 @@
           "netR": 2.6
         },
         "3": {
-          "filled": 3,
+          "filled": 4,
           "closed": 3,
-          "open": 0,
+          "open": 1,
           "wins": 2,
           "net": 0.076129,
           "netR": 1.4
@@ -3585,11 +3585,11 @@
       "GBP/USD": {
         "1": {
           "filled": 2,
-          "closed": 1,
-          "open": 1,
+          "closed": 2,
+          "open": 0,
           "wins": 1,
-          "net": 0.029961,
-          "netR": 1.3
+          "net": -0.013159,
+          "netR": 0.1799
         },
         "2": {
           "filled": 3,
@@ -3659,11 +3659,11 @@
         },
         "5": {
           "filled": 4,
-          "closed": 3,
-          "open": 1,
+          "closed": 4,
+          "open": 0,
           "wins": 1,
-          "net": -0.039306,
-          "netR": -1.8009
+          "net": -0.074392,
+          "netR": -3.3863
         },
         "6": {
           "filled": 4,
@@ -3860,9 +3860,9 @@
           "netR": 1.3691
         },
         "3": {
-          "filled": 3,
+          "filled": 4,
           "closed": 3,
-          "open": 0,
+          "open": 1,
           "wins": 1,
           "net": -0.049187,
           "netR": -1.0411
@@ -3902,9 +3902,9 @@
           "netR": -1.0802
         },
         "3": {
-          "filled": 0,
+          "filled": 1,
           "closed": 0,
-          "open": 0,
+          "open": 1,
           "wins": 0,
           "net": 0,
           "netR": 0
@@ -4364,9 +4364,9 @@
           "netR": 2.8705
         },
         "3": {
-          "filled": 2,
+          "filled": 3,
           "closed": 2,
-          "open": 0,
+          "open": 1,
           "wins": 2,
           "net": 0.091634,
           "netR": 2.8425
@@ -4490,9 +4490,9 @@
           "netR": -0.8733
         },
         "3": {
-          "filled": 4,
+          "filled": 5,
           "closed": 4,
-          "open": 0,
+          "open": 1,
           "wins": 2,
           "net": 0.010418,
           "netR": 0.2
@@ -4918,12 +4918,12 @@
           "netR": 1.4614
         },
         "4": {
-          "filled": 3,
-          "closed": 3,
+          "filled": 2,
+          "closed": 2,
           "open": 0,
           "wins": 2,
-          "net": 0.115064,
-          "netR": 0.7141
+          "net": 0.232018,
+          "netR": 1.7406
         },
         "5": {
           "filled": 2,
@@ -5191,12 +5191,12 @@
             "netR": -1.2
           },
           "5": {
-            "filled": 3,
-            "closed": 3,
+            "filled": 2,
+            "closed": 2,
             "open": 0,
             "wins": 1,
-            "net": -0.074046,
-            "netR": -2.3394
+            "net": -0.045468,
+            "netR": -0.7535
           },
           "6": {
             "filled": 0,
@@ -5252,11 +5252,11 @@
         "GBP/USD": {
           "1": {
             "filled": 1,
-            "closed": 0,
-            "open": 1,
+            "closed": 1,
+            "open": 0,
             "wins": 0,
-            "net": 0,
-            "netR": 0
+            "net": -0.04312,
+            "netR": -1.1201
           },
           "2": {
             "filled": 0,
@@ -5326,11 +5326,11 @@
           },
           "5": {
             "filled": 2,
-            "closed": 1,
-            "open": 1,
+            "closed": 2,
+            "open": 0,
             "wins": 0,
-            "net": -0.046665,
-            "netR": -1.383
+            "net": -0.081751,
+            "netR": -2.9685
           },
           "6": {
             "filled": 1,
@@ -5527,9 +5527,9 @@
             "netR": 0.8691
           },
           "3": {
-            "filled": 0,
+            "filled": 1,
             "closed": 0,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": 0,
             "netR": 0
@@ -5569,9 +5569,9 @@
             "netR": 0
           },
           "3": {
-            "filled": 0,
+            "filled": 1,
             "closed": 0,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": 0,
             "netR": 0
@@ -6031,9 +6031,9 @@
             "netR": 0
           },
           "3": {
-            "filled": 1,
+            "filled": 2,
             "closed": 1,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": 0.037195,
             "netR": 0.9396
@@ -6157,9 +6157,9 @@
             "netR": 0.8
           },
           "3": {
-            "filled": 1,
+            "filled": 2,
             "closed": 1,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": 0.043539,
             "netR": 0.8
@@ -6719,12 +6719,12 @@
             "netR": -1.1088
           },
           "3": {
-            "filled": 1,
-            "closed": 1,
+            "filled": 0,
+            "closed": 0,
             "open": 0,
             "wins": 0,
-            "net": -0.246033,
-            "netR": -1.0686
+            "net": 0,
+            "netR": 0
           },
           "5": {
             "filled": 0,
@@ -6916,11 +6916,11 @@
         "GBP/USD": {
           "1": {
             "filled": 2,
-            "closed": 1,
-            "open": 1,
+            "closed": 2,
+            "open": 0,
             "wins": 1,
-            "net": 0.018438,
-            "netR": 0.8
+            "net": -0.024682,
+            "netR": -0.3201
           },
           "2": {
             "filled": 2,
@@ -6990,11 +6990,11 @@
           },
           "5": {
             "filled": 2,
-            "closed": 1,
-            "open": 1,
+            "closed": 2,
+            "open": 0,
             "wins": 0,
-            "net": -0.046665,
-            "netR": -1.383
+            "net": -0.081751,
+            "netR": -2.9685
           },
           "6": {
             "filled": 2,
@@ -7191,9 +7191,9 @@
             "netR": 0.8691
           },
           "3": {
-            "filled": 1,
+            "filled": 2,
             "closed": 1,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": 0.035552,
             "netR": 0.8175
@@ -7233,9 +7233,9 @@
             "netR": 0
           },
           "3": {
-            "filled": 0,
+            "filled": 1,
             "closed": 0,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": 0,
             "netR": 0
@@ -7695,9 +7695,9 @@
             "netR": 1.8705
           },
           "3": {
-            "filled": 1,
+            "filled": 2,
             "closed": 1,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": 0.037195,
             "netR": 0.9396
@@ -7821,9 +7821,9 @@
             "netR": 1.6
           },
           "3": {
-            "filled": 2,
+            "filled": 3,
             "closed": 2,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": -0.021876,
             "netR": -0.4
@@ -8580,11 +8580,11 @@
         "GBP/USD": {
           "1": {
             "filled": 2,
-            "closed": 1,
-            "open": 1,
+            "closed": 2,
+            "open": 0,
             "wins": 1,
-            "net": 0.018438,
-            "netR": 0.8
+            "net": -0.024682,
+            "netR": -0.3201
           },
           "2": {
             "filled": 2,
@@ -8654,11 +8654,11 @@
           },
           "5": {
             "filled": 3,
-            "closed": 2,
-            "open": 1,
+            "closed": 3,
+            "open": 0,
             "wins": 1,
-            "net": -0.022415,
-            "netR": -0.7298
+            "net": -0.057501,
+            "netR": -2.3152
           },
           "6": {
             "filled": 3,
@@ -8855,9 +8855,9 @@
             "netR": 0.8691
           },
           "3": {
-            "filled": 3,
+            "filled": 4,
             "closed": 3,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": -0.070933,
             "netR": -1.5411
@@ -8897,9 +8897,9 @@
             "netR": -1.0802
           },
           "3": {
-            "filled": 0,
+            "filled": 1,
             "closed": 0,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": 0,
             "netR": 0
@@ -9359,9 +9359,9 @@
             "netR": 1.8705
           },
           "3": {
-            "filled": 2,
+            "filled": 3,
             "closed": 2,
-            "open": 0,
+            "open": 1,
             "wins": 2,
             "net": 0.059466,
             "netR": 1.8425
@@ -9485,9 +9485,9 @@
             "netR": -1.8733
           },
           "3": {
-            "filled": 3,
+            "filled": 4,
             "closed": 3,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": -0.087587,
             "netR": -1.6
@@ -9913,12 +9913,12 @@
             "netR": 0
           },
           "4": {
-            "filled": 3,
-            "closed": 3,
+            "filled": 2,
+            "closed": 2,
             "open": 0,
             "wins": 2,
-            "net": 0.064744,
-            "netR": 0.2141
+            "net": 0.181698,
+            "netR": 1.2406
           },
           "5": {
             "filled": 2,
@@ -10185,12 +10185,12 @@
             "netR": -1.2
           },
           "5": {
-            "filled": 3,
-            "closed": 3,
+            "filled": 2,
+            "closed": 2,
             "open": 0,
             "wins": 1,
-            "net": -0.053633,
-            "netR": -1.3394
+            "net": -0.025055,
+            "netR": 0.2465
           },
           "6": {
             "filled": 0,
@@ -10246,11 +10246,11 @@
         "GBP/USD": {
           "1": {
             "filled": 1,
-            "closed": 0,
-            "open": 1,
+            "closed": 1,
+            "open": 0,
             "wins": 0,
-            "net": 0,
-            "netR": 0
+            "net": -0.04312,
+            "netR": -1.1201
           },
           "2": {
             "filled": 1,
@@ -10320,11 +10320,11 @@
           },
           "5": {
             "filled": 2,
-            "closed": 1,
-            "open": 1,
+            "closed": 2,
+            "open": 0,
             "wins": 0,
-            "net": -0.046665,
-            "netR": -1.383
+            "net": -0.081751,
+            "netR": -2.9685
           },
           "6": {
             "filled": 2,
@@ -10521,9 +10521,9 @@
             "netR": 1.8691
           },
           "3": {
-            "filled": 0,
+            "filled": 1,
             "closed": 0,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": 0,
             "netR": 0
@@ -10563,9 +10563,9 @@
             "netR": 0
           },
           "3": {
-            "filled": 0,
+            "filled": 1,
             "closed": 0,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": 0,
             "netR": 0
@@ -10841,9 +10841,9 @@
         },
         "EUR/NZD": {
           "1": {
-            "filled": 0,
+            "filled": 1,
             "closed": 0,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": 0,
             "netR": 0
@@ -11025,9 +11025,9 @@
             "netR": 0
           },
           "3": {
-            "filled": 1,
+            "filled": 2,
             "closed": 1,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": 0.076831,
             "netR": 1.9396
@@ -11151,9 +11151,9 @@
             "netR": 1.8
           },
           "3": {
-            "filled": 1,
+            "filled": 2,
             "closed": 1,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": 0.097978,
             "netR": 1.8
@@ -11713,12 +11713,12 @@
             "netR": -1.1088
           },
           "3": {
-            "filled": 1,
-            "closed": 1,
+            "filled": 0,
+            "closed": 0,
             "open": 0,
             "wins": 0,
-            "net": -0.246033,
-            "netR": -1.0686
+            "net": 0,
+            "netR": 0
           },
           "5": {
             "filled": 0,
@@ -11910,11 +11910,11 @@
         "GBP/USD": {
           "1": {
             "filled": 2,
-            "closed": 1,
-            "open": 1,
+            "closed": 2,
+            "open": 0,
             "wins": 1,
-            "net": 0.041484,
-            "netR": 1.8
+            "net": -0.001636,
+            "netR": 0.6799
           },
           "2": {
             "filled": 3,
@@ -11984,11 +11984,11 @@
           },
           "5": {
             "filled": 3,
-            "closed": 2,
-            "open": 1,
+            "closed": 3,
+            "open": 0,
             "wins": 0,
-            "net": -0.082116,
-            "netR": -2.9542
+            "net": -0.117202,
+            "netR": -4.5396
           },
           "6": {
             "filled": 3,
@@ -12185,9 +12185,9 @@
             "netR": 1.8691
           },
           "3": {
-            "filled": 1,
+            "filled": 2,
             "closed": 1,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": 0.079018,
             "netR": 1.8175
@@ -12227,9 +12227,9 @@
             "netR": 0
           },
           "3": {
-            "filled": 0,
+            "filled": 1,
             "closed": 0,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": 0,
             "netR": 0
@@ -12505,9 +12505,9 @@
         },
         "EUR/NZD": {
           "1": {
-            "filled": 3,
+            "filled": 4,
             "closed": 3,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": -0.020171,
             "netR": -0.2476
@@ -12689,9 +12689,9 @@
             "netR": 3.8705
           },
           "3": {
-            "filled": 1,
+            "filled": 2,
             "closed": 1,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": 0.076831,
             "netR": 1.9396
@@ -12815,9 +12815,9 @@
             "netR": 3.6
           },
           "3": {
-            "filled": 3,
+            "filled": 4,
             "closed": 3,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": -0.032191,
             "netR": -0.6
@@ -13574,11 +13574,11 @@
         "GBP/USD": {
           "1": {
             "filled": 2,
-            "closed": 1,
-            "open": 1,
+            "closed": 2,
+            "open": 0,
             "wins": 1,
-            "net": 0.041484,
-            "netR": 1.8
+            "net": -0.001636,
+            "netR": 0.6799
           },
           "2": {
             "filled": 3,
@@ -13648,11 +13648,11 @@
           },
           "5": {
             "filled": 4,
-            "closed": 3,
-            "open": 1,
+            "closed": 4,
+            "open": 0,
             "wins": 1,
-            "net": -0.020746,
-            "netR": -1.3009
+            "net": -0.055832,
+            "netR": -2.8863
           },
           "6": {
             "filled": 4,
@@ -13849,9 +13849,9 @@
             "netR": 1.8691
           },
           "3": {
-            "filled": 3,
+            "filled": 4,
             "closed": 3,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": -0.027467,
             "netR": -0.5411
@@ -13891,9 +13891,9 @@
             "netR": -1.0802
           },
           "3": {
-            "filled": 1,
+            "filled": 2,
             "closed": 1,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": -0.035508,
             "netR": -1.1308
@@ -14169,9 +14169,9 @@
         },
         "EUR/NZD": {
           "1": {
-            "filled": 5,
+            "filled": 6,
             "closed": 5,
-            "open": 0,
+            "open": 1,
             "wins": 2,
             "net": 0.011317,
             "netR": 0.5543
@@ -14353,9 +14353,9 @@
             "netR": 3.8705
           },
           "3": {
-            "filled": 2,
+            "filled": 3,
             "closed": 2,
-            "open": 0,
+            "open": 1,
             "wins": 2,
             "net": 0.123745,
             "netR": 3.8425
@@ -14479,9 +14479,9 @@
             "netR": 0.1267
           },
           "3": {
-            "filled": 4,
+            "filled": 5,
             "closed": 4,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": -0.097903,
             "netR": -1.8
@@ -14907,12 +14907,12 @@
             "netR": 1.9614
           },
           "4": {
-            "filled": 3,
-            "closed": 3,
+            "filled": 2,
+            "closed": 2,
             "open": 0,
             "wins": 2,
-            "net": 0.165383,
-            "netR": 1.2141
+            "net": 0.282337,
+            "netR": 2.2406
           },
           "5": {
             "filled": 2,
@@ -15179,12 +15179,12 @@
             "netR": -1.2
           },
           "5": {
-            "filled": 3,
-            "closed": 3,
+            "filled": 2,
+            "closed": 2,
             "open": 0,
             "wins": 0,
-            "net": -0.114871,
-            "netR": -4.3394
+            "net": -0.086293,
+            "netR": -2.7535
           },
           "6": {
             "filled": 0,
@@ -15240,11 +15240,11 @@
         "GBP/USD": {
           "1": {
             "filled": 1,
-            "closed": 0,
-            "open": 1,
+            "closed": 1,
+            "open": 0,
             "wins": 0,
-            "net": 0,
-            "netR": 0
+            "net": -0.04312,
+            "netR": -1.1201
           },
           "2": {
             "filled": 1,
@@ -15314,11 +15314,11 @@
           },
           "5": {
             "filled": 2,
-            "closed": 1,
-            "open": 1,
+            "closed": 2,
+            "open": 0,
             "wins": 0,
-            "net": -0.046665,
-            "netR": -1.383
+            "net": -0.081751,
+            "netR": -2.9685
           },
           "6": {
             "filled": 2,
@@ -15515,9 +15515,9 @@
             "netR": 2.8691
           },
           "3": {
-            "filled": 0,
+            "filled": 1,
             "closed": 0,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": 0,
             "netR": 0
@@ -15557,9 +15557,9 @@
             "netR": 0
           },
           "3": {
-            "filled": 0,
+            "filled": 1,
             "closed": 0,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": 0,
             "netR": 0
@@ -15835,9 +15835,9 @@
         },
         "EUR/NZD": {
           "1": {
-            "filled": 0,
+            "filled": 1,
             "closed": 0,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": 0,
             "netR": 0
@@ -16019,9 +16019,9 @@
             "netR": 0
           },
           "3": {
-            "filled": 1,
+            "filled": 2,
             "closed": 1,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": 0.116321,
             "netR": 2.9396
@@ -16145,9 +16145,9 @@
             "netR": 2.8
           },
           "3": {
-            "filled": 1,
+            "filled": 2,
             "closed": 1,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": 0.152849,
             "netR": 2.8
@@ -16707,12 +16707,12 @@
             "netR": -1.1088
           },
           "3": {
-            "filled": 1,
-            "closed": 1,
+            "filled": 0,
+            "closed": 0,
             "open": 0,
             "wins": 0,
-            "net": -0.246033,
-            "netR": -1.0686
+            "net": 0,
+            "netR": 0
           },
           "5": {
             "filled": 0,
@@ -16742,11 +16742,11 @@
           },
           "2": {
             "filled": 1,
-            "closed": 0,
-            "open": 1,
-            "wins": 0,
-            "net": 0,
-            "netR": 0
+            "closed": 1,
+            "open": 0,
+            "wins": 1,
+            "net": 0.667568,
+            "netR": 2.9744
           },
           "3": {
             "filled": 2,
@@ -16904,11 +16904,11 @@
         "GBP/USD": {
           "1": {
             "filled": 2,
-            "closed": 1,
-            "open": 1,
+            "closed": 2,
+            "open": 0,
             "wins": 1,
-            "net": 0.064531,
-            "netR": 2.8
+            "net": 0.021411,
+            "netR": 1.6799
           },
           "2": {
             "filled": 3,
@@ -16978,11 +16978,11 @@
           },
           "5": {
             "filled": 3,
-            "closed": 2,
-            "open": 1,
+            "closed": 3,
+            "open": 0,
             "wins": 0,
-            "net": -0.082116,
-            "netR": -2.9542
+            "net": -0.117202,
+            "netR": -4.5396
           },
           "6": {
             "filled": 3,
@@ -17179,9 +17179,9 @@
             "netR": 2.8691
           },
           "3": {
-            "filled": 1,
+            "filled": 2,
             "closed": 1,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": -0.051441,
             "netR": -1.1825
@@ -17221,9 +17221,9 @@
             "netR": 0
           },
           "3": {
-            "filled": 0,
+            "filled": 1,
             "closed": 0,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": 0,
             "netR": 0
@@ -17499,9 +17499,9 @@
         },
         "EUR/NZD": {
           "1": {
-            "filled": 3,
+            "filled": 4,
             "closed": 3,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": 0.006353,
             "netR": 0.7524
@@ -17683,9 +17683,9 @@
             "netR": 5.8705
           },
           "3": {
-            "filled": 1,
+            "filled": 2,
             "closed": 1,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": 0.116321,
             "netR": 2.9396
@@ -17809,9 +17809,9 @@
             "netR": 3.74
           },
           "3": {
-            "filled": 3,
+            "filled": 4,
             "closed": 3,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": 0.02268,
             "netR": 0.4
@@ -18406,11 +18406,11 @@
           },
           "2": {
             "filled": 2,
-            "closed": 1,
-            "open": 1,
-            "wins": 0,
-            "net": -0.171349,
-            "netR": -1.0342
+            "closed": 2,
+            "open": 0,
+            "wins": 1,
+            "net": 0.496219,
+            "netR": 1.9402
           },
           "3": {
             "filled": 4,
@@ -18568,11 +18568,11 @@
         "GBP/USD": {
           "1": {
             "filled": 2,
-            "closed": 1,
-            "open": 1,
+            "closed": 2,
+            "open": 0,
             "wins": 1,
-            "net": 0.064531,
-            "netR": 2.8
+            "net": 0.021411,
+            "netR": 1.6799
           },
           "2": {
             "filled": 3,
@@ -18642,11 +18642,11 @@
           },
           "5": {
             "filled": 4,
-            "closed": 3,
-            "open": 1,
+            "closed": 4,
+            "open": 0,
             "wins": 0,
-            "net": -0.132107,
-            "netR": -4.3009
+            "net": -0.167193,
+            "netR": -5.8863
           },
           "6": {
             "filled": 4,
@@ -18843,9 +18843,9 @@
             "netR": 2.8691
           },
           "3": {
-            "filled": 3,
+            "filled": 4,
             "closed": 3,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": -0.157926,
             "netR": -3.5411
@@ -18885,9 +18885,9 @@
             "netR": -1.0802
           },
           "3": {
-            "filled": 1,
+            "filled": 2,
             "closed": 1,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": -0.035508,
             "netR": -1.1308
@@ -19163,9 +19163,9 @@
         },
         "EUR/NZD": {
           "1": {
-            "filled": 5,
+            "filled": 6,
             "closed": 5,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": -0.049976,
             "netR": -1.4457
@@ -19347,9 +19347,9 @@
             "netR": 5.8705
           },
           "3": {
-            "filled": 2,
+            "filled": 3,
             "closed": 2,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": 0.089289,
             "netR": 1.8425
@@ -19473,9 +19473,9 @@
             "netR": 0.2667
           },
           "3": {
-            "filled": 4,
+            "filled": 5,
             "closed": 4,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": -0.043032,
             "netR": -0.8
@@ -19901,12 +19901,12 @@
             "netR": 2.9614
           },
           "4": {
-            "filled": 3,
-            "closed": 3,
+            "filled": 2,
+            "closed": 2,
             "open": 0,
             "wins": 2,
-            "net": 0.266022,
-            "netR": 2.2141
+            "net": 0.382976,
+            "netR": 3.2406
           },
           "5": {
             "filled": 2,
@@ -20070,11 +20070,11 @@
           },
           "2": {
             "filled": 2,
-            "closed": 1,
-            "open": 1,
-            "wins": 0,
-            "net": -0.171349,
-            "netR": -1.0342
+            "closed": 2,
+            "open": 0,
+            "wins": 1,
+            "net": 0.496219,
+            "netR": 1.9402
           },
           "3": {
             "filled": 4,
@@ -20173,12 +20173,12 @@
             "netR": -1.2
           },
           "5": {
-            "filled": 3,
-            "closed": 3,
+            "filled": 2,
+            "closed": 2,
             "open": 0,
             "wins": 1,
-            "net": -0.06384,
-            "netR": -1.8394
+            "net": -0.035261,
+            "netR": -0.2535
           },
           "6": {
             "filled": 0,
@@ -20234,11 +20234,11 @@
         "GBP/USD": {
           "1": {
             "filled": 1,
-            "closed": 0,
-            "open": 1,
+            "closed": 1,
+            "open": 0,
             "wins": 0,
-            "net": 0,
-            "netR": 0
+            "net": -0.04312,
+            "netR": -1.1201
           },
           "2": {
             "filled": 1,
@@ -20308,11 +20308,11 @@
           },
           "5": {
             "filled": 2,
-            "closed": 1,
-            "open": 1,
+            "closed": 2,
+            "open": 0,
             "wins": 0,
-            "net": -0.046665,
-            "netR": -1.383
+            "net": -0.081751,
+            "netR": -2.9685
           },
           "6": {
             "filled": 2,
@@ -20509,9 +20509,9 @@
             "netR": 1.3691
           },
           "3": {
-            "filled": 0,
+            "filled": 1,
             "closed": 0,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": 0,
             "netR": 0
@@ -20551,9 +20551,9 @@
             "netR": 0
           },
           "3": {
-            "filled": 0,
+            "filled": 1,
             "closed": 0,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": 0,
             "netR": 0
@@ -21013,9 +21013,9 @@
             "netR": 0
           },
           "3": {
-            "filled": 1,
+            "filled": 2,
             "closed": 1,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": 0.057041,
             "netR": 1.4396
@@ -21139,9 +21139,9 @@
             "netR": 1.3
           },
           "3": {
-            "filled": 1,
+            "filled": 2,
             "closed": 1,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": 0.070769,
             "netR": 1.3
@@ -21701,12 +21701,12 @@
             "netR": -1.1088
           },
           "3": {
-            "filled": 1,
-            "closed": 1,
+            "filled": 0,
+            "closed": 0,
             "open": 0,
             "wins": 0,
-            "net": -0.246033,
-            "netR": -1.0686
+            "net": 0,
+            "netR": 0
           },
           "5": {
             "filled": 0,
@@ -21898,11 +21898,11 @@
         "GBP/USD": {
           "1": {
             "filled": 2,
-            "closed": 1,
-            "open": 1,
+            "closed": 2,
+            "open": 0,
             "wins": 1,
-            "net": 0.029961,
-            "netR": 1.3
+            "net": -0.013159,
+            "netR": 0.1799
           },
           "2": {
             "filled": 3,
@@ -21972,11 +21972,11 @@
           },
           "5": {
             "filled": 3,
-            "closed": 2,
-            "open": 1,
+            "closed": 3,
+            "open": 0,
             "wins": 0,
-            "net": -0.082116,
-            "netR": -2.9542
+            "net": -0.117202,
+            "netR": -4.5396
           },
           "6": {
             "filled": 3,
@@ -22173,9 +22173,9 @@
             "netR": 1.3691
           },
           "3": {
-            "filled": 1,
+            "filled": 2,
             "closed": 1,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": 0.057298,
             "netR": 1.3175
@@ -22215,9 +22215,9 @@
             "netR": 0
           },
           "3": {
-            "filled": 0,
+            "filled": 1,
             "closed": 0,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": 0,
             "netR": 0
@@ -22677,9 +22677,9 @@
             "netR": 2.8705
           },
           "3": {
-            "filled": 1,
+            "filled": 2,
             "closed": 1,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": 0.057041,
             "netR": 1.4396
@@ -22803,9 +22803,9 @@
             "netR": 2.6
           },
           "3": {
-            "filled": 3,
+            "filled": 4,
             "closed": 3,
-            "open": 0,
+            "open": 1,
             "wins": 2,
             "net": 0.076129,
             "netR": 1.4
@@ -23562,11 +23562,11 @@
         "GBP/USD": {
           "1": {
             "filled": 2,
-            "closed": 1,
-            "open": 1,
+            "closed": 2,
+            "open": 0,
             "wins": 1,
-            "net": 0.029961,
-            "netR": 1.3
+            "net": -0.013159,
+            "netR": 0.1799
           },
           "2": {
             "filled": 3,
@@ -23636,11 +23636,11 @@
           },
           "5": {
             "filled": 4,
-            "closed": 3,
-            "open": 1,
+            "closed": 4,
+            "open": 0,
             "wins": 1,
-            "net": -0.039306,
-            "netR": -1.8009
+            "net": -0.074392,
+            "netR": -3.3863
           },
           "6": {
             "filled": 4,
@@ -23837,9 +23837,9 @@
             "netR": 1.3691
           },
           "3": {
-            "filled": 3,
+            "filled": 4,
             "closed": 3,
-            "open": 0,
+            "open": 1,
             "wins": 1,
             "net": -0.049187,
             "netR": -1.0411
@@ -23879,9 +23879,9 @@
             "netR": -1.0802
           },
           "3": {
-            "filled": 0,
+            "filled": 1,
             "closed": 0,
-            "open": 0,
+            "open": 1,
             "wins": 0,
             "net": 0,
             "netR": 0
@@ -24341,9 +24341,9 @@
             "netR": 2.8705
           },
           "3": {
-            "filled": 2,
+            "filled": 3,
             "closed": 2,
-            "open": 0,
+            "open": 1,
             "wins": 2,
             "net": 0.091634,
             "netR": 2.8425
@@ -24467,9 +24467,9 @@
             "netR": -0.8733
           },
           "3": {
-            "filled": 4,
+            "filled": 5,
             "closed": 4,
-            "open": 0,
+            "open": 1,
             "wins": 2,
             "net": 0.010418,
             "netR": 0.2
@@ -24895,12 +24895,12 @@
             "netR": 1.4614
           },
           "4": {
-            "filled": 3,
-            "closed": 3,
+            "filled": 2,
+            "closed": 2,
             "open": 0,
             "wins": 2,
-            "net": 0.115064,
-            "netR": 0.7141
+            "net": 0.232018,
+            "netR": 1.7406
           },
           "5": {
             "filled": 2,
