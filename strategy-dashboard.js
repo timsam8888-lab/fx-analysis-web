@@ -303,20 +303,20 @@
   function renderSmartRotation() {
     if (!rotPrimaryEl || !rotSummaryEl) return;
     const style = rotStyleSelect?.value || 'steady';
-    const winRateAbove = 60;
+    const minWinRate = 70;
     const plan = computeDailyRotation(snapshot, listedPairs, style, {
-      maxPerPair: 2, winRateAbove, rejectNegativeWindows: true, pinMetalOrb: true,
+      maxPerPair: Infinity, minWinRate, rankByWinRate: true, rejectNegativeWindows: true, pinMetalOrb: true,
     });
     latestRotationPlan = plan;
     window.dispatchEvent(new CustomEvent('fx-rotation-updated', { detail: plan }));
 
     const styleName = style === 'steady' ? '高勝率穩健型' : (style === 'balanced' ? '平衡型' : '大波段進攻型');
     const dataStatus = plan.cutoff == null ? '等待輪動績效資料' : `數據截止 ${when(plan.cutoff)}（每 30 分鐘自動輪動）`;
-    rotSummaryEl.textContent = `風格：${styleName} · 固定掃描 ${plan.required.length} 套 · 🟢 主力 ${plan.primary.length} 套 · 🟡 觀察 ${plan.watch.length} 套 · ⛔ 避開 ${plan.avoid.length} 個商品 · ${dataStatus}`;
+    rotSummaryEl.textContent = `同分偏好：${styleName} · 固定掃描 ${plan.required.length} 套 · 🟢 主力 ${plan.primary.length} 套 · 🟡 觀察 ${plan.watch.length} 套 · ⛔ 避開 ${plan.avoid.length} 個商品 · ${dataStatus}`;
 
     rotPrimaryEl.replaceChildren();
     const formatR = value => Number.isFinite(value) ? `${value > 0 ? '+' : ''}${value.toFixed(2)}R` : '—';
-    const displayed = [...plan.required.filter(item => item.wr72 > winRateAbove), ...plan.primary];
+    const displayed = [...plan.required.filter(item => item.wr72 >= minWinRate), ...plan.primary];
     if (!displayed.length) {
       const emptyMsg = make('p', '目前沒有符合顯示門檻的方案。');
       emptyMsg.className = 'range-scan-status';

@@ -11,8 +11,8 @@
   <script defer src="./range-scan.js?v=20261203fx36"></script>
   <script defer src="./macro-calendar.js?v=20261202pairs"></script>
   <script defer src="./app.js?v=20261203winbox"></script>
-  <script defer src="./daily-rotation.js?v=20261203rotation13"></script>
-  <script defer src="./strategy-dashboard.js?v=20261203rr13"></script>
+  <script defer src="./daily-rotation.js?v=20261203rotation17"></script>
+  <script defer src="./strategy-dashboard.js?v=20261203rotation17"></script>
 </head>
 <body>
   <header class="site-header">
@@ -123,11 +123,11 @@
       <div class="range-scan-head">
         <h2 id="smart-rot-heading"><span class="scan-badge scan-badge-smart">24h 智慧輪動</span>今日最優配對 ＆ 自動掃描</h2>
         <div class="smart-rot-head-controls">
-          <label class="smart-rot-style-label">輪動風格
-            <select id="smart-rot-style" aria-label="智慧輪動選策風格">
-              <option value="steady" selected>🛡️ 高勝率穩健型（優先 1R／1.3R／1.5R）</option>
-              <option value="balanced">⚖️ 平衡型（1:1～1:3 動態取優）</option>
-              <option value="aggressive">🚀 大波段進攻型（2R／3R 優先，1.3R／1.5R 備選）</option>
+          <label class="smart-rot-style-label">同分偏好
+            <select id="smart-rot-style" aria-label="勝率與績效同分時的倍率偏好">
+              <option value="steady" selected>🛡️ 穩健型（偏好 1R／1.3R／1.5R）</option>
+              <option value="balanced">⚖️ 平衡型（各倍率同等比較）</option>
+              <option value="aggressive">🚀 進攻型（偏好 2R／3R）</option>
             </select>
           </label>
         </div>
@@ -166,7 +166,7 @@
             <label class="indicator scan-popup-label" title="網頁在背景時彈出系統桌面通知，點擊立即跳回本頁並套用該商品專屬停利比"><input type="checkbox" id="smart-rot-popup" checked>背景跳出通知 <span class="scan-notif-badge" data-notif-badge></span></label>
           </div>
         </div>
-        <p class="range-scan-status">卡片只列出 72 小時勝率高於 60% 的方案。黃金、白銀固定掃描 ORB（1:1.5），各可另選最多兩套。其他方案仍須符合風格與淨 R 門檻。</p>
+        <p class="range-scan-status">各方案比較所有倍率，保留 72 小時勝率最高且達 70% 的倍率。勝率相同時先比 72 小時淨 R。24／48 小時淨 R 須非負，72 小時須為正。金銀固定掃描 ORB（1:1.5），勝率達 70% 才顯示在卡片。</p>
         <p id="smart-rot-status" class="range-scan-status" role="status">掃描每套入選方案的掛單訊號。</p>
         <ul id="smart-rot-results" class="range-scan-results" aria-label="今日智慧輪動掃描結果" hidden></ul>
       </div>
@@ -183,7 +183,7 @@
           <select id="strategy-scope"><option value="all">39 個商品</option><option value="scanner">按現行掃描分組</option><option value="fx">外匯</option><option value="metal">黃金／白銀</option><option value="energy">能源</option></select>
         </label>
         <label>停利盈虧比
-          <select id="strategy-rr"><option value="1">1 : 1</option><option value="1.3">1 : 1.3</option><option value="1.5" selected>1 : 1.5</option><option value="2">1 : 2</option><option value="3">1 : 3</option></select>
+          <select id="strategy-rr"><option value="1">1 : 1</option><option value="1.3">1 : 1.3</option><option value="1.5" selected>1 : 1.5</option><option value="1.7">1 : 1.7</option><option value="2">1 : 2</option><option value="3">1 : 3</option></select>
         </label>
         <label>倉位計算基準
           <select id="strategy-sizing"><option value="notional">固定保證金 0.1u（500× 名目 50u）</option><option value="risk-1">固定每筆風險 1u</option><option value="risk-2">固定每筆風險 2u</option><option value="risk-5">固定每筆風險 5u</option></select>

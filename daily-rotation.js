@@ -10,7 +10,7 @@ const stratKindsById = {
   6: ['don-bull', 'don-bear'],
 };
 function computeDailyRotation(snap, listedPairs, style = 'steady', {
-  maxPerPair = 1, winRateAbove = 0, rejectNegativeWindows = false, pinMetalOrb = false,
+  maxPerPair = 1, minWinRate = 0, rankByWinRate = false, rejectNegativeWindows = false, pinMetalOrb = false,
 } = {}) {
   if (!snap && !pinMetalOrb) return null;
   const primary = [];
@@ -49,7 +49,7 @@ function computeDailyRotation(snap, listedPairs, style = 'steady', {
       wrWeight: 0.04,
     },
     balanced: {
-      primaryRrs: ['1', '1.3', '1.5', '2', '3'],
+      primaryRrs: ['1', '1.3', '1.5', '1.7', '2', '3'],
       fallbackRrs: [],
       minWr: { 1: 55, 1.3: 50, 1.5: 45, 2: 38, 3: 30 },
       wrWeight: 0.02,
@@ -63,8 +63,11 @@ function computeDailyRotation(snap, listedPairs, style = 'steady', {
   };
   const cfg = styleConfig[style] || styleConfig.steady;
   const availableRrs = snap.byRr ? Object.keys(snap.byRr) : [String(snap.settings?.rr ?? 1.5)];
-  const primaryPool = cfg.primaryRrs.filter(r => availableRrs.includes(r));
-  const fallbackPool = cfg.fallbackRrs.filter(r => availableRrs.includes(r));
+  const primaryPool = rankByWinRate ? availableRrs : cfg.primaryRrs.filter(r => availableRrs.includes(r));
+  const fallbackPool = rankByWinRate ? [] : cfg.fallbackRrs.filter(r => availableRrs.includes(r));
+  const preferredRatio = candidate => Number(cfg.primaryRrs.includes(String(candidate.rr)));
+  const byWinRate = (a, b) => b.wr72 - a.wr72 || b.netR72 - a.netR72 || b.closed72 - a.closed72
+    || preferredRatio(b) - preferredRatio(a) || b.score - a.score;
 
   const evalCandidate = (pair, stratId, rrKey, isFallbackRr) => {
     const winMap = snap.byRr?.[rrKey] || (rrKey === String(snap.settings?.rr ?? 1.5) ? snap.windows : null);
@@ -76,8 +79,8 @@ function computeDailyRotation(snap, listedPairs, style = 'steady', {
     const netR72 = Number.isFinite(w72.netR) ? w72.netR : (w72.net > 0 ? 1 : -1);
     const netR48 = Number.isFinite(w48?.netR) ? w48.netR : 0;
     const netR24 = Number.isFinite(w24?.netR) ? w24.netR : 0;
-    const minWr = cfg.minWr[rrKey] ?? 40;
-    if (netR72 <= 0 || !Number.isFinite(wr72) || wr72 <= winRateAbove || wr72 < minWr || netR24 < -0.5) return null;
+    const minWr = Math.max(minWinRate, cfg.minWr[rrKey] ?? 40);
+    if (netR72 <= 0 || !Number.isFinite(wr72) || wr72 < minWr || netR24 < -0.5) return null;
     if (rejectNegativeWindows && (
       !Number.isFinite(w72.netR) || netR24 < 0 || netR48 < 0
       || (w24?.closed && !Number.isFinite(w24.netR))
@@ -126,7 +129,7 @@ function computeDailyRotation(snap, listedPairs, style = 'steady', {
       }
     }
     const byScore = (a, b) => b.score - a.score;
-    regular.sort((a, b) => Number(b.tier === 'primary') - Number(a.tier === 'primary') || byScore(a, b));
+    regular.sort(rankByWinRate ? byWinRate : (a, b) => Number(b.tier === 'primary') - Number(a.tier === 'primary') || byScore(a, b));
     fallback.sort(byScore);
     const usedStrategies = new Set();
     for (const candidate of [...regular, ...fallback]) {
@@ -144,7 +147,8 @@ function computeDailyRotation(snap, listedPairs, style = 'steady', {
     }
   }
 
-  primary.sort((a, b) => b.score - a.score || b.wr72 - a.wr72);
-  watch.sort((a, b) => b.score - a.score || b.wr72 - a.wr72);
+  const rank = rankByWinRate ? byWinRate : (a, b) => b.score - a.score || b.wr72 - a.wr72;
+  primary.sort(rank);
+  watch.sort(rank);
   return plan;
 }
