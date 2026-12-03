@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-03T14:33:39.188Z",
+  "updatedAt": "2026-12-03T20:12:14.469Z",
   "rangeFrom": "2026-11-26T00:00:00.000Z",
   "rangeTo": "2026-12-28T23:59:59.999Z",
   "count": 69,
@@ -211,7 +211,7 @@
       "titleZh": "美國 ISM 服務業 PMI",
       "previous": "54.5",
       "forecast": "54.5",
-      "actual": null,
+      "actual": "55.8",
       "affectsMetals": true
     },
     {
