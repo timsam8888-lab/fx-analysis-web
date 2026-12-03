@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-03T08:50:41.586Z",
+  "updatedAt": "2026-12-03T14:33:39.188Z",
   "rangeFrom": "2026-11-26T00:00:00.000Z",
   "rangeTo": "2026-12-28T23:59:59.999Z",
   "count": 69,
@@ -194,9 +194,9 @@
       "category": "jobs",
       "titleEn": "Initial Jobless Claims",
       "titleZh": "美國初領失業救濟金人數",
-      "previous": "189K",
+      "previous": "191K",
       "forecast": "195K",
-      "actual": null,
+      "actual": "181K",
       "affectsMetals": false
     },
     {
@@ -524,7 +524,7 @@
       "category": "jobs",
       "titleEn": "Initial Jobless Claims",
       "titleZh": "美國初領失業救濟金人數",
-      "previous": null,
+      "previous": "181K",
       "forecast": null,
       "actual": null,
       "affectsMetals": false
