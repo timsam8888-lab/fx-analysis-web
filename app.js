@@ -5813,6 +5813,27 @@ function syncLiveSideSignalState(sig, nowSec) {
   }
 }
 
+function calculateEntryBand(entry, sl, tp, spread, isBuy, digits) {
+  const direction = isBuy ? 1 : -1;
+  const scale = 10 ** digits;
+  const baseTick = Math.round(entry * scale);
+  const base = baseTick / scale;
+  const risk = (base - sl) * direction + spread;
+  const reward = (tp - base) * direction - spread;
+  if ((base - sl) * direction <= 0 || reward <= 0) return null;
+
+  // Moving toward the market reduces reward and increases risk by the same amount.
+  const minRr = 0.9 * reward / risk;
+  const maxMove = (reward - minRr * risk) / (1 + minRr);
+  const widthTicks = Math.floor(maxMove * scale + 1e-7);
+  if (widthTicks < 1) return null;
+  const edgeTick = baseTick + direction * widthTicks;
+  return {
+    low: Math.min(baseTick, edgeTick) / scale,
+    high: Math.max(baseTick, edgeTick) / scale,
+  };
+}
+
 function renderSignalSideCard() {
   const stageEl = $('chart-stage');
   const cardEl = $('signal-side-card');

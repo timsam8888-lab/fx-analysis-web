@@ -247,14 +247,6 @@
   const qpCloseBtn = $('qp-close');
 
   const signalsListEl = $('rp-signals-list');
-  const orbToggle = $('orp-toggle');
-  const orbDistance = $('orp-distance');
-  const orbStatus = $('orp-status');
-  const orbLog = $('orp-log');
-  let orbPaper;
-  let orbActive = false;
-  let orbCursor;
-
   const sigCountEl = $('rp-sig-count');
 
   const drawerEl = $('rp-bottom-drawer');
@@ -667,7 +659,6 @@
   }
 
   async function loadHistoryData() {
-    if (orbActive) stopOrbPaper();
     historyRequest?.abort();
     const request = new AbortController();
     historyRequest = request;
@@ -942,8 +933,6 @@
     redrawOverlay();
     detectSignalsAtCurrentBar();
     refreshReplayRotation();
-    if (orbActive && orbCursor !== state.fullBars[state.replayIdx - 1]?.time) stopOrbPaper();
-    renderOrbPaper();
   }
 
   // Strategy Detection on Current Replay Bar
@@ -1171,58 +1160,6 @@
     showToast('已帶入覆盤掛單參數');
   }
 
-  function stopOrbPaper() {
-    orbActive = false;
-    orbToggle.textContent = '啟動新模擬';
-    orbDistance.disabled = false;
-    renderOrbPaper();
-  }
-
-  function renderOrbPaper() {
-    const supported = !state.loading && METAL_PAIRS.has(state.pair) && state.interval === '5m' && state.fullBars.length > 0;
-    orbToggle.disabled = !supported;
-    if (!orbPaper) {
-      orbStatus.textContent = supported ? '輸入券商最小掛單距離，啟動後逐根模擬。' : '請先選黃金或白銀的五分線。';
-      return;
-    }
-    const total = orbPaper.deals.reduce((sum, pnl) => sum + pnl, 0);
-    orbStatus.textContent = `${orbActive ? orbPaper.status : '模擬已停止'} · 已平倉 ${orbPaper.deals.length} 筆 · 淨損益 ${total.toFixed(2)}u`;
-    orbLog.replaceChildren(...orbPaper.log.slice(0, 16).map(({ time, text }) => {
-      const row = document.createElement('span');
-      row.className = 'tv-muted-sm';
-      row.textContent = `${formatTime(time)} · ${text}`;
-      return row;
-    }));
-  }
-
-  function advanceOrbPaper(bar, idx) {
-    const step = 300;
-    const bars = state.fullBars.slice(Math.max(0, idx - 499), idx + 1);
-    const opts = { isMetal: true, rr: 1.5 };
-    orbPaper.advance(bar, () => [scanFreshAsianOrbBull, scanFreshAsianOrbBear].map(scan =>
-      scan(bars, step, bar.time + step, time => isFxWeekendClosed(time, '5m'), opts).match
-    ).filter(Boolean).sort((a, b) => b.setupFormedAt - a.setupFormedAt));
-    orbCursor = bar.time;
-  }
-
-  orbToggle.addEventListener('click', () => {
-    if (orbActive) {
-      stopOrbPaper();
-      return;
-    }
-    const distance = orbDistance.valueAsNumber;
-    if (!Number.isFinite(distance) || distance < 0) {
-      orbStatus.textContent = '請輸入券商最小掛單距離，沿用商品的價格單位。';
-      return;
-    }
-    orbPaper = createOrbPaper({ spread: backtestSpreads[state.pair], digits: digitsOf(), distance });
-    orbCursor = state.fullBars[state.replayIdx - 1].time;
-    orbActive = true;
-    orbToggle.textContent = '停止模擬';
-    orbDistance.disabled = true;
-    renderOrbPaper();
-  });
-
   // Paper Trading Simulation Engine
   async function stepReplayBy(delta) {
     if (state.loading || !state.fullBars.length) return;
@@ -1239,7 +1176,6 @@
       for (let idx = state.replayIdx; idx < target; idx++) {
         const bar = state.fullBars[idx];
         processBarForOrdersAndPositions(bar);
-        if (orbActive) advanceOrbPaper(bar, idx);
       }
     }
     state.replayIdx = target;
