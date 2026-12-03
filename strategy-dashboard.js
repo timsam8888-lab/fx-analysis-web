@@ -297,7 +297,7 @@
   function renderSmartRotation() {
     if (!rotPrimaryEl || !rotSummaryEl) return;
     const style = rotStyleSelect?.value || 'steady';
-    const winRateAbove = 50;
+    const winRateAbove = 60;
     const plan = computeDailyRotation(snapshot, listedPairs, style, {
       maxPerPair: 2, winRateAbove, rejectNegativeWindows: true, pinMetalOrb: true,
     });
