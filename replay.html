@@ -8,8 +8,9 @@
   <link rel="stylesheet" href="./replay.css?v=20261203rotation">
   <script defer src="./instruments.js?v=20261203xng"></script>
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261203fx36"></script>
-  <script defer src="./replay.js?v=20261203xng"></script>
+  <script defer src="./range-scan.js?v=20261203paperorb"></script>
+  <script defer src="./orb-paper.js?v=20261203"></script>
+  <script defer src="./replay.js?v=20261203paperorb"></script>
 </head>
 <body>
   <div class="tv-app" id="tv-app">
@@ -381,6 +382,16 @@
           </div>
         </div>
 
+        <details id="rp-orb-paper" class="tv-panel-section">
+          <summary>方案二 ORB 自動模擬</summary>
+          <p class="tv-muted-sm">選黃金或白銀五分線。每筆名目部位 50u，停利 1:1.5，同時最多一筆掛單或持倉。</p>
+          <label class="tv-muted-sm">最小掛單距離（價格差）
+            <input id="orp-distance" type="number" min="0" step="any" placeholder="依券商規格輸入">
+          </label>
+          <button type="button" id="orp-toggle" class="tv-btn tv-btn-xs">啟動模擬</button>
+          <p id="orp-status" class="tv-muted-sm" role="status"></p>
+          <div id="orp-log" class="tv-signals-list"></div>
+        </details>
         <div class="tv-panel-section tv-signals-section">
           <div class="tv-panel-head">
             <span>🎯 當根策略訊號偵測</span>
