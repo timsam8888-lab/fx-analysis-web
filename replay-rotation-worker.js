@@ -148,15 +148,18 @@ async function scanSelected(job, interval, cutoff) {
   return { ready, signals };
 }
 
-self.onmessage = async ({ data: { id, cutoff, interval, pairs, style, includeWatch } }) => {
+self.onmessage = async ({ data: { id, cutoff, interval, pair, style, includeWatch } }) => {
   try {
     const fileInterval = interval === '3m' ? '1m' : interval;
     for (const key of archives.keys()) {
-      const cachedInterval = key.split(':')[0];
-      if (cachedInterval !== '5m' && cachedInterval !== fileInterval) archives.delete(key);
+      const [cachedInterval, cachedPair] = key.split(':');
+      const neededPair = cachedPair === pair || cachedPair === peers[pair];
+      if (!neededPair || (cachedInterval !== '5m' && cachedInterval !== fileInterval)) archives.delete(key);
     }
     const rankCutoff = Math.floor(cutoff / 300) * 300;
-    if (snapshot?.cutoff !== rankCutoff) snapshot = await buildSnapshot(pairs, rankCutoff);
+    if (snapshot?.cutoff !== rankCutoff || snapshot.pair !== pair) {
+      snapshot = { ...await buildSnapshot([pair], rankCutoff), pair };
+    }
     const { primary, watch, avoid } = computeDailyRotation(snapshot, snapshot.covered, style);
     const jobs = includeWatch ? [...primary, ...watch] : primary;
     const signals = [];

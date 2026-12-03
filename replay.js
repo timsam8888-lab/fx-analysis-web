@@ -606,7 +606,7 @@
       : note;
   }
 
-  async function loadHistoryData({ atTime } = {}) {
+  async function loadHistoryData() {
     historyRequest?.abort();
     const request = new AbortController();
     historyRequest = request;
@@ -631,12 +631,6 @@
     async function initialPage(symbol) {
       if (source === 'archive') archive.set(symbol, await loadArchiveBars(symbol, interval, request.signal));
       if (request.signal.aborted) return [];
-      if (source === 'archive' && atTime != null) {
-        const rows = archive.get(symbol);
-        const cursor = rows.findLastIndex(bar => bar.time <= atTime) + 1;
-        if (!cursor) return [];
-        return rows.slice(Math.max(0, cursor - HISTORY_PAGE_SIZE), cursor + HISTORY_PAGE_SIZE / 2);
-      }
       return fetchHistoryPage(source, symbol, interval, null, request.signal, archive);
     }
     try {
@@ -662,9 +656,7 @@
     const minMove = Number((10 ** -digits).toFixed(digits));
     candleSeries.applyOptions({ priceFormat: { type: 'price', precision: digits, minMove } });
 
-    const defaultStart = atTime != null
-      ? loaded.findLastIndex(bar => bar.time <= atTime) + 1
-      : (loaded.length ? Math.max(1, Math.floor(loaded.length * 0.45)) : 0);
+    const defaultStart = loaded.length ? Math.max(1, Math.floor(loaded.length * 0.45)) : 0;
     state.startIdx = defaultStart;
     state.replayIdx = defaultStart;
     sliderEl.max = String(Math.max(1, loaded.length));
@@ -992,8 +984,8 @@
     const style = rotationStyle.value;
     const includeWatch = rotationWatch.checked;
     return {
-      time, cutoff, style, includeWatch, interval: state.interval,
-      key: [cutoff, state.interval, style, includeWatch].join(':'),
+      pair: state.pair, cutoff, style, includeWatch, interval: state.interval,
+      key: [state.pair, cutoff, state.interval, style, includeWatch].join(':'),
     };
   }
 
@@ -1004,7 +996,7 @@
       rotationCompletedKey = null;
       rotationTable.hidden = true;
       rotationStatus.textContent = state.loading ? '正在載入覆盤 K 棒…'
-        : state.source !== 'archive' ? '請切到「歷史資料庫」使用跨商品輪動與自動掃描。' : '目前沒有可用的覆盤 K 棒。';
+        : state.source !== 'archive' ? '請切到「歷史資料庫」使用策略調整與自動掃描。' : '目前沒有可用的覆盤 K 棒。';
       return;
     }
     if (force) rotationManualKey = input.key;
@@ -1017,12 +1009,12 @@
       rotationStatus.textContent = `${asOf} · 自動掃描已暫停，可按「掃描當根」。`;
       return;
     }
-    rotationStatus.textContent = `${asOf} · 正在計算歷史輪動，首次需載入各商品 K 線…`;
+    rotationStatus.textContent = `${asOf} · 正在計算 ${input.pair} 的策略…`;
     if (rotationRunning) return;
 
     try {
       if (!rotationWorker) {
-        rotationWorker = new Worker('./replay-rotation-worker.js?v=20261203');
+        rotationWorker = new Worker('./replay-rotation-worker.js?v=20261203single');
         rotationWorker.onmessage = ({ data }) => finishReplayRotation(data);
         rotationWorker.onerror = () => {
           rotationWorker.terminate();
@@ -1034,7 +1026,6 @@
       rotationWorker.postMessage({
         ...input,
         id: input.key,
-        pairs: [...ARCHIVE_PAIRS],
       });
     } catch {
       rotationRunning = null;
@@ -1066,7 +1057,7 @@
     const scanText = input.interval === '1d'
       ? '日線僅顯示排行，掛單掃描支援日內週期'
       : `掃描 ${INTERVAL_META[input.interval].label} · ${scanned.length}/${jobs} 組 · ${signals.length} 筆掛單`;
-    rotationStatus.textContent = `${asOf} · 依 5 分 K 計算前 24／48／72 小時 · ${covered}/${ARCHIVE_PAIRS.size} 個商品資料足夠 · ${scanText}`;
+    rotationStatus.textContent = `${asOf} · 依 5 分 K 計算前 24／48／72 小時 · ${input.pair} · ${scanText}`;
     if (!covered) {
       rotationStatus.textContent += ' · 這個時間點沒有足夠歷史資料。';
       rotationTable.hidden = true;
@@ -1077,9 +1068,7 @@
     const fmtR = value => `${value > 0 ? '+' : ''}${value.toFixed(2)}R`;
     for (const job of [...primary, ...watch, ...avoid]) {
       const row = document.createElement('tr');
-      const pairCell = row.insertCell();
-      const pairBtn = rotationButton(job.pair, () => openRotationPair(job.pair, input));
-      pairCell.append(pairBtn);
+      row.insertCell().textContent = job.pair;
       row.insertCell().textContent = { primary: '主力', watch: '輕倉觀察', avoid: '避開／熔斷' }[job.tier];
       row.insertCell().textContent = job.stratLabel ? `${job.stratLabel} · 1:${job.rr}` : '—';
       row.insertCell().textContent = job.closed72 ? `${job.wr72.toFixed(1)}%（${job.closed72} 筆）` : '—';
@@ -1094,7 +1083,7 @@
         const digits = digitsOf(job.pair);
         const { dir, entry, sl, tp } = order;
         const label = `${dir === 'buy' ? '做多' : '做空'} ${entry.toFixed(digits)} · SL ${sl.toFixed(digits)} · TP ${tp.toFixed(digits)}`;
-        signalCell.append(rotationButton(label, () => openRotationPair(job.pair, input, order)));
+        signalCell.append(rotationButton(label, () => applyRotationOrder(input, order)));
       }
       rows.push(row);
     }
@@ -1111,24 +1100,12 @@
     return button;
   }
 
-  async function openRotationPair(pair, input, order) {
+  function applyRotationOrder(input, order) {
     if (rotationInput()?.key !== input.key) return;
     stopPlay();
     if (state.tool === 'scissors') setTool('cursor');
-    if (pair !== state.pair) {
-      if (state.positions.length || state.pendingOrders.length || state.history.length) {
-        showToast('切換商品會重置模擬帳戶。請先保留你的模擬交易紀錄。');
-        return;
-      }
-      state.pair = pair;
-      pairEl.value = pair;
-      await loadHistoryData({ atTime: input.time });
-      if (pair === state.pair && rotationInput()?.key === input.key && !rotationAuto.checked) refreshReplayRotation(true);
-    }
-    if (order && pair === state.pair && rotationInput()?.key === input.key) {
-      applySetupToOrderTicket(order.dir, 'limit', order.entry, order.sl, order.tp);
-      showToast('已帶入覆盤掛單參數');
-    }
+    applySetupToOrderTicket(order.dir, 'limit', order.entry, order.sl, order.tp);
+    showToast('已帶入覆盤掛單參數');
   }
 
   // Paper Trading Simulation Engine
