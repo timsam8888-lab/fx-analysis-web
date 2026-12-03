@@ -2259,7 +2259,8 @@
     applyTheme(savedTheme);
 
     const qs = new URLSearchParams(window.location.search);
-    const qPair = qs.get('pair');
+    const requestedPair = qs.get('pair');
+    const qPair = requestedPair === 'XXNG/USD' ? 'XNG/USD' : requestedPair;
     const qTf = qs.get('interval');
     const qSource = qs.get('source');
     if ([...pairEl.options].some(option => option.value === qPair)) {

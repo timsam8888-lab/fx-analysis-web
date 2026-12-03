@@ -14,7 +14,7 @@ SYMBOLS = json.loads(subprocess.check_output(
     ['node', '-p', "JSON.stringify(require('./instruments.js').flatMap(([, rows]) => rows.map(([pair]) => pair.replace('/', ''))))"],
     cwd=Path(__file__).resolve().parent.parent,
 ))
-ENERGY_ALIASES = {'BRUSD': 'BCOUSD', 'XXNGUSD': 'NATGASUSD', 'XTIUSD': 'WTICOUSD'}
+ENERGY_ALIASES = {'BRUSD': 'BCOUSD', 'XNGUSD': 'NATGASUSD', 'XTIUSD': 'WTICOUSD'}
 ENDPOINT = 'wss://data.tradingview.com/socket.io/websocket'
 
 
