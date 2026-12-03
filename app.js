@@ -4307,28 +4307,6 @@ function formatScanCountdown(ms) {
   return `${secs} 秒`;
 }
 
-const buyLimitMinBrokerPoints = 50;
-
-function checkRotationBuyLimit(result, nowSec) {
-  if (!result.rotationJobKey || result.smcPlan?.dir !== 'buy') return null;
-  const status = resolveEffectiveSignalStatus(result, nowSec);
-  if (status === 'fresh-entry') return { ready: false, note: '已觸價，暫停限價掛單提醒' };
-  if (status !== 'pending') return null;
-  const digits = quoteDigits[result.pair];
-  const entry = result.smcPlan.entry;
-  if (!Number.isInteger(digits) || !Number.isFinite(result.lastPrice) || !Number.isFinite(entry)) {
-    return { ready: false, note: '缺少報價，暫停限價掛單提醒' };
-  }
-  const scale = 10 ** digits;
-  const points = Math.floor((result.lastPrice - Number(entry.toFixed(digits))) * scale + 1e-7);
-  const ready = points >= buyLimitMinBrokerPoints;
-  return {
-    ready,
-    note: ready ? `圖表估算距離 ${points} 券商點`
-      : `圖表估算距離 ${points} 券商點，需至少 ${buyLimitMinBrokerPoints} 點`,
-  };
-}
-
 function buildRangeMatchRow(result, { isNew = false, nowSec = Math.floor(Date.now() / 1_000), formatter }) {
   const effStatus = resolveEffectiveSignalStatus(result, nowSec);
   const isPending = effStatus === 'pending';
@@ -4348,11 +4326,6 @@ function buildRangeMatchRow(result, { isNew = false, nowSec = Math.floor(Date.no
   const pill = document.createElement('span');
   pill.className = `range-status-pill ${isPending ? 'is-pending' : (isFreshEntry ? 'is-fresh-entry' : (isTracking ? 'is-tracking' : 'is-expired'))}`;
   pill.textContent = isPending ? '🟢 待掛單' : (isFreshEntry ? '🟠 剛觸價·可進場' : (isTracking ? '🟡 已觸價追蹤' : '⚪ 已失效'));
-  const buyLimit = checkRotationBuyLimit(result, nowSec);
-  if (buyLimit && !buyLimit.ready) {
-    pill.className = 'range-status-pill is-tracking';
-    pill.textContent = isPending ? '🟡 等待掛單距離' : '🟠 剛觸價';
-  }
 
   const instrument = document.createElement('strong');
   const stageSuffix = result.stageLabel ? `（${result.stageLabel}）` : '';
@@ -4425,8 +4398,6 @@ function buildRangeMatchRow(result, { isNew = false, nowSec = Math.floor(Date.no
     const reason = result.invalidReason || '已逾掛單有效時間';
     tail.textContent = `${reason}`;
   }
-
-  if (buyLimit) tail.textContent += ` · ${buyLimit.note}`;
 
   if (isActionable && isNew) {
     const badge = document.createElement('span');
@@ -5114,17 +5085,15 @@ function initSmartRotationScanner() {
       const mergedMatches = [...byKey.values()];
       const pendingNow = mergedMatches.filter((m) => isActionablePendingMatch(m, asOf));
       const archiveNowCount = mergedMatches.length - pendingNow.length;
-      const alertable = pendingNow.filter(m => checkRotationBuyLimit(m, asOf)?.ready !== false);
-      const blockedCount = pendingNow.length - alertable.length;
 
       const newKeys = new Set();
       if (state.active) {
-        for (const result of alertable) {
+        for (const result of pendingNow) {
           const key = rangeMatchKey(result);
           if (state.hasBaseline && !state.seenKeys.has(key)) newKeys.add(key);
           state.seenKeys.add(key);
         }
-        if (state.seenKeys.size > 400) state.seenKeys = new Set(alertable.map(rangeMatchKey));
+        if (state.seenKeys.size > 400) state.seenKeys = new Set(pendingNow.map(rangeMatchKey));
         state.hasBaseline = true;
       }
 
@@ -5132,7 +5101,7 @@ function initSmartRotationScanner() {
         renderRangeMatches(mergedMatches, resultsEl, newKeys);
       }
       if (newKeys.size > 0) {
-        const newPendingMatches = alertable.filter((m) => newKeys.has(rangeMatchKey(m)));
+        const newPendingMatches = pendingNow.filter((m) => newKeys.has(rangeMatchKey(m)));
         const hasMetal = newPendingMatches.some((m) => metalPairs.has(m.pair));
         playScanAlert(soundInputEl, { profile: hasMetal ? 'metal' : 'fx' });
         triggerScanPopupNotification({
@@ -5144,9 +5113,9 @@ function initSmartRotationScanner() {
 
       let matchText;
       if (pendingNow.length > 0) {
-        matchText = `提醒條件符合 ${alertable.length} 筆`;
-        if (newKeys.size) matchText += `（🔔 新增 ${newKeys.size} 筆）`;
-        if (blockedCount) matchText += ` · 買入限價提醒暫停 ${blockedCount} 筆`;
+        matchText = newKeys.size
+          ? `找到 ${pendingNow.length} 筆輪動有效進場（🔔 新增 ${newKeys.size} 筆）`
+          : `找到 ${pendingNow.length} 筆輪動有效進場`;
         if (archiveNowCount > 0) matchText += ` · 追蹤/已失效 ${archiveNowCount} 筆`;
       } else if (archiveNowCount > 0) {
         matchText = `0 筆新進場 · 已收合 ${archiveNowCount} 筆追蹤/失效紀錄`;
