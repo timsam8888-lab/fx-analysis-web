@@ -295,25 +295,27 @@
   }
 
   function renderSmartRotation() {
-    if (!snapshot || !rotPrimaryEl || !rotSummaryEl) return;
+    if (!rotPrimaryEl || !rotSummaryEl) return;
     const style = rotStyleSelect?.value || 'steady';
     const plan = computeDailyRotation(snapshot, listedPairs, style, {
-      maxPerPair: 2, minWinRate: 50, rejectNegativeWindows: true,
+      maxPerPair: 2, minWinRate: 50, rejectNegativeWindows: true, pinMetalOrb: true,
     });
     latestRotationPlan = plan;
     window.dispatchEvent(new CustomEvent('fx-rotation-updated', { detail: plan }));
 
     const styleName = style === 'steady' ? '高勝率穩健型' : (style === 'balanced' ? '平衡型' : '大波段進攻型');
-    rotSummaryEl.textContent = `風格：${styleName} · 🟢 主力 ${plan.primary.length} 套 · 🟡 觀察 ${plan.watch.length} 套 · ⛔ 避開 ${plan.avoid.length} 個商品 · 數據截止 ${when(plan.cutoff)}（每 30 分鐘自動輪動）`;
+    const dataStatus = plan.cutoff == null ? '等待輪動績效資料' : `數據截止 ${when(plan.cutoff)}（每 30 分鐘自動輪動）`;
+    rotSummaryEl.textContent = `風格：${styleName} · 固定掃描 ${plan.required.length} 套 · 🟢 主力 ${plan.primary.length} 套 · 🟡 觀察 ${plan.watch.length} 套 · ⛔ 避開 ${plan.avoid.length} 個商品 · ${dataStatus}`;
 
     rotPrimaryEl.replaceChildren();
-    if (!plan.primary.length) {
+    const formatR = value => Number.isFinite(value) ? `${value > 0 ? '+' : ''}${value.toFixed(2)}R` : '—';
+    if (!plan.primary.length && !plan.required.length) {
       const emptyMsg = make('p', '目前沒有符合勝率、淨 R 與平倉筆數門檻的主力方案。');
       emptyMsg.className = 'range-scan-status';
       rotPrimaryEl.append(emptyMsg);
     } else {
       const byProduct = new Map();
-      for (const item of plan.primary) {
+      for (const item of [...plan.required, ...plan.primary]) {
         if (!byProduct.has(item.pair)) byProduct.set(item.pair, []);
         byProduct.get(item.pair).push(item);
       }
@@ -330,15 +332,20 @@
           block.className = 'smart-rot-strategy';
           const top = make('span', '');
           top.className = 'smart-rot-card-top';
-          const label = make('span', item.stratLabel);
+          const label = make('span', item.tier === 'required' ? `${item.stratLabel} · 固定掃描` : item.stratLabel);
           label.className = 'smart-rot-strat';
           const rr = make('span', `停利 1:${item.rr}`);
           rr.className = 'smart-rot-rr';
           top.append(label, rr);
           const metrics = make('span', '');
           metrics.className = 'smart-rot-metrics';
-          const r24Text = item.closed24 > 0 ? ` · 24h +${item.netR24.toFixed(2)}R` : '';
-          metrics.innerHTML = `72h <b>勝率 ${item.wr72.toFixed(1)}%</b>（${item.closed72} 筆 · <b>+${item.netR72.toFixed(2)}R</b>）${r24Text}`;
+          const r24Text = item.closed24 > 0 ? ` · 24h ${formatR(item.netR24)}` : '';
+          if (Number.isFinite(item.wr72)) {
+            metrics.append('72h ', make('b', `勝率 ${item.wr72.toFixed(1)}%`), `（${item.closed72} 筆 · `,
+              make(item.netR72 > 0 ? 'b' : 'span', formatR(item.netR72)), `）${r24Text}`);
+          } else {
+            metrics.textContent = '72h 尚無已平倉樣本';
+          }
           block.append(top, metrics);
           card.append(block);
         }
@@ -375,6 +382,7 @@
     getPlan: () => latestRotationPlan,
     getStyle: () => rotStyleSelect?.value || 'steady',
   };
+  renderSmartRotation();
 
   const origRender = render;
   function renderAll() {

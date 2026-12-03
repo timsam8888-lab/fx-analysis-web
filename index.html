@@ -10,9 +10,9 @@
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261203std"></script>
   <script defer src="./macro-calendar.js?v=20261202pairs"></script>
-  <script defer src="./app.js?v=20261203top2"></script>
-  <script defer src="./daily-rotation.js?v=20261203top2"></script>
-  <script defer src="./strategy-dashboard.js?v=20261203top2"></script>
+  <script defer src="./app.js?v=20261203metalorb"></script>
+  <script defer src="./daily-rotation.js?v=20261203metalorb"></script>
+  <script defer src="./strategy-dashboard.js?v=20261203metalorb"></script>
 </head>
 <body>
   <header class="site-header">
@@ -154,13 +154,13 @@
           <div class="range-scan-actions">
             <button type="button" class="button button-teal-solid" id="smart-rot-run">🎯 立即掃描今日配對</button>
             <button type="button" class="button" id="smart-rot-auto" aria-pressed="false">自動持續輪動掃描</button>
-            <label class="indicator" title="勾選後一併掃描「🟡 輕倉觀察組」；未勾選則僅掃描「🟢 今日主力」並自動跳過「⛔ 今日避開」"><input type="checkbox" id="smart-rot-include-watch">含輕倉觀察組</label>
+            <label class="indicator" title="勾選後連同固定方案與主力，一併掃描輕倉觀察組"><input type="checkbox" id="smart-rot-include-watch">含輕倉觀察組</label>
             <label class="indicator" title="對「未觸價新掛單」與「剛觸價仍在進場區」之今日最優配對訊號響鈴提醒"><input type="checkbox" id="smart-rot-sound" checked>有效進場提示音</label>
             <button type="button" class="scan-sound-test" id="smart-rot-sound-test" title="試聽提示音並測試背景跳出通知">🔊 試聽</button>
             <label class="indicator scan-popup-label" title="網頁在背景時彈出系統桌面通知，點擊立即跳回本頁並套用該商品專屬停利比"><input type="checkbox" id="smart-rot-popup" checked>背景跳出通知 <span class="scan-notif-badge" data-notif-badge></span></label>
           </div>
         </div>
-        <p class="range-scan-status">每商品最多兩套不同方案。72 小時勝率至少 50%，並須符合風格門檻。扣點差後，24／48 小時淨 R 須非負，72 小時須為正。</p>
+        <p class="range-scan-status">黃金、白銀固定掃描方案二 ORB（1:1.5），各可另選最多兩套。其他方案的 72 小時勝率須至少 50% 並符合風格門檻；扣點差後，24／48 小時淨 R 須非負，72 小時須為正。</p>
         <p id="smart-rot-status" class="range-scan-status" role="status">掃描每套入選方案的掛單訊號。</p>
         <ul id="smart-rot-results" class="range-scan-results" aria-label="今日智慧輪動掃描結果" hidden></ul>
       </div>
