@@ -1204,7 +1204,6 @@ function getAvailableSmcCandidate() {
       const prefix = getPatternKindPrefix(pat.kind);
       return {
         ...pat.smcPlan,
-        entryZone: smcEntryZone(pat.kind, pat.lower, pat.upper),
         label: `覆盤 ${prefix} ${pat.stage ?? ''}`.trim(),
         signalStatus: 'pending',
       };
@@ -1214,7 +1213,6 @@ function getAvailableSmcCandidate() {
     const prefix = getPatternKindPrefix(selectedRange.kind);
     return {
       ...selectedRange.smcPlan,
-      entryZone: smcEntryZone(selectedRange.kind, selectedRange.lower, selectedRange.upper),
       label: `掃描 ${prefix} ${selectedRange.stage ?? ''}`.trim(),
       signalStatus: selectedRange.signalStatus ?? 'pending',
       setupFormedAt: selectedRange.setupFormedAt ?? selectedRange.formedAt ?? null,
@@ -1241,7 +1239,6 @@ function getAvailableSmcCandidate() {
       entry: active.entry,
       sl: active.slPrice,
       tp: active.tpPrice,
-      entryZone: smcEntryZone(active.engineKey ?? mode, active.fvgBottom, active.fvgTop),
       riskDist: active.riskDist,
       rr: active.rr ?? 3,
       label: isFilled ? `${prefix} 已觸價追蹤` : `${prefix} 待回踩掛單`,
@@ -5529,11 +5526,6 @@ function initPanelVisibilityControls() {
   applyVisibility();
 }
 
-function smcEntryZone(kind, lower, upper) {
-  if (!['smc', 'smc-bull', 'smc-bear'].includes(kind)) return null;
-  return Number.isFinite(lower) && Number.isFinite(upper) && lower <= upper ? { lower, upper } : null;
-}
-
 function buildSideSignalFromMatch(result) {
   if (!result || !result.pair) return null;
   const pip = pipSizes[result.pair] ?? 0.0001;
@@ -5557,7 +5549,6 @@ function buildSideSignalFromMatch(result) {
       sl,
       tp,
       rr,
-      entryZone: smcEntryZone(result.kind, result.lower, result.upper),
       title: patName,
       stageText: result.stageLabel || '',
       isLimit: signalStatus === 'pending',
@@ -5632,7 +5623,6 @@ function openSideCardFromCandidate(candidate) {
     sl: candidate.sl,
     tp: candidate.tp,
     rr,
-    entryZone: candidate.entryZone,
     title: candidate.label || getStrategyDisplayName(getStrategyMode()),
     stageText: '',
     isLimit: status === 'pending',
@@ -5722,77 +5712,6 @@ function syncLiveSideSignalState(sig, nowSec) {
   }
 }
 
-const minEntryNetRr = 1.20;
-let entryRangeSignal;
-
-function getLimitEntryRange({ entry, sl, tp, entryZone }, isBuy, spread, digits, quote, points) {
-  const scale = 10 ** digits;
-  const ceilTick = price => Math.ceil(price * scale - 1e-7);
-  const floorTick = price => Math.floor(price * scale + 1e-7);
-  const rrBoundary = sl + (tp - sl) / (1 + minEntryNetRr) + (isBuy ? -spread : spread);
-  const strategyLow = ceilTick(Math.max(isBuy ? entry : rrBoundary, entryZone?.lower ?? -Infinity));
-  const strategyHigh = floorTick(Math.min(isBuy ? rrBoundary : entry, entryZone?.upper ?? Infinity));
-  if (!Number.isFinite(strategyLow) || !Number.isFinite(strategyHigh) || strategyLow > strategyHigh) {
-    return { status: 'risk' };
-  }
-  if (!Number.isSafeInteger(points) || points < 0 || !Number.isFinite(quote) || quote <= 0) {
-    return { status: 'unknown', low: strategyLow / scale, high: strategyHigh / scale };
-  }
-  const brokerBoundary = isBuy ? floorTick(quote) - points : ceilTick(quote) + points;
-  const low = isBuy ? strategyLow : Math.max(strategyLow, brokerBoundary);
-  const high = isBuy ? Math.min(strategyHigh, brokerBoundary) : strategyHigh;
-  if (low > high) {
-    return { status: 'broker', low: strategyLow / scale, high: strategyHigh / scale, brokerPrice: brokerBoundary / scale };
-  }
-  return { status: 'available', low: low / scale, high: high / scale };
-}
-
-function renderLimitEntryRange(sig, status, isBuy, digits, spread, chartQuote) {
-  const box = $('ssc-entry-range');
-  box.hidden = status === 'historical' || replay.active;
-  if (box.hidden) return status === 'pending';
-  const isPending = status === 'pending';
-  $('ssc-entry-range-fields').hidden = !isPending;
-  const title = $('ssc-entry-range-value');
-  const detail = $('ssc-entry-range-detail');
-  if (!isPending) {
-    title.textContent = '目前無可掛價';
-    detail.textContent = status === 'expired' ? '訊號已失效。' : '訊號已觸價，原掛單價僅供對照。';
-    return false;
-  }
-
-  const distanceInput = $('ssc-broker-points');
-  const quoteInput = $('ssc-broker-quote');
-  if (entryRangeSignal !== sig) {
-    entryRangeSignal = sig;
-    distanceInput.value = readStorage(`fx_broker_points_${sig.pair}`, sig.pair === 'USD/CHF' ? '50' : '');
-    quoteInput.value = '';
-  }
-  const manualQuote = quoteInput.value !== '';
-  const quote = manualQuote ? quoteInput.valueAsNumber : chartQuote;
-  const points = distanceInput.valueAsNumber;
-  const range = getLimitEntryRange(sig, isBuy, spread, digits, quote, points);
-  const { low, high } = range;
-  const prices = range.status === 'risk' ? '' : (low === high ? low.toFixed(digits) : `${low.toFixed(digits)}～${high.toFixed(digits)}`);
-  const rrText = `含 STD 點差，淨風報至少 1:${minEntryNetRr.toFixed(2)}`;
-  const quoteText = manualQuote ? '依輸入的券商現價' : '依圖表現價估算，請以券商報價為準';
-  if (range.status === 'risk') {
-    title.textContent = '目前無可掛價';
-    detail.textContent = `進場區與風報門檻無交集（${rrText}）。`;
-  } else if (range.status === 'unknown') {
-    title.textContent = `策略區間 ${prices}`;
-    detail.textContent = `${rrText}。請確認券商最小距離及現價，以計算可掛區間。`;
-  } else {
-    title.textContent = range.status === 'available' ? `可掛區間 ${prices}` : '目前無可掛價';
-    detail.textContent = `${rrText} · ${points} 券商點 = ${(points / 10 ** digits).toFixed(digits)} · ${quoteText}。`;
-    if (range.status === 'broker') {
-      detail.textContent += ` 掛單價需${isBuy ? '不高於' : '不低於'} ${range.brokerPrice.toFixed(digits)}，與策略區間 ${prices} 無交集。`;
-    }
-  }
-  const displayedEntry = Number(sig.entry.toFixed(digits));
-  return ['available', 'unknown'].includes(range.status) && displayedEntry >= low && displayedEntry <= high;
-}
-
 function renderSignalSideCard() {
   const stageEl = $('chart-stage');
   const cardEl = $('signal-side-card');
@@ -5861,12 +5780,12 @@ function renderSignalSideCard() {
         const remBrief = formatRemainingBrief(sig.expiresAt, nowSec, stepSec);
         bannerDetailEl.textContent = `⏳ 到期時間 ${expClock}（${remBrief}，逾時未成交請撤單）`;
       } else {
-        bannerDetailEl.textContent = '尚未觸及進場位，請確認下方的可掛區間';
+        bannerDetailEl.textContent = '尚未觸及進場位，可依下方金額掛限價單與硬停損';
       }
     } else if (isFreshEntry) {
       const tClock = Number.isFinite(sig.touchedAt) ? `${formatClockShort(sig.touchedAt, nowSec)} ` : '';
-      bannerTitleEl.textContent = '🟠 剛觸價 · 請確認券商成交狀態';
-      bannerDetailEl.textContent = `${tClock}圖表已碰觸進場位。若券商已有掛單，請查看是否成交。`;
+      bannerTitleEl.textContent = '🟠 剛觸價 · 仍在進場區（未跑開，可進場）';
+      bannerDetailEl.textContent = `${tClock}剛碰觸進場位且尚未大幅彈出（非二次回測），可視現價市價或貼近進場位承接並嚴守硬停損`;
     } else if (isTracking) {
       const tClock = Number.isFinite(sig.touchedAt) ? `${formatClockShort(sig.touchedAt, nowSec)} ` : '';
       bannerTitleEl.textContent = '⚠️ 已觸價追蹤中 · 請勿照舊價重掛';
@@ -5887,6 +5806,7 @@ function renderSignalSideCard() {
   if (capBarEl) capBarEl.hidden = isLockedOrder;
   if (boxUEl) boxUEl.hidden = isLockedOrder;
   if (trackBoxEl) trackBoxEl.hidden = !isLockedOrder;
+  if (entryCopyBtn) entryCopyBtn.hidden = !isPending;
 
   const equityInput = $('ssc-equity-input');
   const levSelect = $('ssc-lev-select');
@@ -5948,8 +5868,6 @@ function renderSignalSideCard() {
   $('ssc-entry-val').textContent = entry.toFixed(digits);
   const currentBar = selection?.pair === pair ? bars.at(-1) : null;
   const liveClose = currentBar && Number.isFinite(currentBar.close) ? currentBar.close : null;
-  const canCopyEntry = renderLimitEntryRange(sig, effStatus, isBuy, digits, spread, liveClose);
-  if (entryCopyBtn) entryCopyBtn.hidden = !canCopyEntry;
   if (liveClose != null) {
     const diffPips = Math.abs(liveClose - entry) / pip;
     $('ssc-entry-sub').textContent = isPending
@@ -6135,11 +6053,6 @@ function initSignalSideCard() {
   equityInput?.addEventListener('input', savePrefsAndRender);
   levSelect?.addEventListener('change', savePrefsAndRender);
   riskSelect?.addEventListener('change', savePrefsAndRender);
-  $('ssc-broker-quote').addEventListener('input', renderSignalSideCard);
-  $('ssc-broker-points').addEventListener('input', (event) => {
-    if (entryRangeSignal) writeStorage(`fx_broker_points_${entryRangeSignal.pair}`, event.target.value);
-    renderSignalSideCard();
-  });
 
   closeBtn?.addEventListener('click', () => {
     sideCardOpen = false;

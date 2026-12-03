@@ -498,8 +498,6 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 .ssc-sub { font-size: .73rem; color: #52657c; font-weight: 600; line-height: 1.35; }
 .ssc-sub-good { color: #087a67; font-weight: 750; }
 .ssc-sub-bad { color: #b53247; font-weight: 750; }
-.ssc-entry-range { display: grid; gap: 4px; margin-top: 5px; padding-top: 6px; border-top: 1px solid #dfe7f2; }
-.ssc-entry-range-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .ssc-cap-warn { margin-top: 2px; font-size: .7rem; font-weight: 750; color: #b45309; }
 .ssc-news-warn { padding: 7px 9px; border-radius: 8px; background: #fef2f2; border: 1px solid #f5a3ad; color: #be123c; font-size: .73rem; font-weight: 750; line-height: 1.4; }
 
