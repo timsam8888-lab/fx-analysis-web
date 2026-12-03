@@ -43,21 +43,21 @@ function computeDailyRotation(snap, listedPairs, style = 'steady', {
   const requiredPairs = new Set(required.map(job => job.pair));
   const styleConfig = {
     steady: {
-      primaryRrs: ['1', '1.5'],
+      primaryRrs: ['1', '1.3', '1.5'],
       fallbackRrs: ['2'],
-      minWr: { 1: 55, 1.5: 45, 2: 50, 3: 40 },
+      minWr: { 1: 55, 1.3: 50, 1.5: 45, 2: 50, 3: 40 },
       wrWeight: 0.04,
     },
     balanced: {
-      primaryRrs: ['1', '1.5', '2', '3'],
+      primaryRrs: ['1', '1.3', '1.5', '2', '3'],
       fallbackRrs: [],
-      minWr: { 1: 55, 1.5: 45, 2: 38, 3: 30 },
+      minWr: { 1: 55, 1.3: 50, 1.5: 45, 2: 38, 3: 30 },
       wrWeight: 0.02,
     },
     aggressive: {
       primaryRrs: ['2', '3'],
-      fallbackRrs: ['1.5'],
-      minWr: { 1: 55, 1.5: 45, 2: 35, 3: 28 },
+      fallbackRrs: ['1.3', '1.5'],
+      minWr: { 1: 55, 1.3: 50, 1.5: 45, 2: 35, 3: 28 },
       wrWeight: 0.005,
     },
   };
