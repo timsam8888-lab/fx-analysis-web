@@ -310,7 +310,7 @@
 
     rotPrimaryEl.replaceChildren();
     const formatR = value => Number.isFinite(value) ? `${value > 0 ? '+' : ''}${value.toFixed(2)}R` : '—';
-    const displayed = [...plan.required.filter(item => item.wr72 > winRateAbove), ...plan.primary];
+    const displayed = [...plan.required, ...plan.primary];
     if (!displayed.length) {
       const emptyMsg = make('p', '目前沒有符合顯示門檻的方案。');
       emptyMsg.className = 'range-scan-status';
@@ -330,6 +330,12 @@
         pairSpan.className = 'smart-rot-pair';
         card.append(pairSpan);
         for (const item of items) {
+          if (item.tier === 'required' && !(item.wr72 > winRateAbove)) {
+            const scanStatus = make('span', `固定掃描 · ${item.stratLabel} · 1:${item.rr}`);
+            scanStatus.className = 'smart-rot-metrics';
+            card.append(scanStatus);
+            continue;
+          }
           const block = make('span', '');
           block.className = 'smart-rot-strategy';
           const top = make('span', '');
