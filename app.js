@@ -5824,9 +5824,11 @@ function renderSideCardWinRate(sig) {
   stat.hidden = sig.signalStatus === 'historical';
   if (stat.hidden) return;
   const row = window.StrategyPerformance?.get72h(sig.pair, sig.method, sig.rr);
-  stat.textContent = row?.closed > 0 && Number.isFinite(row.wins)
-    ? `72h 回測勝率 ${(100 * row.wins / row.closed).toFixed(1)}%（${row.closed} 筆已平倉 · 5 分 K）`
-    : row ? '72h 回測勝率 — 無已平倉樣本（5 分 K）' : '72h 回測勝率 — 無對應資料（5 分 K）';
+  const hasSample = row?.closed > 0 && Number.isFinite(row.wins);
+  $('ssc-win-rate-value').textContent = hasSample ? `${(100 * row.wins / row.closed).toFixed(1)}%` : '—';
+  $('ssc-win-rate-detail').textContent = hasSample
+    ? `${row.closed} 筆已平倉 · 5 分 K`
+    : row ? '無已平倉樣本 · 5 分 K' : '無對應資料 · 5 分 K';
 }
 
 window.addEventListener('fx-rotation-updated', () => {
