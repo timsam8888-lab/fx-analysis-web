@@ -1,24 +1,24 @@
 {
   "version": 1,
-  "generatedAt": 1796264908,
-  "cutoff": 1796264700,
+  "generatedAt": 1796273271,
+  "cutoff": 1796273100,
   "provider": "OANDA（TradingView）",
   "latestBars": {
-    "USD/JPY": 1796264700,
-    "GBP/USD": 1796264700,
-    "USD/CAD": 1796264700,
-    "AUD/USD": 1796264700,
-    "USD/CHF": 1796264700,
-    "USD/HKD": 1796264700,
-    "USD/SGD": 1796264700,
-    "AUD/JPY": 1796264700,
-    "GBP/AUD": 1796264700,
-    "EUR/GBP": 1796264700,
-    "USD/MXN": 1796264700,
-    "NZD/USD": 1796264700,
-    "USD/SEK": 1796264700,
-    "XAU/USD": 1796264700,
-    "XAG/USD": 1796264700
+    "USD/JPY": 1796273100,
+    "GBP/USD": 1796273100,
+    "USD/CAD": 1796273100,
+    "AUD/USD": 1796273100,
+    "USD/CHF": 1796273100,
+    "USD/HKD": 1796273100,
+    "USD/SGD": 1796273100,
+    "AUD/JPY": 1796273100,
+    "GBP/AUD": 1796273100,
+    "EUR/GBP": 1796273100,
+    "USD/MXN": 1796273100,
+    "NZD/USD": 1796273100,
+    "USD/SEK": 1796273100,
+    "XAU/USD": 1796273100,
+    "XAG/USD": 1796273100
   },
   "settings": {
     "balance": 100,
@@ -2430,11 +2430,11 @@
           },
           "3": {
             "filled": 2,
-            "closed": 1,
-            "open": 1,
+            "closed": 2,
+            "open": 0,
             "wins": 1,
-            "net": 0.03356,
-            "netR": 0.8
+            "net": -0.016691,
+            "netR": -0.4
           },
           "5": {
             "filled": 1,
@@ -3086,11 +3086,11 @@
           },
           "3": {
             "filled": 2,
-            "closed": 1,
-            "open": 1,
+            "closed": 2,
+            "open": 0,
             "wins": 1,
-            "net": 0.03356,
-            "netR": 0.8
+            "net": -0.016691,
+            "netR": -0.4
           },
           "5": {
             "filled": 1,
@@ -3742,11 +3742,11 @@
           },
           "3": {
             "filled": 2,
-            "closed": 1,
-            "open": 1,
+            "closed": 2,
+            "open": 0,
             "wins": 1,
-            "net": 0.03356,
-            "netR": 0.8
+            "net": -0.016691,
+            "netR": -0.4
           },
           "5": {
             "filled": 1,
