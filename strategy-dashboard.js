@@ -24,6 +24,8 @@
   const when = seconds => clock.format(seconds * 1000);
   const empty = () => ({ filled: 0, wins: 0, closed: 0, open: 0, net: 0, netR: 0 });
   const percent = row => row.closed ? (100 * row.wins / row.closed).toFixed(1) + '%' : '—';
+  const netRText = row => row.closed && Number.isFinite(row.netR)
+    ? `淨 ${row.netR > 0 ? '+' : ''}${row.netR.toFixed(2)}R` : '';
   const make = (type, text) => Object.assign(document.createElement(type), { textContent: text });
   let snapshot;
   let busy = false;
@@ -140,6 +142,7 @@
           result.dataset.profit = entry.displayNet > 0 ? 'positive' : entry.displayNet < 0 ? 'negative' : 'flat';
           item.append(make('b', '方案' + labels[entry.id]), ' ', result,
             make('span', `${entry.closed} 筆已平倉 · 勝率 ${percent(entry)}`));
+          if (netRText(entry)) item.append(make('span', netRText(entry)));
           list.append(item);
         }
         td.append(list);
@@ -160,6 +163,7 @@
     const value = make('strong', row.closed ? profit(netVal) : '—');
     value.dataset.profit = netVal > 0 ? 'positive' : netVal < 0 ? 'negative' : 'flat';
     td.append(value, make('span', `${row.filled} 筆 · 勝率 ${percent(row)}`));
+    if (netRText(row)) td.append(make('span', netRText(row)));
     if (row.open) td.append(make('span', `${row.open} 筆未平倉`));
   }
 

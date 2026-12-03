@@ -30,7 +30,7 @@ const strategies = {
   6: 'backtestDonchianCompressionStrategy',
 };
 const intervals = [24, 48, 72];
-const rrTargets = [1, 1.5, 2, 3];
+const rrTargets = [1, 1.3, 1.5, 2, 3];
 const margin = 0.1;
 const leverage = 500;
 const notional = margin * leverage;
