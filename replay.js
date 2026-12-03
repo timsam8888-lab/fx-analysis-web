@@ -222,7 +222,8 @@
 
   function calcPnlUsd(pair, dir, entry, exit, lots) {
     const pip = pipOf(pair);
-    const pips = ((exit - entry) * (dir === 'buy' ? 1 : -1)) / pip;
+    const spread = backtestSpreads[pair] ?? pip;
+    const pips = ((exit - entry) * (dir === 'buy' ? 1 : -1) - spread) / pip;
     return pips * pipValuePerLotUsd(pair, exit || entry) * lots;
   }
 
@@ -772,7 +773,7 @@
       isMetal,
       peerData: peerCut,
       pipSize: pipOf(),
-      spread: pipOf(),
+      spread: backtestSpreads[state.pair] ?? pipOf(),
       includeArchive: false,
       rr: state.rrRatio,
     };
@@ -1043,17 +1044,18 @@
     const tpDist = Number.isFinite(tp) ? Math.abs(tp - entry) : slDist * state.rrRatio;
     const slPips = slDist / pip;
     const tpPips = tpDist / pip;
+    const spreadPips = (backtestSpreads[state.pair] ?? pip) / pip;
     const pipVal = pipValuePerLotUsd(state.pair, entry);
     const targetRiskU = equity * (riskPct / 100);
-    let lots = Math.max(0.01, Math.round((targetRiskU / Math.max(0.01, slPips * pipVal)) * 100) / 100);
+    let lots = Math.max(0.01, Math.round((targetRiskU / Math.max(0.01, (slPips + spreadPips) * pipVal)) * 100) / 100);
     let marginU = calcMarginUsd(state.pair, entry, lots, leverage);
     const maxSafeMargin = equity * 0.9;
     if (marginU > maxSafeMargin && marginU > 0) {
       lots = Math.max(0.01, Math.floor((lots * (maxSafeMargin / marginU)) * 100) / 100);
       marginU = calcMarginUsd(state.pair, entry, lots, leverage);
     }
-    const riskU = slPips * pipVal * lots;
-    const rewardU = tpPips * pipVal * lots;
+    const riskU = (slPips + spreadPips) * pipVal * lots;
+    const rewardU = (tpPips - spreadPips) * pipVal * lots;
     const notionalU = marginU * leverage;
     return { valid: true, entry, sl, tp, lots, marginU, notionalU, riskU, rewardU };
   }

@@ -184,10 +184,6 @@ const pipSizes = {
   'USD/JPY': 0.01, 'AUD/JPY': 0.01,
   'XAU/USD': 0.01, 'XAG/USD': 0.001,
 };
-const backtestSpreads = {
-  'EUR/USD': 0.00008, 'USD/JPY': 0.010, 'GBP/USD': 0.00010, 'AUD/JPY': 0.012, 'GBP/AUD': 0.00018,
-  'XAU/USD': 0.20, 'XAG/USD': 0.015,
-};
 const krakenPairs = {
   'EUR/USD': 'EURUSD', 'GBP/USD': 'GBPUSD', 'USD/CAD': 'USDCAD',
   'AUD/USD': 'AUDUSD', 'USD/CHF': 'USDCHF',
@@ -5824,8 +5820,9 @@ function renderSignalSideCard() {
   const tp = sig.tp;
   const slDist = Math.max(pip * 0.5, Math.abs(entry - sl));
   const tpDist = Math.max(pip * 0.5, Math.abs(tp - entry));
-  const slFrac = entry > 0 ? slDist / entry : 0;
-  const tpFrac = entry > 0 ? tpDist / entry : 0;
+  const spread = backtestSpreads[pair] ?? pip;
+  const slFrac = entry > 0 ? (slDist + spread) / entry : 0;
+  const tpFrac = entry > 0 ? (tpDist - spread) / entry : 0;
 
   const rawNotionalU = slFrac > 0 ? targetRiskU / slFrac : 0;
   const rawMarginU = rawNotionalU / leverage;
@@ -5841,7 +5838,7 @@ function renderSignalSideCard() {
   const slPips = slDist / pip;
   const tpPips = tpDist / pip;
   const pipVal = pipValuePerLotUsd(pair, entry);
-  const mtLots = Math.max(0.01, Math.round((actualRiskU / Math.max(0.01, slPips * pipVal)) * 100) / 100);
+  const mtLots = Math.max(0.01, Math.round((actualRiskU / Math.max(0.01, (slPips + spread / pip) * pipVal)) * 100) / 100);
 
   const entryLabelEl = $('ssc-entry-label');
   const entryModeEl = $('ssc-entry-mode');
@@ -5927,12 +5924,12 @@ function renderSignalSideCard() {
   $('ssc-tp-val').textContent = tp.toFixed(digits);
   $('ssc-tp-sub').textContent = isLockedOrder
     ? `原目標距離 +${tpPips.toFixed(1)} 點（+${rrDisp} 停利參考）`
-    : `預計獲利 +${actualRewardU.toFixed(2)} u（+${actualRewardPct.toFixed(1)}% · +${tpPips.toFixed(1)} 點）`;
+    : `停利淨損益 ${formatUsdSigned(actualRewardU)}（${actualRewardPct.toFixed(1)}% · 目標距離 ${tpPips.toFixed(1)} 點）`;
 
   $('ssc-sl-val').textContent = sl.toFixed(digits);
   $('ssc-sl-sub').textContent = isLockedOrder
     ? `原防守距離 −${slPips.toFixed(1)} 點（−1R 硬停損參考）`
-    : `最大虧損 −${actualRiskU.toFixed(2)} u（−${actualRiskPct.toFixed(1)}% · −${slPips.toFixed(1)} 點）`;
+    : `估計停損 −${actualRiskU.toFixed(2)} u（−${actualRiskPct.toFixed(1)}% · −${slPips.toFixed(1)} 點）`;
 
   const newsWarnEl = $('ssc-news-warn');
   if (newsWarnEl) {

@@ -10,7 +10,7 @@ const engine = vm.createContext({});
 vm.runInContext(fs.readFileSync(join(root, 'range-scan.js'), 'utf8'), engine);
 const app = fs.readFileSync(join(root, 'app.js'), 'utf8');
 const config = vm.createContext({});
-for (const name of ['pipSizes', 'backtestSpreads']) {
+for (const name of ['pipSizes']) {
   const declaration = app.match(new RegExp(`const ${name} = \\{[\\s\\S]*?\\n\\};`));
   assert(declaration, `Missing ${name} in app.js`);
   vm.runInContext(declaration[0], config);
@@ -74,13 +74,15 @@ function pnl(pair, trade) {
   return notional * move * quoteUsd / baseUsd;
 }
 
+const stdSpreads = vm.runInContext('backtestSpreads', engine);
 const byRr = {};
 for (const targetRr of rrTargets) {
   const rrWindows = Object.fromEntries(intervals.map(hours => [hours, {}]));
   for (const pair of pairs) {
     const isMetal = pair.startsWith('XA');
     const pipSize = configPip(pair);
-    const spread = vm.runInContext('backtestSpreads', config)[pair] ?? pipSize;
+    const spread = stdSpreads[pair];
+    assert(Number.isFinite(spread) && spread > 0, `Missing STD spread for ${pair}`);
     const options = { rr: targetRr, pipSize, spread, killzoneOnly: true, isMetal };
     for (const hours of intervals) rrWindows[hours][pair] = {};
     for (const [id, method] of Object.entries(strategies)) {
@@ -119,7 +121,7 @@ const snapshot = {
   cutoff,
   provider: input.provider,
   latestBars,
-  settings: { balance: 100, margin, leverage, notional, rr, rrTargets, step },
+  settings: { balance: 100, margin, leverage, notional, rr, rrTargets, step, spreadProfile: 'std-2026-12-03', spreads: stdSpreads },
   windows: byRr[String(rr)],
   byRr,
 };
