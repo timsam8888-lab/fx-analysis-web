@@ -213,7 +213,7 @@
     $('strategy-settings').textContent = `${sizingDesc} · 固定停利 1:${activeRr} · ${snapshot.provider} 五分 K`;
     const spreadList = $('strategy-spreads');
     spreadList.textContent = spreadProfile === 'std-2026-12-03'
-      ? 'STD 點差（Ask − Bid，價格單位） · ' + [...listedPairs].map(pair => pair + ' ' + spreads[pair]).join('／')
+      ? 'STD 點差（Ask − Bid，價格單位） · ' + [...listedPairs].map(pair => pair + ' ' + (spreads[pair] ?? '—') + (snapshot.settings.estimatedSpreadPairs?.includes(pair) ? '（估）' : '')).join('／')
       : '這份備援報表使用舊點差，STD 報表更新中。';
     $('strategy-window-caption').textContent = `${when(snapshot.cutoff - hours * 3600)} 至 ${when(snapshot.cutoff)}（台灣時間）`;
     const age = Date.now() / 1000 - snapshot.generatedAt;

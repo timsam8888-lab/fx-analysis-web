@@ -1,5 +1,5 @@
 'use strict';
-importScripts('./range-scan.js?v=20261203std', './daily-rotation.js?v=20261203');
+importScripts('./range-scan.js?v=20261203fx36', './daily-rotation.js?v=20261203');
 
 const stepByInterval = { '1m': 60, '3m': 180, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400 };
 const peers = { 'GBP/USD': 'EUR/USD', 'XAU/USD': 'XAG/USD', 'XAG/USD': 'XAU/USD' };
@@ -49,7 +49,7 @@ function closedWindow(bars, cutoff, step, maxBars, startTime) {
 }
 
 function optionsFor(pair, rr) {
-  const pipSize = pipSizes[pair] ?? 0.0001;
+  const pipSize = pipSizes[pair] ?? (pair.endsWith('/JPY') ? 0.01 : 0.0001);
   return { rr, pipSize, spread: backtestSpreads[pair] ?? pipSize, isMetal: pair.startsWith('XA'), killzoneOnly: true };
 }
 

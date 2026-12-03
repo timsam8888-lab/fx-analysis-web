@@ -172,6 +172,26 @@ const replayPauseHitToggle = $('replay-pause-hit');
 const replayPatternBadgesEl = $('replay-pattern-badges');
 
 const quoteDigits = {
+  'AUD/CAD': 5,
+  'AUD/CHF': 5,
+  'AUD/NZD': 5,
+  'CAD/CHF': 5,
+  'CAD/JPY': 3,
+  'CHF/JPY': 3,
+  'EUR/CAD': 5,
+  'EUR/JPY': 3,
+  'EUR/NZD': 5,
+  'GBP/CAD': 5,
+  'GBP/CHF': 5,
+  'GBP/JPY': 3,
+  'GBP/NZD': 5,
+  'NZD/CAD': 5,
+  'NZD/CHF': 5,
+  'NZD/JPY': 3,
+  'USD/CNH': 5,
+  'USD/NOK': 5,
+  'USD/PLN': 5,
+  'USD/ZAR': 5,
   'EUR/USD': 5, 'USD/JPY': 3,
   'GBP/USD': 5, 'USD/CAD': 5, 'AUD/USD': 5,
   'USD/CHF': 5, 'USD/HKD': 5, 'USD/SGD': 5,
@@ -181,6 +201,11 @@ const quoteDigits = {
 };
 const metalPairs = new Set(['XAU/USD', 'XAG/USD']);
 const pipSizes = {
+  'CAD/JPY': 0.01,
+  'CHF/JPY': 0.01,
+  'EUR/JPY': 0.01,
+  'GBP/JPY': 0.01,
+  'NZD/JPY': 0.01,
   'USD/JPY': 0.01, 'AUD/JPY': 0.01,
   'XAU/USD': 0.01, 'XAG/USD': 0.001,
 };
@@ -189,6 +214,26 @@ const krakenPairs = {
   'AUD/USD': 'AUDUSD', 'USD/CHF': 'USDCHF',
 };
 const oandaInstruments = {
+  'AUD/CAD': 'AUD_CAD',
+  'AUD/CHF': 'AUD_CHF',
+  'AUD/NZD': 'AUD_NZD',
+  'CAD/CHF': 'CAD_CHF',
+  'CAD/JPY': 'CAD_JPY',
+  'CHF/JPY': 'CHF_JPY',
+  'EUR/CAD': 'EUR_CAD',
+  'EUR/JPY': 'EUR_JPY',
+  'EUR/NZD': 'EUR_NZD',
+  'GBP/CAD': 'GBP_CAD',
+  'GBP/CHF': 'GBP_CHF',
+  'GBP/JPY': 'GBP_JPY',
+  'GBP/NZD': 'GBP_NZD',
+  'NZD/CAD': 'NZD_CAD',
+  'NZD/CHF': 'NZD_CHF',
+  'NZD/JPY': 'NZD_JPY',
+  'USD/CNH': 'USD_CNH',
+  'USD/NOK': 'USD_NOK',
+  'USD/PLN': 'USD_PLN',
+  'USD/ZAR': 'USD_ZAR',
   'EUR/USD': 'EUR_USD', 'USD/JPY': 'USD_JPY', 'GBP/USD': 'GBP_USD',
   'USD/CAD': 'USD_CAD', 'AUD/USD': 'AUD_USD', 'USD/CHF': 'USD_CHF',
   'USD/HKD': 'USD_HKD', 'USD/SGD': 'USD_SGD', 'EUR/GBP': 'EUR_GBP', 'AUD/JPY': 'AUD_JPY', 'GBP/AUD': 'GBP_AUD',
@@ -196,6 +241,26 @@ const oandaInstruments = {
   'XAU/USD': 'XAU_USD', 'XAG/USD': 'XAG_USD',
 };
 const demoPrices = {
+  'AUD/CAD': 0.90411,
+  'AUD/CHF': 0.5641,
+  'AUD/NZD': 1.11864,
+  'CAD/CHF': 0.62393,
+  'CAD/JPY': 110.60606,
+  'CHF/JPY': 177.27273,
+  'EUR/CAD': 1.47945,
+  'EUR/JPY': 163.63636,
+  'EUR/NZD': 1.83051,
+  'GBP/CAD': 1.78082,
+  'GBP/CHF': 1.11111,
+  'GBP/JPY': 196.9697,
+  'GBP/NZD': 2.20339,
+  'NZD/CAD': 0.80822,
+  'NZD/CHF': 0.50427,
+  'NZD/JPY': 89.39394,
+  'USD/CNH': 7.14286,
+  'USD/NOK': 10.6383,
+  'USD/PLN': 4.0,
+  'USD/ZAR': 18.18182,
   'EUR/USD': 1.08, 'USD/JPY': 145,
   'GBP/USD': 1.27, 'USD/CAD': 1.36, 'AUD/USD': 0.66,
   'USD/CHF': 0.88, 'USD/HKD': 7.8, 'USD/SGD': 1.32,
@@ -4778,7 +4843,7 @@ createPatternScanner({
   needsPeer: false,
   resolveKinds: (pattern) => (pattern === 'all-fx-strat' ? fxStrategyPatternKinds : [pattern]),
   nounLabel: '外匯策略訊號',
-  idleStatusText: '專掃 13 組外匯貨幣對：僅推播「尚未觸價、仍有效」之限價掛單並附到期時間；已觸價或失效訊號收合追蹤防誤掛。',
+  idleStatusText: '掃描清單內的外匯貨幣對：僅推播「尚未觸價、仍有效」之限價掛單並附到期時間；已觸價或失效訊號收合追蹤防誤掛。',
 });
 
 createPatternScanner({
@@ -4812,7 +4877,7 @@ createPatternScanner({
   needsPeer: false,
   resolveKinds: (pattern) => (pattern === 'all-basic' || pattern === 'all' ? basicPatternKinds : [pattern]),
   nounLabel: '基礎型態',
-  idleStatusText: '使用已收盤 K 線掃描 15 組商品剛成形的基礎技術型態：橫盤箱型、上升／下降三角形、破底翻／破頂翻、回後買上漲（點選自動畫出支撐壓力與滿足點）。',
+  idleStatusText: '使用已收盤 K 線掃描 36 組商品剛成形的基礎技術型態：橫盤箱型、上升／下降三角形、破底翻／破頂翻、回後買上漲（點選自動畫出支撐壓力與滿足點）。',
 });
 
 function initSmartRotationScanner() {

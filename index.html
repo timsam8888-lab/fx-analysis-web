@@ -6,13 +6,13 @@
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
   <link rel="stylesheet" href="./style.css?v=20261203top2">
-  <script defer src="./instruments.js?v=20261203"></script>
+  <script defer src="./instruments.js?v=20261203fx36"></script>
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261203std"></script>
+  <script defer src="./range-scan.js?v=20261203fx36"></script>
   <script defer src="./macro-calendar.js?v=20261202pairs"></script>
-  <script defer src="./app.js?v=20261203metalorb"></script>
+  <script defer src="./app.js?v=20261203fx36"></script>
   <script defer src="./daily-rotation.js?v=20261203above50"></script>
-  <script defer src="./strategy-dashboard.js?v=20261203above60"></script>
+  <script defer src="./strategy-dashboard.js?v=20261203fx36"></script>
 </head>
 <body>
   <header class="site-header">
@@ -174,7 +174,7 @@
       <div id="strategy-winners" class="strategy-winners"></div>
       <div class="strategy-filters">
         <label>商品範圍
-          <select id="strategy-scope"><option value="all">15 個商品</option><option value="scanner">按現行掃描分組</option><option value="fx">外匯</option><option value="metal">黃金／白銀</option></select>
+          <select id="strategy-scope"><option value="all">36 個商品</option><option value="scanner">按現行掃描分組</option><option value="fx">外匯</option><option value="metal">黃金／白銀</option></select>
         </label>
         <label>停利盈虧比
           <select id="strategy-rr"><option value="1">1 : 1</option><option value="1.5" selected>1 : 1.5</option><option value="2">1 : 2</option><option value="3">1 : 3</option></select>
@@ -248,7 +248,7 @@
           <label class="indicator scan-popup-label" title="網頁在背景時彈出系統桌面通知（停留不自動消失），點擊通知立即跳回本頁並開啟該商品圖表"><input type="checkbox" id="strat-scan-popup" checked>背景跳出通知 <span class="scan-notif-badge" data-notif-badge></span></label>
         </div>
       </div>
-      <p id="strat-scan-status" class="range-scan-status" role="status">專掃 13 組外匯貨幣對：僅推播「尚未觸價、仍有效」之限價掛單並附到期時間；已觸價或失效訊號收合追蹤防誤掛。</p>
+      <p id="strat-scan-status" class="range-scan-status" role="status">專掃 34 組外匯貨幣對：僅推播「尚未觸價、仍有效」之限價掛單並附到期時間；已觸價或失效訊號收合追蹤防誤掛。</p>
       <ul id="strat-scan-results" class="range-scan-results" aria-label="外匯專屬策略掃描結果" hidden></ul>
     </section>
     <section class="range-scan metal-strat-scan" aria-labelledby="metal-scan-heading">
@@ -322,7 +322,7 @@
           <label class="indicator"><input type="checkbox" id="range-scan-sound" checked>提示音</label>
         </div>
       </div>
-      <p id="range-scan-status" class="range-scan-status" role="status">使用已收盤 K 線掃描 15 組商品剛成形的基礎技術型態：橫盤箱型、上升／下降三角形、破底翻／破頂翻、回後買上漲（點選自動畫出支撐壓力與滿足點）。</p>
+      <p id="range-scan-status" class="range-scan-status" role="status">使用已收盤 K 線掃描 36 組商品剛成形的基礎技術型態：橫盤箱型、上升／下降三角形、破底翻／破頂翻、回後買上漲（點選自動畫出支撐壓力與滿足點）。</p>
       <ul id="range-scan-results" class="range-scan-results" aria-label="基礎技術分析掃描結果" hidden></ul>
     </section>
     <section class="workspace" aria-label="外匯行情圖表">
@@ -766,7 +766,7 @@
               <h3>開啟「外匯／金銀專屬智慧篩選」</h3>
               <p>最上方依資產脾氣分為三座獨立掃描器：<strong>「FX 外匯專屬（方案一／三／六）」</strong>、<strong>「金銀貴金屬專屬（方案二／四／五）」</strong>與<strong>「經典技術分析掃描」</strong>。</p>
               <ul>
-                <li>外匯巡檢 13 組貨幣對；金銀同步對照 <code>XAU/USD</code> ⇄ <code>XAG/USD</code> 雙生走勢。</li>
+                <li>外匯巡檢 34 組貨幣對；金銀同步對照 <code>XAU/USD</code> ⇄ <code>XAG/USD</code> 雙生走勢。</li>
                 <li>自動<strong>剔除冷盤連敗商品</strong>，且每一筆結果皆清楚標出<strong>進場價、停損 SL 與停利 TP（3R／3.5R）</strong>。</li>
               </ul>
             </article>
@@ -837,7 +837,7 @@
               <h3>★ 外匯 vs 貴金屬雙軌專屬智慧篩選（零未來函數 · 含冷盤熔斷）</h3>
               <p>避免「把過多同質策略塞在一起追運氣噪音」，系統依外匯與貴金屬截然不同的微結構拆分為兩組獨立三核引擎，每筆進場前僅依最近 <code>4／6 筆</code> 已結算影子帳本動態派駐：</p>
               <ul>
-                <li><strong>FX 外匯專屬三核（13 組貨幣對）</strong>：<code>方案一 SMC 獵殺 (3R)</code> ⇄ <code>方案三 三重 ST 共振 (3R)</code> ⇄ <code>方案六 唐奇安窄幅壓縮回踩 (3.5R)</code>。</li>
+                <li><strong>FX 外匯專屬三核（34 組貨幣對）</strong>：<code>方案一 SMC 獵殺 (3R)</code> ⇄ <code>方案三 三重 ST 共振 (3R)</code> ⇄ <code>方案六 唐奇安窄幅壓縮回踩 (3.5R)</code>。</li>
                 <li><strong>金銀貴金屬專屬三核（XAU/USD、XAG/USD）</strong>：<code>方案二 亞盤箱型 ORB (3R)</code> ⇄ <code>方案四 金銀雙生 SMT 背離＋CISD (3.5R)</code> ⇄ <code>方案五 關鍵區長影線拒絕 001B (3.5R)</code>。</li>
               </ul>
             </article>
@@ -940,8 +940,8 @@
             <article class="guide-card">
               <h3>📡 四種資料來源差異</h3>
               <ul>
-                <li><strong>自動行情（預設推薦）</strong>：可使用 <code>biquote</code> 查看全部 15 組商品；若已設定 Twelve Data 金鑰，系統會優先嘗試該來源。</li>
-                <li><strong>全站 15 組商品（13 組外匯 ＋ 黃金白銀）無限歷史回推</strong>：全部 15 組商品一開圖即自動補齊多日長歷史（如 5 分線預設 1,500 根）；直接把圖表<strong>往左拖曳到邊緣</strong>或按 <code>＋擴充歷史 K 棒</code>，皆可自動跨過週末休市無限往更早週／月補載！</li>
+                <li><strong>自動行情（預設推薦）</strong>：可使用 <code>biquote</code> 查看全部 36 組商品；若已設定 Twelve Data 金鑰，系統會優先嘗試該來源。</li>
+                <li><strong>36 組商品的歷史 K 棒</strong>：可往左拖曳或按「＋擴充歷史 K 棒」。可回推的範圍依商品與資料來源而定。</li>
               </ul>
             </article>
             <article class="guide-card">

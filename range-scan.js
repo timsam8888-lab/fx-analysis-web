@@ -7,7 +7,27 @@ const backtestSpreads = Object.freeze({
 });
 
 // Chart and replay order previews use indicative FX conversion for these crosses.
-const indicativeCrossBaseUsd = Object.freeze({ 'AUD/JPY': 0.66, 'GBP/AUD': 1.30 });
+const indicativeCrossBaseUsd = Object.freeze({
+  'AUD/CAD': 0.66,
+  'AUD/CHF': 0.66,
+  'AUD/JPY': 0.66,
+  'AUD/NZD': 0.66,
+  'CAD/CHF': 0.73,
+  'CAD/JPY': 0.73,
+  'CHF/JPY': 1.17,
+  'EUR/CAD': 1.08,
+  'EUR/GBP': 1.08,
+  'EUR/JPY': 1.08,
+  'EUR/NZD': 1.08,
+  'GBP/AUD': 1.3,
+  'GBP/CAD': 1.3,
+  'GBP/CHF': 1.3,
+  'GBP/JPY': 1.3,
+  'GBP/NZD': 1.3,
+  'NZD/CAD': 0.59,
+  'NZD/CHF': 0.59,
+  'NZD/JPY': 0.59,
+});
 
 'use strict';
 

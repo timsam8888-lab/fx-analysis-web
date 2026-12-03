@@ -18,7 +18,7 @@ for (const name of ['pipSizes']) {
 
 const pairs = require('../instruments.js').flatMap(([, instruments]) => instruments.map(([pair]) => pair));
 const peers = { 'GBP/USD': 'EUR/USD', 'XAU/USD': 'XAG/USD', 'XAG/USD': 'XAU/USD' };
-const conversionPairs = ['EUR/USD', 'GBP/USD', 'AUD/USD', 'USD/JPY'];
+const conversionPairs = ['EUR/USD', 'GBP/USD', 'AUD/USD', 'NZD/USD', 'USD/JPY', 'USD/CAD', 'USD/CHF'];
 // Reference candles support SMT and cross-rate conversion without adding ranked instruments.
 const requiredPairs = new Set([...pairs, ...Object.values(peers), ...conversionPairs]);
 const strategies = {
@@ -45,47 +45,62 @@ const series = {};
 const latestBars = {};
 for (const pair of requiredPairs) {
   const values = input.symbols[pair.replace('/', '')];
-  assert(Array.isArray(values), `Missing bars for ${pair}`);
+  if (!Array.isArray(values)) continue;
   const bars = values.filter(row => row[0] + step <= cutoff)
     .map(([time, open, high, low, close, volume = 0]) => ({ time, open, high, low, close, volume }));
-  assert(bars.length >= 1000 && bars[0].time <= cutoff - 72 * 3600, `History too short for ${pair}`);
+  if (bars.length < 1000 || bars[0].time > cutoff - 72 * 3600) continue;
   assert(bars.every((b, i) => b.time % step === 0 && [b.open, b.high, b.low, b.close].every(x => x > 0 && Number.isFinite(x))
     && b.low <= Math.min(b.open, b.close) && b.high >= Math.max(b.open, b.close) && (!i || b.time > bars[i - 1].time)),
   `Invalid or unordered OHLC bars for ${pair}`);
   series[pair] = bars;
 }
-const closeTimes = Object.values(series).map(bars => bars.at(-1).time + step);
-assert(Math.max(...closeTimes) - Math.min(...closeTimes) <= 6 * 3600, 'Some instruments appear to be stale');
-for (const pair of pairs) latestBars[pair] = series[pair].at(-1).time + step;
+const stdSpreads = vm.runInContext('backtestSpreads', engine);
+const newest = Math.max(...Object.values(series).map(bars => bars.at(-1).time));
+for (const pair of Object.keys(series)) {
+  if (newest - series[pair].at(-1).time > 6 * 3600) delete series[pair];
+}
+assert(Object.keys(stdSpreads).every(pair => series[pair]), 'Missing established instrument history');
 
-const rates = Object.fromEntries(conversionPairs.map(pair =>
-  [pair, new Map(series[pair].map(bar => [bar.time, bar]))]));
+function conversionPair(currency) {
+  return ['JPY', 'CHF', 'CAD'].includes(currency) ? 'USD/' + currency : currency + '/USD';
+}
+
+const rankedPairs = pairs.filter(pair => {
+  const [base, quote] = pair.split('/');
+  return series[pair] && (base === 'USD' || quote === 'USD'
+    || (series[conversionPair(base)] && series[conversionPair(quote)]));
+});
+for (const pair of rankedPairs) latestBars[pair] = series[pair].at(-1).time + step;
+function usdRate(currency, time, field) {
+  const pair = conversionPair(currency);
+  const bar = series[pair]?.findLast(row => row.time <= time);
+  const price = bar?.[field];
+  return pair.startsWith('USD/') ? 1 / price : price;
+}
 function pnl(pair, trade) {
   const [base, quote] = pair.split('/');
   const move = trade.rMultiple * trade.riskDist; // Strategy engine already deducts the configured spread.
   if (quote === 'USD') return notional * move / trade.entry;
   if (base === 'USD') return notional * move / trade.exit;
-  const baseUsd = rates[base + '/USD']?.get(trade.entryTime)?.open;
-  const quoteUsd = quote === 'JPY'
-    ? 1 / rates['USD/JPY'].get(trade.exitTime)?.close
-    : rates[quote + '/USD']?.get(trade.exitTime)?.close;
+  const baseUsd = usdRate(base, trade.entryTime, 'open');
+  const quoteUsd = usdRate(quote, trade.exitTime, 'close');
   assert(baseUsd > 0 && quoteUsd > 0, `Missing ${pair} conversion rate`);
   return notional * move * quoteUsd / baseUsd;
 }
 
-const stdSpreads = vm.runInContext('backtestSpreads', engine);
+const spreads = Object.fromEntries(pairs.map(pair => [pair, stdSpreads[pair] ?? configPip(pair)]));
 const byRr = {};
 for (const targetRr of rrTargets) {
   const rrWindows = Object.fromEntries(intervals.map(hours => [hours, {}]));
-  for (const pair of pairs) {
+  for (const pair of rankedPairs) {
     const isMetal = pair.startsWith('XA');
     const pipSize = configPip(pair);
-    const spread = stdSpreads[pair];
+    const spread = spreads[pair];
     assert(Number.isFinite(spread) && spread > 0, `Missing STD spread for ${pair}`);
     const options = { rr: targetRr, pipSize, spread, killzoneOnly: true, isMetal };
     for (const hours of intervals) rrWindows[hours][pair] = {};
     for (const [id, method] of Object.entries(strategies)) {
-      if (id === '4' && !peers[pair]) continue;
+      if (id === '4' && !series[peers[pair]]) continue;
       const args = id === '4' ? [series[pair], series[peers[pair]], options] : [series[pair], options];
       const result = engine[method](...args);
       const trades = result.trades.map(trade => {
@@ -120,9 +135,9 @@ const snapshot = {
   cutoff,
   provider: input.provider,
   latestBars,
-  settings: { balance: 100, margin, leverage, notional, rr, rrTargets, step, spreadProfile: 'std-2026-12-03', spreads: stdSpreads },
+  settings: { balance: 100, margin, leverage, notional, rr, rrTargets, step, spreadProfile: 'std-2026-12-03', spreads, estimatedSpreadPairs: pairs.filter(pair => !stdSpreads[pair]) },
   windows: byRr[String(rr)],
   byRr,
 };
 fs.writeFileSync(process.argv[3], JSON.stringify(snapshot, null, 2) + '\n');
-console.log(`Published ${pairs.length} instruments (${rrTargets.map(r => r + 'R').join('/')}) as of ${new Date(cutoff * 1000).toISOString()}`);
+console.log(`Published ${rankedPairs.length} instruments (${rrTargets.map(r => r + 'R').join('/')}) as of ${new Date(cutoff * 1000).toISOString()}`);

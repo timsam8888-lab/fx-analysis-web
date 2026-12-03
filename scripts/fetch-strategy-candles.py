@@ -4,16 +4,16 @@ import json
 import re
 import secrets
 import sys
+import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
 
 import websockets
 
-SYMBOLS = (
-    # EURUSD is a reference for GBP/USD SMT and EUR/GBP profit conversion.
-    'EURUSD', 'USDJPY', 'GBPUSD', 'USDCAD', 'AUDUSD', 'USDCHF', 'USDHKD',
-    'USDSGD', 'EURGBP', 'AUDJPY', 'GBPAUD', 'USDMXN', 'NZDUSD', 'USDSEK', 'XAUUSD', 'XAGUSD',
-)
+SYMBOLS = json.loads(subprocess.check_output(
+    ['node', '-p', "JSON.stringify(require('./instruments.js').flatMap(([, rows]) => rows.map(([pair]) => pair.replace('/', ''))))"],
+    cwd=Path(__file__).resolve().parent.parent,
+))
 ENDPOINT = 'wss://data.tradingview.com/socket.io/websocket'
 
 
@@ -77,11 +77,12 @@ async def collect(output):
                     return symbol, rows
                 except (OSError, RuntimeError, TimeoutError, websockets.WebSocketException) as error:
                     if attempt == 2:
-                        raise RuntimeError(f'Unable to load {symbol}') from error
+                        print(f'Unable to load {symbol}: {error}', file=sys.stderr, flush=True)
+                        return symbol, None
                     await asyncio.sleep(2 ** attempt)
 
     batches = await asyncio.gather(*(fetch(symbol) for symbol in SYMBOLS))
-    payload = {'provider': 'OANDA（TradingView）', 'fetchedAt': int(started.timestamp()), 'symbols': dict(batches)}
+    payload = {'provider': 'OANDA（TradingView）', 'fetchedAt': int(started.timestamp()), 'symbols': {symbol: rows for symbol, rows in batches if rows is not None}}
     output.write_text(json.dumps(payload, separators=(',', ':')), encoding='utf-8')
 
 

@@ -5,14 +5,47 @@
   const $ = (id) => document.getElementById(id);
 
   const QUOTE_DIGITS = {
+    'CAD/JPY': 3,
+    'CHF/JPY': 3,
+    'EUR/JPY': 3,
+    'GBP/JPY': 3,
+    'NZD/JPY': 3,
     'USD/JPY': 3, 'GBP/USD': 5, 'USD/CAD': 5, 'AUD/USD': 5,
     'USD/CHF': 5, 'USD/HKD': 5, 'USD/SGD': 5, 'EUR/GBP': 5, 'AUD/JPY': 3, 'GBP/AUD': 5,
     'USD/MXN': 5, 'NZD/USD': 5, 'USD/SEK': 5,
     'XAU/USD': 2, 'XAG/USD': 3,
   };
-  const PIP_SIZES = { 'USD/JPY': 0.01, 'AUD/JPY': 0.01, 'XAU/USD': 0.01, 'XAG/USD': 0.001 };
+  const PIP_SIZES = {
+    'CAD/JPY': 0.01,
+    'CHF/JPY': 0.01,
+    'EUR/JPY': 0.01,
+    'GBP/JPY': 0.01,
+    'NZD/JPY': 0.01,
+    'USD/JPY': 0.01, 'AUD/JPY': 0.01, 'XAU/USD': 0.01, 'XAG/USD': 0.001,
+  };
   const METAL_PAIRS = new Set(['XAU/USD', 'XAG/USD']);
   const DEMO_PRICES = {
+    'EUR/USD': 1.08,
+    'AUD/CAD': 0.90411,
+    'AUD/CHF': 0.5641,
+    'AUD/NZD': 1.11864,
+    'CAD/CHF': 0.62393,
+    'CAD/JPY': 110.60606,
+    'CHF/JPY': 177.27273,
+    'EUR/CAD': 1.47945,
+    'EUR/JPY': 163.63636,
+    'EUR/NZD': 1.83051,
+    'GBP/CAD': 1.78082,
+    'GBP/CHF': 1.11111,
+    'GBP/JPY': 196.9697,
+    'GBP/NZD': 2.20339,
+    'NZD/CAD': 0.80822,
+    'NZD/CHF': 0.50427,
+    'NZD/JPY': 89.39394,
+    'USD/CNH': 7.14286,
+    'USD/NOK': 10.6383,
+    'USD/PLN': 4.0,
+    'USD/ZAR': 18.18182,
     'USD/JPY': 149.2, 'GBP/USD': 1.268, 'USD/CAD': 1.385,
     'AUD/USD': 0.654, 'USD/CHF': 0.882, 'USD/HKD': 7.78, 'USD/SGD': 1.335,
     'EUR/GBP': 0.855, 'AUD/JPY': 107, 'GBP/AUD': 1.96, 'USD/MXN': 19.6, 'NZD/USD': 0.594, 'USD/SEK': 10.65,
@@ -32,6 +65,23 @@
   const ARCHIVE_PAIRS = new Set([
     'USD/JPY', 'GBP/USD', 'USD/CAD', 'AUD/USD', 'USD/CHF', 'AUD/JPY',
     'GBP/AUD', 'EUR/GBP', 'NZD/USD', 'XAU/USD', 'XAG/USD',
+    'EUR/USD',
+    'AUD/CAD',
+    'AUD/CHF',
+    'AUD/NZD',
+    'CAD/CHF',
+    'CAD/JPY',
+    'CHF/JPY',
+    'EUR/CAD',
+    'EUR/JPY',
+    'EUR/NZD',
+    'GBP/CAD',
+    'GBP/CHF',
+    'GBP/JPY',
+    'GBP/NZD',
+    'NZD/CAD',
+    'NZD/CHF',
+    'NZD/JPY',
   ]);
   const HISTORY_PAGE_SIZE = 500;
   let historyRequest;
@@ -1014,7 +1064,7 @@
 
     try {
       if (!rotationWorker) {
-        rotationWorker = new Worker('./replay-rotation-worker.js?v=20261203single');
+        rotationWorker = new Worker('./replay-rotation-worker.js?v=20261203fx36');
         rotationWorker.onmessage = ({ data }) => finishReplayRotation(data);
         rotationWorker.onerror = () => {
           rotationWorker.terminate();
