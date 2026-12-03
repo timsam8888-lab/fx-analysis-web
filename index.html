@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261202rot1">
+  <link rel="stylesheet" href="./style.css?v=20261203top2">
   <script defer src="./instruments.js?v=20261203"></script>
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261203std"></script>
   <script defer src="./macro-calendar.js?v=20261202pairs"></script>
-  <script defer src="./app.js?v=20261203entryband"></script>
-  <script defer src="./daily-rotation.js?v=20261203"></script>
-  <script defer src="./strategy-dashboard.js?v=20261203rotation"></script>
+  <script defer src="./app.js?v=20261203top2"></script>
+  <script defer src="./daily-rotation.js?v=20261203top2"></script>
+  <script defer src="./strategy-dashboard.js?v=20261203top2"></script>
 </head>
 <body>
   <header class="site-header">
@@ -160,7 +160,8 @@
             <label class="indicator scan-popup-label" title="網頁在背景時彈出系統桌面通知，點擊立即跳回本頁並套用該商品專屬停利比"><input type="checkbox" id="smart-rot-popup" checked>背景跳出通知 <span class="scan-notif-badge" data-notif-badge></span></label>
           </div>
         </div>
-        <p id="smart-rot-status" class="range-scan-status" role="status">一鍵依上方「今日最優配對」自動幫每個商品套用專屬策略與專屬停利盈虧比，自動跳過熔斷商品，每 30 分鐘隨排程無縫輪動。</p>
+        <p class="range-scan-status">每商品最多兩套不同方案。72 小時勝率至少 50%，並須符合風格門檻。扣點差後，24／48 小時淨 R 須非負，72 小時須為正。</p>
+        <p id="smart-rot-status" class="range-scan-status" role="status">掃描每套入選方案的掛單訊號。</p>
         <ul id="smart-rot-results" class="range-scan-results" aria-label="今日智慧輪動掃描結果" hidden></ul>
       </div>
     </section>

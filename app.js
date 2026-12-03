@@ -3843,7 +3843,8 @@ const SCAN_CACHE_TTL_MS = 8_000;
 
 function rangeMatchKey(result) {
   const anchor = result.setupFormedAt ?? result.formedAt;
-  return `${result.pair}|${result.interval}|${result.kind}|${anchor}`;
+  const key = `${result.pair}|${result.interval}|${result.kind}|${anchor}`;
+  return result.rotationJobKey ? `${key}|${result.rr}` : key;
 }
 
 function resolveEffectiveSignalStatus(result, nowSec = Math.floor(Date.now() / 1_000)) {
@@ -4839,6 +4840,9 @@ function initSmartRotationScanner() {
     epoch: 0,
   };
 
+  const getJobs = (plan) => includeWatchEl?.checked ? [...plan.primary, ...plan.watch] : plan.primary;
+  const jobKey = (job) => `${job.pair}|${job.stratId}|${job.rr}`;
+  let lastJobsSignature;
   const getSelectedInterval = () => intervalInputsEl.find((i) => i.checked)?.value ?? '5m';
   const clearTimers = () => {
     clearTimeout(state.timer);
@@ -4887,7 +4891,7 @@ function initSmartRotationScanner() {
       if (state.active) scheduleNext(5_000);
       return;
     }
-    const jobs = includeWatchEl?.checked ? [...plan.primary, ...plan.watch] : [...plan.primary];
+    const jobs = getJobs(plan);
     if (!jobs.length) {
       statusEl.textContent = '目前無符合條件的主力配對（可勾選「含輕倉觀察組」或切換輪動風格）。';
       resultsEl.replaceChildren();
@@ -4907,6 +4911,12 @@ function initSmartRotationScanner() {
     const isClosed = (time) => isFxBarClosed(time, interval);
     const asOf = Math.floor(Date.now() / 1_000);
     const matches = [];
+    const currentJobKeys = new Set(jobs.map(jobKey));
+    const candleRequests = new Map();
+    function requestCandles(pair) {
+      if (!candleRequests.has(pair)) candleRequests.set(pair, fetchScanCandlesCached(pair, interval, runAbort.signal));
+      return candleRequests.get(pair);
+    }
     let cursor = 0;
     let checked = 0;
     let failed = 0;
@@ -4923,8 +4933,8 @@ function initSmartRotationScanner() {
           const needsPeer = job.stratId === 4;
           const peerPair = needsPeer ? getSmtPeerPair(pair) : null;
           const [data, peerData] = await Promise.all([
-            fetchScanCandlesCached(pair, interval, runAbort.signal),
-            peerPair ? fetchScanCandlesCached(peerPair, interval, runAbort.signal).catch(() => null) : Promise.resolve(null),
+            requestCandles(pair),
+            peerPair ? requestCandles(peerPair).catch(() => null) : Promise.resolve(null),
           ]);
           const pipSize = pipSizes[pair] ?? 0.0001;
           const scanOpts = {
@@ -4951,6 +4961,7 @@ function initSmartRotationScanner() {
                 interval,
                 kind,
                 rr: job.rr,
+                rotationJobKey: jobKey(job),
                 stageLabel: `${tierTag} 1:${job.rr} · ${res.match.stageLabel || ''}`.trim(),
               });
             }
@@ -4989,7 +5000,7 @@ function initSmartRotationScanner() {
         state.sessionArchive.set(k, { item: m, seenAt: asOf });
       }
       for (const [k, rec] of state.sessionArchive.entries()) {
-        if (asOf - rec.seenAt > 10_800) {
+        if (!currentJobKeys.has(rec.item.rotationJobKey) || asOf - rec.seenAt > 10_800) {
           state.sessionArchive.delete(k);
           continue;
         }
@@ -5038,7 +5049,7 @@ function initSmartRotationScanner() {
       } else {
         matchText = '目前無剛成形的輪動進場點';
       }
-      state.lastSummary = `${intervalMeta[interval].label} 已依今日配對判讀 ${checked}/${jobs.length} 組（略過 ${plan.avoid.length} 組熔斷）· ${matchText}`;
+      state.lastSummary = `${intervalMeta[interval].label} 已掃描 ${checked}/${jobs.length} 套方案（略過 ${plan.avoid.length} 個未達標商品）· ${matchText}`;
       statusEl.textContent = state.lastSummary;
     } finally {
       if (state.abortController === runAbort) state.abortController = null;
@@ -5080,12 +5091,31 @@ function initSmartRotationScanner() {
   popupInputEl?.addEventListener('change', () => {
     if (popupInputEl.checked) void ensureNotificationPermission();
   });
-  includeWatchEl?.addEventListener('change', () => {
-    if (state.active) {
+  function syncRotationJobs() {
+    const plan = window.SmartRotation?.getPlan?.();
+    if (!plan) return;
+
+    const signature = JSON.stringify(getJobs(plan).map(job => `${jobKey(job)}|${job.tier}`).sort());
+    if (signature === lastJobsSignature) return;
+    const needsRescan = state.active || Boolean(state.abortController);
+    const hadPlan = lastJobsSignature != null;
+    lastJobsSignature = signature;
+
+    if (hadPlan) {
+      state.epoch++;
+      state.abortController?.abort();
+      state.abortController = null;
       clearTimers();
-      void runScan({ fromAuto: true });
+      state.sessionArchive.clear();
+      resultsEl.replaceChildren();
+      resultsEl.hidden = true;
+      runBtnEl.disabled = false;
+      statusEl.textContent = '入選方案已更新，可重新掃描。';
     }
-  });
+    if (needsRescan) void runScan({ fromAuto: state.active });
+  }
+  includeWatchEl?.addEventListener('change', syncRotationJobs);
+  window.addEventListener('fx-rotation-updated', syncRotationJobs);
   for (const input of intervalInputsEl) {
     input.addEventListener('change', () => {
       state.seenKeys.clear();

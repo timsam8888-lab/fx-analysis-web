@@ -297,43 +297,52 @@
   function renderSmartRotation() {
     if (!snapshot || !rotPrimaryEl || !rotSummaryEl) return;
     const style = rotStyleSelect?.value || 'steady';
-    const plan = computeDailyRotation(snapshot, listedPairs, style);
+    const plan = computeDailyRotation(snapshot, listedPairs, style, {
+      maxPerPair: 2, minWinRate: 50, rejectNegativeWindows: true,
+    });
     latestRotationPlan = plan;
     window.dispatchEvent(new CustomEvent('fx-rotation-updated', { detail: plan }));
 
     const styleName = style === 'steady' ? '高勝率穩健型' : (style === 'balanced' ? '平衡型' : '大波段進攻型');
-    rotSummaryEl.textContent = `風格：${styleName} · 🟢 今日主力 ${plan.primary.length} 組 · 🟡 輕倉觀察 ${plan.watch.length} 組 · ⛔ 避開熔斷 ${plan.avoid.length} 組 · 數據截止 ${when(plan.cutoff)}（每 30 分鐘自動輪動）`;
+    rotSummaryEl.textContent = `風格：${styleName} · 🟢 主力 ${plan.primary.length} 套 · 🟡 觀察 ${plan.watch.length} 套 · ⛔ 避開 ${plan.avoid.length} 個商品 · 數據截止 ${when(plan.cutoff)}（每 30 分鐘自動輪動）`;
 
     rotPrimaryEl.replaceChildren();
     if (!plan.primary.length) {
-      const emptyMsg = make('p', '目前盤面偏震盪，無同時滿足 72h 多筆正期望與高勝率門檻的主力配對，建議先看下方輕倉觀察組或等待下個時段。');
+      const emptyMsg = make('p', '目前沒有符合勝率、淨 R 與平倉筆數門檻的主力方案。');
       emptyMsg.className = 'range-scan-status';
       rotPrimaryEl.append(emptyMsg);
     } else {
+      const byProduct = new Map();
       for (const item of plan.primary) {
+        if (!byProduct.has(item.pair)) byProduct.set(item.pair, []);
+        byProduct.get(item.pair).push(item);
+      }
+      for (const [pair, items] of byProduct) {
         const card = document.createElement('button');
         card.type = 'button';
-        card.className = `smart-rot-card${item.isMetal ? ' is-metal' : ''}`;
-        card.title = `點擊切換主圖至 ${item.pair}`;
-        const top = document.createElement('div');
-        top.className = 'smart-rot-card-top';
-        const pairSpan = make('span', `${item.isMetal ? '🥇 ' : ''}${item.pair}`);
+        card.className = `smart-rot-card${items[0].isMetal ? ' is-metal' : ''}`;
+        card.title = `點擊切換主圖至 ${pair}`;
+        const pairSpan = make('span', `${items[0].isMetal ? '🥇 ' : ''}${pair}`);
         pairSpan.className = 'smart-rot-pair';
-        const rrSpan = make('span', `停利 1:${item.rr}`);
-        rrSpan.className = 'smart-rot-rr';
-        top.append(pairSpan, rrSpan);
-
-        const stratDiv = make('div', item.stratLabel);
-        stratDiv.className = 'smart-rot-strat';
-
-        const metrics = document.createElement('div');
-        metrics.className = 'smart-rot-metrics';
-        const r72Text = `${item.netR72 >= 0 ? '+' : ''}${item.netR72.toFixed(2)}R`;
-        const r24Text = item.closed24 > 0 ? ` · 24h ${item.netR24 >= 0 ? '+' : ''}${item.netR24.toFixed(2)}R` : '';
-        metrics.innerHTML = `72h <b>勝率 ${item.wr72.toFixed(1)}%</b>（${item.closed72}筆 · <b>${r72Text}</b>）${r24Text}`;
-
-        card.append(top, stratDiv, metrics);
-        card.addEventListener('click', () => jumpToChartPair(item.pair));
+        card.append(pairSpan);
+        for (const item of items) {
+          const block = make('span', '');
+          block.className = 'smart-rot-strategy';
+          const top = make('span', '');
+          top.className = 'smart-rot-card-top';
+          const label = make('span', item.stratLabel);
+          label.className = 'smart-rot-strat';
+          const rr = make('span', `停利 1:${item.rr}`);
+          rr.className = 'smart-rot-rr';
+          top.append(label, rr);
+          const metrics = make('span', '');
+          metrics.className = 'smart-rot-metrics';
+          const r24Text = item.closed24 > 0 ? ` · 24h +${item.netR24.toFixed(2)}R` : '';
+          metrics.innerHTML = `72h <b>勝率 ${item.wr72.toFixed(1)}%</b>（${item.closed72} 筆 · <b>+${item.netR72.toFixed(2)}R</b>）${r24Text}`;
+          block.append(top, metrics);
+          card.append(block);
+        }
+        card.addEventListener('click', () => jumpToChartPair(pair));
         rotPrimaryEl.append(card);
       }
     }
@@ -344,7 +353,7 @@
       const hasSub = plan.watch.length > 0 || plan.avoid.length > 0;
       rotSubEl.hidden = !hasSub;
       if (rotSubSummaryEl) {
-        rotSubSummaryEl.textContent = `展開查看：🟡 輕倉觀察 ${plan.watch.length} 組 · ⛔ 今日避開（熔斷）${plan.avoid.length} 組`;
+        rotSubSummaryEl.textContent = `展開查看：🟡 輕倉觀察 ${plan.watch.length} 套 · ⛔ 避開 ${plan.avoid.length} 個商品`;
       }
       for (const item of plan.watch) {
         const chip = document.createElement('button');

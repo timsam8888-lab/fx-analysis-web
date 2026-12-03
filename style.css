@@ -684,6 +684,8 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
   border-color: #fde68a;
   background: #fffdf5;
 }
+.smart-rot-strategy { display: grid; gap: 3px; width: 100%; }
+.smart-rot-strategy + .smart-rot-strategy { padding-top: 6px; border-top: 1px solid #dbe7ea; }
 .smart-rot-card-top {
   display: flex;
   align-items: center;

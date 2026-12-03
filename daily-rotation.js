@@ -9,7 +9,9 @@ const stratKindsById = {
   5: ['zwr-bull', 'zwr-bear'],
   6: ['don-bull', 'don-bear'],
 };
-function computeDailyRotation(snap, listedPairs, style = 'steady') {
+function computeDailyRotation(snap, listedPairs, style = 'steady', {
+  maxPerPair = 1, minWinRate = 0, rejectNegativeWindows = false,
+} = {}) {
   if (!snap) return null;
   const styleConfig = {
     steady: {
@@ -33,6 +35,8 @@ function computeDailyRotation(snap, listedPairs, style = 'steady') {
   };
   const cfg = styleConfig[style] || styleConfig.steady;
   const availableRrs = snap.byRr ? Object.keys(snap.byRr) : [String(snap.settings?.rr ?? 1.5)];
+  const primaryPool = cfg.primaryRrs.filter(r => availableRrs.includes(r));
+  const fallbackPool = cfg.fallbackRrs.filter(r => availableRrs.includes(r));
 
   const primary = [];
   const watch = [];
@@ -49,8 +53,13 @@ function computeDailyRotation(snap, listedPairs, style = 'steady') {
     const netR72 = Number.isFinite(w72.netR) ? w72.netR : (w72.net > 0 ? 1 : -1);
     const netR48 = Number.isFinite(w48?.netR) ? w48.netR : 0;
     const netR24 = Number.isFinite(w24?.netR) ? w24.netR : 0;
-    const minWr = cfg.minWr[rrKey] ?? 40;
-    if (netR72 <= 0 || wr72 < minWr || netR24 < -0.5) return null;
+    const minWr = Math.max(minWinRate, cfg.minWr[rrKey] ?? 40);
+    if (netR72 <= 0 || !Number.isFinite(wr72) || wr72 < minWr || netR24 < -0.5) return null;
+    if (rejectNegativeWindows && (
+      !Number.isFinite(w72.netR) || netR24 < 0 || netR48 < 0
+      || (w24?.closed && !Number.isFinite(w24.netR))
+      || (w48?.closed && !Number.isFinite(w48.netR))
+    )) return null;
     const weightedR = 0.50 * netR24 + 0.30 * netR48 + 0.20 * netR72;
     const score = weightedR + (wr72 - 48) * cfg.wrWeight + Math.min(w72.closed, 5) * 0.12 - (isFallbackRr ? 0.4 : 0);
     const isStrongPrimary = !isFallbackRr && w72.closed >= 2 && weightedR > 0;
@@ -79,38 +88,33 @@ function computeDailyRotation(snap, listedPairs, style = 'steady') {
   };
 
   for (const pair of listedPairs) {
-    let bestPrimary = null;
-    let bestWatch = null;
-    const primaryPool = cfg.primaryRrs.filter(r => availableRrs.includes(r));
-    const fallbackPool = cfg.fallbackRrs.filter(r => availableRrs.includes(r));
+    const regular = [];
+    const fallback = [];
 
     for (let stratId = 1; stratId <= 6; stratId++) {
       for (const rrKey of primaryPool) {
         const cand = evalCandidate(pair, stratId, rrKey, false);
-        if (!cand) continue;
-        if (cand.tier === 'primary') {
-          if (!bestPrimary || cand.score > bestPrimary.score) bestPrimary = cand;
-        } else if (!bestWatch || cand.score > bestWatch.score) {
-          bestWatch = cand;
-        }
+        if (cand) regular.push(cand);
+      }
+      for (const rrKey of fallbackPool) {
+        const cand = evalCandidate(pair, stratId, rrKey, true);
+        if (cand) fallback.push(cand);
       }
     }
-    if (!bestPrimary && !bestWatch && fallbackPool.length) {
-      for (let stratId = 1; stratId <= 6; stratId++) {
-        for (const rrKey of fallbackPool) {
-          const cand = evalCandidate(pair, stratId, rrKey, true);
-          if (cand && (!bestWatch || cand.score > bestWatch.score)) bestWatch = cand;
-        }
-      }
+    const byScore = (a, b) => b.score - a.score;
+    regular.sort((a, b) => Number(b.tier === 'primary') - Number(a.tier === 'primary') || byScore(a, b));
+    fallback.sort(byScore);
+    const usedStrategies = new Set();
+    for (const candidate of [...regular, ...fallback]) {
+      if (usedStrategies.size >= maxPerPair) break;
+      if (usedStrategies.has(candidate.stratId)) continue;
+      if (!usedStrategies.size) byPair.set(pair, candidate);
+      usedStrategies.add(candidate.stratId);
+      (candidate.tier === 'primary' ? primary : watch).push(candidate);
     }
 
-    const chosen = bestPrimary || bestWatch;
-    if (chosen) {
-      byPair.set(pair, chosen);
-      if (chosen.tier === 'primary') primary.push(chosen);
-      else watch.push(chosen);
-    } else {
-      const avoidItem = { pair, tier: 'avoid', reason: '72h無達標高勝率組合或24h轉弱' };
+    if (!usedStrategies.size) {
+      const avoidItem = { pair, tier: 'avoid', reason: '沒有達到勝率與淨 R 門檻的方案' };
       byPair.set(pair, avoidItem);
       avoid.push(avoidItem);
     }
