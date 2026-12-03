@@ -28,8 +28,8 @@
 
 首頁與覆盤室共用商品清單，包含 AUD/JPY 與 GBP/AUD。向左拖曳到圖表邊緣、點「＋更早 K 棒」，或在最早一根按上一根，都可繼續補載至所選來源的最早資料。圖表會標出目前已載入的最早時間。
 
-- 「近期行情 · biquote」免金鑰，回推範圍依來源的近期資料而定。
-- 「歷史資料庫」免金鑰，讀取既有歷史快照，涵蓋 11 個商品（含 AUD/JPY、GBP/AUD、黃金、白銀）。可用日期依商品與週期而異。[歷史資料](https://huggingface.co/datasets/Yllvar/fx-historical-data/tree/4e694887c7f63d7e2c15a66aeebc4f45450cb381)
+- 「歷史資料庫」為覆盤預設來源，免金鑰，讀取既有歷史快照，涵蓋 11 個商品（含 AUD/JPY、GBP/AUD、黃金、白銀）。可用日期依商品與週期而異。[歷史資料](https://huggingface.co/datasets/Yllvar/fx-historical-data/tree/4e694887c7f63d7e2c15a66aeebc4f45450cb381)
+- 「近期行情 · biquote」免金鑰，未收錄在歷史資料庫的商品預設使用此來源。回推範圍依來源的近期資料而定。
 - 「OANDA · 使用首頁 Token」沿用同一瀏覽器在首頁儲存的 Token，回推範圍依帳號、商品及週期而異。USD/HKD、USD/SGD、USD/MXN、USD/SEK 的較長歷史請使用此來源。
 - 「離線示範」使用產生的模擬 K 線。
 

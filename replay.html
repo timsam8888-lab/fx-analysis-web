@@ -9,7 +9,7 @@
   <script defer src="./instruments.js?v=20261203"></script>
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261203std"></script>
-  <script defer src="./replay.js?v=20261203history"></script>
+  <script defer src="./replay.js?v=20261203archive"></script>
 </head>
 <body>
   <div class="tv-app" id="tv-app">
@@ -60,8 +60,8 @@
       <div class="tv-top-group tv-top-right">
         <div class="tv-select-box tv-select-sm">
           <select id="rp-source" aria-label="資料來源">
-            <option value="live" selected>近期行情 · biquote</option>
-            <option value="archive">歷史資料庫</option>
+            <option value="archive" selected>歷史資料庫</option>
+            <option value="live">近期行情 · biquote</option>
             <option value="oanda">OANDA · 使用首頁 Token</option>
             <option value="demo">離線示範</option>
           </select>

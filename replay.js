@@ -62,7 +62,6 @@
     theme: 'dark',
     pair: 'USD/JPY',
     interval: '5m',
-    source: 'live',
     fullBars: [],
     peerBars: [],
     visibleBars: [],
@@ -109,6 +108,8 @@
   const pairEl = $('rp-pair');
   const tfBtns = [...document.querySelectorAll('.tv-tf-btn')];
   const sourceEl = $('rp-source');
+  const archiveOption = sourceEl.querySelector('[value="archive"]');
+  let preferredSource = sourceEl.value;
   const indBtn = $('rp-ind-btn');
   const indMenu = $('rp-ind-menu');
   const pickTopBtn = $('rp-pick-top');
@@ -594,6 +595,9 @@
     historyRequest?.abort();
     const request = new AbortController();
     historyRequest = request;
+    archiveOption.disabled = !ARCHIVE_PAIRS.has(state.pair);
+    state.source = preferredSource === 'archive' && archiveOption.disabled ? 'live' : preferredSource;
+    sourceEl.value = state.source;
     const { pair, interval, source } = state;
     const peerPair = pair === 'XAU/USD' ? 'XAG/USD' : (pair === 'XAG/USD' ? 'XAU/USD' : null);
     const archive = new Map();
@@ -1851,7 +1855,7 @@
   }
 
   sourceEl.addEventListener('change', () => {
-    state.source = sourceEl.value;
+    preferredSource = sourceEl.value;
     void loadHistoryData();
   });
 
@@ -2061,8 +2065,7 @@
       for (const b of tfBtns) b.classList.toggle('is-active', b.dataset.tf === qTf);
     }
     if ([...sourceEl.options].some((option) => option.value === qSource)) {
-      state.source = qSource;
-      sourceEl.value = qSource;
+      preferredSource = qSource;
     }
     resizeOverlay();
     void loadHistoryData();
