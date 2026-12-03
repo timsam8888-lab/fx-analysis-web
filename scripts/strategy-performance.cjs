@@ -127,7 +127,8 @@ for (const targetRr of rrTargets) {
   byRr[String(targetRr)] = rrWindows;
 }
 function configPip(pair) {
-  return vm.runInContext('pipSizes', config)[pair] ?? 0.0001;
+  const energyPips = { 'BR/USD': 0.01, 'XXNG/USD': 0.001, 'XTI/USD': 0.01 };
+  return energyPips[pair] ?? vm.runInContext('pipSizes', config)[pair] ?? 0.0001;
 }
 const snapshot = {
   version: 1,

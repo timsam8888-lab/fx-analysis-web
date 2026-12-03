@@ -6,13 +6,13 @@
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
   <link rel="stylesheet" href="./style.css?v=20261203rotfold">
-  <script defer src="./instruments.js?v=20261203fx36"></script>
+  <script defer src="./instruments.js?v=20261203energy"></script>
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261203fx36"></script>
   <script defer src="./macro-calendar.js?v=20261202pairs"></script>
-  <script defer src="./app.js?v=20261203fx36"></script>
+  <script defer src="./app.js?v=20261203energy"></script>
   <script defer src="./daily-rotation.js?v=20261203above50"></script>
-  <script defer src="./strategy-dashboard.js?v=20261203fx36"></script>
+  <script defer src="./strategy-dashboard.js?v=20261203energy"></script>
 </head>
 <body>
   <header class="site-header">
@@ -180,7 +180,7 @@
       <div id="strategy-winners" class="strategy-winners"></div>
       <div class="strategy-filters">
         <label>商品範圍
-          <select id="strategy-scope"><option value="all">36 個商品</option><option value="scanner">按現行掃描分組</option><option value="fx">外匯</option><option value="metal">黃金／白銀</option></select>
+          <select id="strategy-scope"><option value="all">39 個商品</option><option value="scanner">按現行掃描分組</option><option value="fx">外匯</option><option value="metal">黃金／白銀</option><option value="energy">能源</option></select>
         </label>
         <label>停利盈虧比
           <select id="strategy-rr"><option value="1">1 : 1</option><option value="1.5" selected>1 : 1.5</option><option value="2">1 : 2</option><option value="3">1 : 3</option></select>
@@ -328,7 +328,7 @@
           <label class="indicator"><input type="checkbox" id="range-scan-sound" checked>提示音</label>
         </div>
       </div>
-      <p id="range-scan-status" class="range-scan-status" role="status">使用已收盤 K 線掃描 36 組商品剛成形的基礎技術型態：橫盤箱型、上升／下降三角形、破底翻／破頂翻、回後買上漲（點選自動畫出支撐壓力與滿足點）。</p>
+      <p id="range-scan-status" class="range-scan-status" role="status">使用已收盤 K 線掃描 39 組商品剛成形的基礎技術型態：橫盤箱型、上升／下降三角形、破底翻／破頂翻、回後買上漲（點選自動畫出支撐壓力與滿足點）。</p>
       <ul id="range-scan-results" class="range-scan-results" aria-label="基礎技術分析掃描結果" hidden></ul>
     </section>
     <section class="workspace" aria-label="外匯行情圖表">
@@ -946,8 +946,8 @@
             <article class="guide-card">
               <h3>📡 四種資料來源差異</h3>
               <ul>
-                <li><strong>自動行情（預設推薦）</strong>：可使用 <code>biquote</code> 查看全部 36 組商品；若已設定 Twelve Data 金鑰，系統會優先嘗試該來源。</li>
-                <li><strong>36 組商品的歷史 K 棒</strong>：可往左拖曳或按「＋擴充歷史 K 棒」。可回推的範圍依商品與資料來源而定。</li>
+                <li><strong>自動行情（預設推薦）</strong>：可使用 <code>biquote</code> 查看全部 39 組商品；若已設定 Twelve Data 金鑰，系統會優先嘗試該來源。</li>
+                <li><strong>39 組商品的歷史 K 棒</strong>：可往左拖曳或按「＋擴充歷史 K 棒」。可回推的範圍依商品與資料來源而定。</li>
               </ul>
             </article>
             <article class="guide-card">

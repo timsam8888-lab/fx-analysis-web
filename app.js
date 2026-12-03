@@ -209,6 +209,10 @@ const pipSizes = {
   'USD/JPY': 0.01, 'AUD/JPY': 0.01,
   'XAU/USD': 0.01, 'XAG/USD': 0.001,
 };
+for (const [pair, config] of Object.entries(energyInstruments)) {
+  quoteDigits[pair] = config.digits;
+  pipSizes[pair] = config.pip;
+}
 const krakenPairs = {
   'EUR/USD': 'EURUSD', 'GBP/USD': 'GBPUSD', 'USD/CAD': 'USDCAD',
   'AUD/USD': 'AUDUSD', 'USD/CHF': 'USDCHF',
@@ -1570,6 +1574,7 @@ let lastOrderPlanLineSig = '';
 
 function pipValuePerLotUsd(pair, price) {
   const pip = pipSizes[pair] ?? 0.0001;
+  if (energyInstruments[pair]) return energyInstruments[pair].units * pip;
   if (pair === 'XAU/USD') return 100 * pip;
   if (pair === 'XAG/USD') return 5_000 * pip;
   if (pair.endsWith('/USD')) return 100_000 * pip;
@@ -1579,6 +1584,7 @@ function pipValuePerLotUsd(pair, price) {
 }
 
 function marginPerLotUsd(pair, price, leverage) {
+  if (energyInstruments[pair]) return (energyInstruments[pair].units * price) / leverage;
   if (pair === 'XAU/USD') return (100 * price) / leverage;
   if (pair === 'XAG/USD') return (5_000 * price) / leverage;
   if (pair.endsWith('/USD')) return (100_000 * price) / leverage;
@@ -3039,7 +3045,7 @@ function status(state, text) {
 
 function demoBars(pair, interval) {
   const meta = intervalMeta[interval];
-  let close = demoPrices[pair];
+  let close = energyInstruments[pair]?.demo ?? demoPrices[pair];
   let seed = Math.round(close * 1_000) + (meta.stepSec ?? 86400);
   const next = () => {
     seed = (seed * 16_807) % 2_147_483_647;
@@ -3416,7 +3422,7 @@ async function fetchTwelveData(pair, interval, apiKey, signal, endDate) {
 }
 
 async function fetchOanda(pair, interval, token, env, signal, countOverride, toUnix) {
-  const instrument = oandaInstruments[pair];
+  const instrument = energyInstruments[pair]?.oanda ?? oandaInstruments[pair];
   if (!instrument) {
     const error = new Error(`${pair} 無對應的 OANDA 商品代碼`);
     error.unavailableOandaInstrument = true;
@@ -3485,7 +3491,7 @@ async function fetchOanda(pair, interval, token, env, signal, countOverride, toU
 }
 
 async function fetchBiquote(pair, interval, signal, { closedOnly = false, scanWindow = false, limitOverride, toIso } = {}) {
-  const symbol = pair.replace('/', '');
+  const symbol = energyInstruments[pair]?.biquote ?? pair.replace('/', '');
   const meta = intervalMeta[interval];
   const providerInterval = meta.aggregateFrom ?? interval;
   const url = new URL(`https://biquote.io/api/${symbol}/ohlc`);
@@ -4839,7 +4845,7 @@ createPatternScanner({
   alertProfile: 'fx',
   statusEl: stratScanStatusEl,
   resultsEl: stratScanResultsEl,
-  filterPair: (pair) => !metalPairs.has(pair),
+  filterPair: (pair) => !metalPairs.has(pair) && !energyInstruments[pair],
   needsPeer: false,
   resolveKinds: (pattern) => (pattern === 'all-fx-strat' ? fxStrategyPatternKinds : [pattern]),
   nounLabel: '外匯策略訊號',
@@ -4877,7 +4883,7 @@ createPatternScanner({
   needsPeer: false,
   resolveKinds: (pattern) => (pattern === 'all-basic' || pattern === 'all' ? basicPatternKinds : [pattern]),
   nounLabel: '基礎型態',
-  idleStatusText: '使用已收盤 K 線掃描 36 組商品剛成形的基礎技術型態：橫盤箱型、上升／下降三角形、破底翻／破頂翻、回後買上漲（點選自動畫出支撐壓力與滿足點）。',
+  idleStatusText: '使用已收盤 K 線掃描 39 組商品剛成形的基礎技術型態：橫盤箱型、上升／下降三角形、破底翻／破頂翻、回後買上漲（點選自動畫出支撐壓力與滿足點）。',
 });
 
 function initSmartRotationScanner() {

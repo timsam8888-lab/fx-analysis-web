@@ -14,6 +14,7 @@ SYMBOLS = json.loads(subprocess.check_output(
     ['node', '-p', "JSON.stringify(require('./instruments.js').flatMap(([, rows]) => rows.map(([pair]) => pair.replace('/', ''))))"],
     cwd=Path(__file__).resolve().parent.parent,
 ))
+ENERGY_ALIASES = {'BRUSD': 'BCOUSD', 'XXNGUSD': 'NATGASUSD', 'XTIUSD': 'WTICOUSD'}
 ENDPOINT = 'wss://data.tradingview.com/socket.io/websocket'
 
 
@@ -72,7 +73,7 @@ async def collect(output):
         async with slots:
             for attempt in range(3):
                 try:
-                    rows = await candles(symbol)
+                    rows = await candles(ENERGY_ALIASES.get(symbol, symbol))
                     print(f'{symbol} {len(rows)} bars', flush=True)
                     return symbol, rows
                 except (OSError, RuntimeError, TimeoutError, websockets.WebSocketException) as error:

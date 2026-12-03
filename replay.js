@@ -255,8 +255,8 @@
   const tabPanes = [...document.querySelectorAll('.tv-tab-pane')];
 
   // Helpers
-  const digitsOf = (pair = state.pair) => QUOTE_DIGITS[pair] ?? 5;
-  const pipOf = (pair = state.pair) => PIP_SIZES[pair] ?? 0.0001;
+  const digitsOf = (pair = state.pair) => energyInstruments[pair]?.digits ?? QUOTE_DIGITS[pair] ?? 5;
+  const pipOf = (pair = state.pair) => energyInstruments[pair]?.pip ?? PIP_SIZES[pair] ?? 0.0001;
   const pad2 = (n) => String(n).padStart(2, '0');
 
   function formatTime(t) {
@@ -280,6 +280,7 @@
   }
 
   function pipValuePerLotUsd(pair, price) {
+    if (energyInstruments[pair]) return contractUnits(pair) * pipOf(pair);
     if (pair === 'XAU/USD') return 1;
     if (pair === 'XAG/USD') return 5;
     if (pair.endsWith('/USD')) return 10;
@@ -292,6 +293,7 @@
   }
 
   function contractUnits(pair) {
+    if (energyInstruments[pair]) return energyInstruments[pair].units;
     if (pair === 'XAU/USD') return 100;
     if (pair === 'XAG/USD') return 5000;
     return 100000;
@@ -521,7 +523,7 @@
   }
 
   async function fetchBiquoteBars(pair, interval, before, signal) {
-    const symbol = pair.replace('/', '');
+    const symbol = energyInstruments[pair]?.biquote ?? pair.replace('/', '');
     const meta = INTERVAL_META[interval];
     const providerInterval = meta.aggregateFrom ?? interval;
     const url = new URL(`https://biquote.io/api/${symbol}/ohlc`);
@@ -560,7 +562,7 @@
     const host = localStorage.getItem('fx_oanda_env') === 'live' ? 'api-fxtrade.oanda.com' : 'api-fxpractice.oanda.com';
     const meta = INTERVAL_META[interval];
     const granularity = OANDA_INTERVALS[meta.aggregateFrom ?? interval];
-    const instrument = pair.replace('/', '_');
+    const instrument = energyInstruments[pair]?.oanda ?? pair.replace('/', '_');
     const url = new URL(`https://${host}/v3/instruments/${instrument}/candles`);
     const params = { granularity, count: String(meta.aggregateFrom ? 3 * HISTORY_PAGE_SIZE : HISTORY_PAGE_SIZE), price: 'M' };
     if (before != null) params.to = new Date((barSeconds(before) - 1) * 1000).toISOString();
@@ -601,7 +603,7 @@
   function generateDemoBars(pair, interval, count = 420, endSec = null) {
     const meta = INTERVAL_META[interval];
     const step = meta.stepSec;
-    const base = DEMO_PRICES[pair] ?? 1.1;
+    const base = energyInstruments[pair]?.demo ?? DEMO_PRICES[pair] ?? 1.1;
     const vol = pair === 'XAU/USD' ? 2.4 : (pair === 'XAG/USD' ? 0.08 : (pair === 'USD/JPY' ? 0.12 : 0.0007));
     let seed = pair.split('').reduce((a, c) => a * 31 + c.charCodeAt(0), 7) + step;
     const rand = () => {

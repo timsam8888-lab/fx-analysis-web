@@ -68,9 +68,11 @@
 
   function include(pair, strategy) {
     const metal = pair.startsWith('XA');
-    if (scope.value === 'fx') return !metal;
+    const energy = Boolean(energyInstruments[pair]);
+    if (scope.value === 'energy') return energy;
+    if (scope.value === 'fx') return !metal && !energy;
     if (scope.value === 'metal') return metal;
-    if (scope.value === 'scanner') return (metal ? [1, 2, 4, 5, 6] : [1, 3, 6]).includes(strategy);
+    if (scope.value === 'scanner') return !energy && (metal ? [1, 2, 4, 5, 6] : [1, 3, 6]).includes(strategy);
     return true;
   }
 

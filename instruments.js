@@ -1,5 +1,11 @@
 'use strict';
 
+const energyInstruments = Object.freeze({
+  'BR/USD': { biquote: 'UKOIL', oanda: 'BCO_USD', digits: 3, pip: 0.01, units: 1000, demo: 75 },
+  'XXNG/USD': { biquote: 'XNGUSD', oanda: 'NATGAS_USD', digits: 3, pip: 0.001, units: 10000, demo: 3.5 },
+  'XTI/USD': { biquote: 'USOIL', oanda: 'WTICO_USD', digits: 3, pip: 0.01, units: 1000, demo: 70 },
+});
+
 (() => {
   const groups = [
     ['外匯', [
@@ -41,6 +47,11 @@
     ['貴金屬', [
       ['XAU/USD', '黃金 / 美元'],
       ['XAG/USD', '白銀 / 美元'],
+    ]],
+    ['能源', [
+      ['BR/USD', '布蘭特原油 / 美元'],
+      ['XXNG/USD', '天然氣 / 美元'],
+      ['XTI/USD', 'WTI 原油 / 美元'],
     ]],
   ];
 
