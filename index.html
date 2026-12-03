@@ -10,7 +10,7 @@
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261203fx36"></script>
   <script defer src="./macro-calendar.js?v=20261202pairs"></script>
-  <script defer src="./app.js?v=20261203energy"></script>
+  <script defer src="./app.js?v=20261203singleentry"></script>
   <script defer src="./daily-rotation.js?v=20261203above50"></script>
   <script defer src="./strategy-dashboard.js?v=20261203energy"></script>
 </head>
@@ -639,10 +639,9 @@
               <div class="ssc-box-top">
                 <span id="ssc-entry-label" class="ssc-label">📍 進場價格</span>
                 <span id="ssc-entry-mode" class="ssc-tag">限價掛單</span>
-                <button type="button" id="ssc-entry-copy-btn" class="ssc-copy-btn" data-copy-target="ssc-entry-reference-price">複製基準價</button>
+                <button type="button" id="ssc-entry-copy-btn" class="ssc-copy-btn" data-copy-target="ssc-entry-val">複製</button>
               </div>
               <strong id="ssc-entry-val" class="ssc-big-val">—</strong>
-              <span id="ssc-entry-reference" class="ssc-sub" hidden>基準進場 <span id="ssc-entry-reference-price">—</span> · 金額試算依此價</span>
               <span id="ssc-entry-sub" class="ssc-sub">現價 —</span>
               <span id="ssc-spread-summary" class="ssc-sub"></span>
             </div>
