@@ -301,22 +301,22 @@
   }
 
   function renderSmartRotation() {
-    if (!rotPrimaryEl || !rotSummaryEl) return;
+    if (!snapshot || !rotPrimaryEl || !rotSummaryEl) return;
     const style = rotStyleSelect?.value || 'steady';
     const minWinRate = 70;
     const plan = computeDailyRotation(snapshot, listedPairs, style, {
-      maxPerPair: Infinity, minWinRate, rankByWinRate: true, rejectNegativeWindows: true, pinMetalOrb: true,
+      maxPerPair: Infinity, minWinRate, rankByWinRate: true, rejectNegativeWindows: true,
     });
     latestRotationPlan = plan;
     window.dispatchEvent(new CustomEvent('fx-rotation-updated', { detail: plan }));
 
     const styleName = style === 'steady' ? '高勝率穩健型' : (style === 'balanced' ? '平衡型' : '大波段進攻型');
     const dataStatus = plan.cutoff == null ? '等待輪動績效資料' : `數據截止 ${when(plan.cutoff)}（每 30 分鐘自動輪動）`;
-    rotSummaryEl.textContent = `同分偏好：${styleName} · 固定掃描 ${plan.required.length} 套 · 🟢 主力 ${plan.primary.length} 套 · 🟡 觀察 ${plan.watch.length} 套 · ⛔ 避開 ${plan.avoid.length} 個商品 · ${dataStatus}`;
+    rotSummaryEl.textContent = `同分偏好：${styleName} · 🟢 主力 ${plan.primary.length} 套 · 🟡 觀察 ${plan.watch.length} 套 · ⛔ 避開 ${plan.avoid.length} 個商品 · ${dataStatus}`;
 
     rotPrimaryEl.replaceChildren();
     const formatR = value => Number.isFinite(value) ? `${value > 0 ? '+' : ''}${value.toFixed(2)}R` : '—';
-    const displayed = [...plan.required.filter(item => item.wr72 >= minWinRate), ...plan.primary];
+    const displayed = plan.primary;
     if (!displayed.length) {
       const emptyMsg = make('p', '目前沒有符合顯示門檻的方案。');
       emptyMsg.className = 'range-scan-status';
@@ -340,7 +340,7 @@
           block.className = 'smart-rot-strategy';
           const top = make('span', '');
           top.className = 'smart-rot-card-top';
-          const label = make('span', item.tier === 'required' ? `${item.stratLabel} · 固定掃描` : item.stratLabel);
+          const label = make('span', item.stratLabel);
           label.className = 'smart-rot-strat';
           const rr = make('span', `停利 1:${item.rr}`);
           rr.className = 'smart-rot-rr';

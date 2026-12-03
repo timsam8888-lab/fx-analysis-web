@@ -4914,7 +4914,7 @@ function initSmartRotationScanner() {
     epoch: 0,
   };
 
-  const getJobs = (plan) => [...plan.required, ...plan.primary, ...(includeWatchEl?.checked ? plan.watch : [])];
+  const getJobs = (plan) => includeWatchEl?.checked ? [...plan.primary, ...plan.watch] : plan.primary;
   const jobKey = (job) => `${job.pair}|${job.stratId}|${job.rr}`;
   let lastJobsSignature;
   const getSelectedInterval = () => intervalInputsEl.find((i) => i.checked)?.value ?? '5m';
@@ -5028,7 +5028,7 @@ function initSmartRotationScanner() {
             if (!res) continue;
             ready ||= res.ready;
             if (res.match) {
-              const tierTag = { required: '固定掃描', primary: '🎯主力', watch: '🟡觀察' }[job.tier];
+              const tierTag = job.tier === 'primary' ? '🎯主力' : '🟡觀察';
               pairFound.push({
                 ...res.match,
                 pair,

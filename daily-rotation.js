@@ -10,37 +10,15 @@ const stratKindsById = {
   6: ['don-bull', 'don-bear'],
 };
 function computeDailyRotation(snap, listedPairs, style = 'steady', {
-  maxPerPair = 1, minWinRate = 0, rankByWinRate = false, rejectNegativeWindows = false, pinMetalOrb = false,
+  maxPerPair = 1, minWinRate = 0, rankByWinRate = false, rejectNegativeWindows = false,
 } = {}) {
-  if (!snap && !pinMetalOrb) return null;
+  if (!snap) return null;
   const primary = [];
   const watch = [];
   const avoid = [];
-  const required = [];
   const byPair = new Map();
-  const plan = { cutoff: snap?.cutoff ?? null, style, primary, watch, avoid, required, byPair };
+  const plan = { cutoff: snap.cutoff, style, primary, watch, avoid, byPair };
   const pairs = new Set(listedPairs);
-  if (pinMetalOrb) {
-    const windows = snap?.byRr?.['1.5'] ?? (snap?.settings?.rr === 1.5 ? snap.windows : null);
-    for (const pair of ['XAU/USD', 'XAG/USD']) {
-      if (!pairs.has(pair)) continue;
-      const w72 = windows?.['72']?.[pair]?.[2];
-      const w24 = windows?.['24']?.[pair]?.[2];
-      const job = {
-        pair, isMetal: true, stratId: 2, stratLabel: '方案' + rotationStrategyLabels[2],
-        bullKind: stratKindsById[2][0], bearKind: stratKindsById[2][1],
-        rr: 1.5, tier: 'required',
-        closed72: w72?.closed ?? 0,
-        wr72: w72?.closed ? (100 * w72.wins) / w72.closed : null,
-        netR72: w72?.netR,
-        closed24: w24?.closed ?? 0, netR24: w24?.netR,
-      };
-      required.push(job);
-      byPair.set(pair, job);
-    }
-  }
-  if (!snap) return plan;
-  const requiredPairs = new Set(required.map(job => job.pair));
   const styleConfig = {
     steady: {
       primaryRrs: ['1', '1.3', '1.5'],
@@ -118,7 +96,6 @@ function computeDailyRotation(snap, listedPairs, style = 'steady', {
     const fallback = [];
 
     for (let stratId = 1; stratId <= 6; stratId++) {
-      if (stratId === 2 && requiredPairs.has(pair)) continue;
       for (const rrKey of primaryPool) {
         const cand = evalCandidate(pair, stratId, rrKey, false);
         if (cand) regular.push(cand);
@@ -140,7 +117,7 @@ function computeDailyRotation(snap, listedPairs, style = 'steady', {
       (candidate.tier === 'primary' ? primary : watch).push(candidate);
     }
 
-    if (!usedStrategies.size && !requiredPairs.has(pair)) {
+    if (!usedStrategies.size) {
       const avoidItem = { pair, tier: 'avoid', reason: '沒有達到勝率與淨 R 門檻的方案' };
       byPair.set(pair, avoidItem);
       avoid.push(avoidItem);
