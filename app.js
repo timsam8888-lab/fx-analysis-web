@@ -4890,6 +4890,7 @@ createPatternScanner({
 });
 
 function initSmartRotationScanner() {
+  const scanIntervalMs = 30_000;
   const intervalInputsEl = [...document.querySelectorAll('[name="smart-rot-interval"]')];
   const runBtnEl = $('smart-rot-run');
   const autoBtnEl = $('smart-rot-auto');
@@ -4935,14 +4936,10 @@ function initSmartRotationScanner() {
     const label = intervalMeta[getSelectedInterval()].label;
     statusEl.textContent = `${state.lastSummary} · 下次 ${label} 輪動掃描 ${sec} 秒後`;
   };
-  const scheduleNext = (delayOverrideMs = 0) => {
+  const scheduleNext = (delayMs = scanIntervalMs) => {
     clearTimers();
     if (!state.active) return;
-    const stepMs = intervalMeta[getSelectedInterval()].stepSec * 1_000;
-    const now = Date.now();
-    const nextSlotDelay = Math.min(Math.max(stepMs - (now % stepMs) + 3_000, 12_000), 60_000);
-    const delayMs = delayOverrideMs > 0 ? delayOverrideMs : nextSlotDelay;
-    state.nextAt = now + delayMs;
+    state.nextAt = Date.now() + delayMs;
     state.timer = setTimeout(() => void runScan({ fromAuto: true }), delayMs);
     state.countdownTimer = setInterval(updateCountdown, 1_000);
     updateCountdown();
@@ -4959,6 +4956,8 @@ function initSmartRotationScanner() {
   };
 
   async function runScan({ fromAuto = false } = {}) {
+    clearTimers();
+    const startedAt = Date.now();
     const plan = window.SmartRotation?.getPlan?.();
     if (!plan) {
       statusEl.textContent = '正在等待策略排行資料載入，請稍候再按掃描…';
@@ -4970,7 +4969,7 @@ function initSmartRotationScanner() {
       statusEl.textContent = '目前無符合條件的主力配對（可勾選「含輕倉觀察組」或切換輪動風格）。';
       resultsEl.replaceChildren();
       resultsEl.hidden = true;
-      if (state.active) scheduleNext(60_000);
+      if (state.active) scheduleNext();
       return;
     }
 
@@ -5129,7 +5128,10 @@ function initSmartRotationScanner() {
       if (state.abortController === runAbort) state.abortController = null;
       if (epoch === state.epoch) {
         runBtnEl.disabled = false;
-        if (state.active) scheduleNext(rateLimited ? Math.max(retryAfterMs, 60_000) : 0);
+        if (state.active) {
+          const delayMs = rateLimited ? Math.max(retryAfterMs, 60_000) : Math.max(0, startedAt + scanIntervalMs - Date.now());
+          scheduleNext(delayMs);
+        }
       }
     }
   }
