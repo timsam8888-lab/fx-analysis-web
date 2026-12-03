@@ -386,6 +386,15 @@
     getPlan: () => latestRotationPlan,
     getStyle: () => rotStyleSelect?.value || 'steady',
   };
+  window.StrategyPerformance = {
+    get72h(pair, method, rr) {
+      const key = method?.replace(/-(bull|bear)$/, '');
+      const id = Object.keys(stratKindsById).find(id => stratKindsById[id][0] === `${key}-bull`);
+      const windows = snapshot?.byRr?.[String(rr)] ??
+        (Number(snapshot?.settings?.rr) === Number(rr) ? snapshot?.windows : null);
+      return id ? windows?.['72']?.[pair]?.[id] : null;
+    },
+  };
   renderSmartRotation();
 
   const origRender = render;

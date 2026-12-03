@@ -1273,6 +1273,7 @@ function getAvailableSmcCandidate() {
       const prefix = getPatternKindPrefix(pat.kind);
       return {
         ...pat.smcPlan,
+        method: pat.routedKey ?? pat.kind,
         label: `覆盤 ${prefix} ${pat.stage ?? ''}`.trim(),
         signalStatus: 'pending',
       };
@@ -1282,6 +1283,7 @@ function getAvailableSmcCandidate() {
     const prefix = getPatternKindPrefix(selectedRange.kind);
     return {
       ...selectedRange.smcPlan,
+      method: selectedRange.routedKey ?? selectedRange.kind,
       label: `掃描 ${prefix} ${selectedRange.stage ?? ''}`.trim(),
       signalStatus: selectedRange.signalStatus ?? 'pending',
       setupFormedAt: selectedRange.setupFormedAt ?? selectedRange.formedAt ?? null,
@@ -1310,6 +1312,7 @@ function getAvailableSmcCandidate() {
       tp: active.tpPrice,
       riskDist: active.riskDist,
       rr: active.rr ?? 3,
+      method: active.engineKey ?? (mode === 'auto' ? strat.metaInfo?.chosenKey : mode),
       label: isFilled ? `${prefix} 已觸價追蹤` : `${prefix} 待回踩掛單`,
       signalStatus: isFilled ? 'tracking' : 'pending',
       setupFormedAt: formedSec != null ? formedSec + stepSec : null,
@@ -5651,6 +5654,7 @@ function buildSideSignalFromMatch(result) {
       tp,
       rr,
       title: patName,
+      method: result.routedKey ?? result.kind,
       stageText: result.stageLabel || '',
       isLimit: signalStatus === 'pending',
       signalStatus,
@@ -5725,6 +5729,7 @@ function openSideCardFromCandidate(candidate) {
     tp: candidate.tp,
     rr,
     title: candidate.label || getStrategyDisplayName(getStrategyMode()),
+    method: candidate.method,
     stageText: '',
     isLimit: status === 'pending',
     signalStatus: status,
@@ -5813,6 +5818,21 @@ function syncLiveSideSignalState(sig, nowSec) {
   }
 }
 
+function renderSideCardWinRate(sig) {
+  const stat = $('ssc-win-rate');
+  if (!sig) return;
+  stat.hidden = sig.signalStatus === 'historical';
+  if (stat.hidden) return;
+  const row = window.StrategyPerformance?.get72h(sig.pair, sig.method, sig.rr);
+  stat.textContent = row?.closed > 0 && Number.isFinite(row.wins)
+    ? `72h 回測勝率 ${(100 * row.wins / row.closed).toFixed(1)}%（${row.closed} 筆已平倉 · 5 分 K）`
+    : row ? '72h 回測勝率 — 無已平倉樣本（5 分 K）' : '72h 回測勝率 — 無對應資料（5 分 K）';
+}
+
+window.addEventListener('fx-rotation-updated', () => {
+  if (sideCardOpen) renderSideCardWinRate(activeSideSignal);
+});
+
 function renderSignalSideCard() {
   const stageEl = $('chart-stage');
   const cardEl = $('signal-side-card');
@@ -5868,6 +5888,7 @@ function renderSignalSideCard() {
   const rrLabel = Number.isFinite(sig.rr) ? `1:${sig.rr}` : '';
   const stagePart = sig.stageText ? ` · ${sig.stageText}` : '';
   $('ssc-strat-name').textContent = `${sig.title}${stagePart}${rrLabel ? `（${rrLabel}）` : ''}`;
+  renderSideCardWinRate(sig);
 
   const bannerEl = $('ssc-status-banner');
   const bannerTitleEl = $('ssc-status-title');
