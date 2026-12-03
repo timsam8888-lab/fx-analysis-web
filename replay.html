@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="FX-analysis TradingView 風格歷史 K 線覆盤室：剪刀點圖選起點、畫線與多空部位尺工具、市價／限價模擬下單、移至保本、部分平倉與資金曲線績效分析。">
   <title>歷史覆盤室 · FX-analysis Replay Studio</title>
-  <link rel="stylesheet" href="./replay.css?v=20261201rr1">
+  <link rel="stylesheet" href="./replay.css?v=20261203rotation">
   <script defer src="./instruments.js?v=20261203"></script>
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261203std"></script>
-  <script defer src="./replay.js?v=20261203archive"></script>
+  <script defer src="./replay.js?v=20261203rotation"></script>
 </head>
 <body>
   <div class="tv-app" id="tv-app">
@@ -164,6 +164,7 @@
               <button type="button" class="tv-tab" data-tab="orders" role="tab" aria-selected="false">掛單 <span id="tab-ord-count" class="tv-tab-cnt">0</span></button>
               <button type="button" class="tv-tab" data-tab="history" role="tab" aria-selected="false">歷史交易 <span id="tab-hist-count" class="tv-tab-cnt">0</span></button>
               <button type="button" class="tv-tab" data-tab="analytics" role="tab" aria-selected="false">績效分析 &amp; 資金曲線</button>
+              <button type="button" class="tv-tab" data-tab="rotation" role="tab" aria-selected="false">今日最優配對 ＆ 自動掃描</button>
             </div>
             <div class="tv-drawer-metrics">
               <span>淨值 <b id="acc-equity">100.00 u</b> <em id="acc-ret" class="flat">(+0.0%)</em></span>
@@ -175,6 +176,25 @@
           </div>
 
           <div class="tv-drawer-body" id="rp-drawer-body">
+            <div class="tv-tab-pane" data-pane="rotation" hidden>
+              <div class="tv-rotation-controls">
+                <label>輪動風格
+                  <select id="rp-rotation-style" class="tv-pill-select">
+                    <option value="steady">高勝率穩健型</option>
+                    <option value="balanced">平衡型</option>
+                    <option value="aggressive">大波段進攻型</option>
+                  </select>
+                </label>
+                <label><input id="rp-rotation-auto" type="checkbox" checked> 跟隨 K 棒自動掃描</label>
+                <label><input id="rp-rotation-watch" type="checkbox"> 含輕倉觀察組</label>
+                <button id="rp-rotation-run" type="button" class="tv-btn tv-btn-xs">掃描當根</button>
+              </div>
+              <p id="rp-rotation-status" class="tv-rotation-status" role="status"></p>
+              <table id="rp-rotation-table" class="tv-table" hidden>
+                <thead><tr><th>商品</th><th>分組</th><th>策略與風報比</th><th>72h 勝率</th><th>淨 R（24h／72h）</th><th>當根掛單訊號</th></tr></thead>
+                <tbody id="rp-rotation-rows"></tbody>
+              </table>
+            </div>
             <!-- Positions Tab -->
             <div class="tv-tab-pane is-active" data-pane="positions">
               <table class="tv-table">

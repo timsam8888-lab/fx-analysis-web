@@ -15,7 +15,7 @@
   const listedPairs = new Set([...$('pair').options].map(option => option.value));
   const endpoint = 'https://raw.githubusercontent.com/timsam8888-lab/fx-analysis-web/strategy-data/strategy-performance.json';
   const apiEndpoint = 'https://api.github.com/repos/timsam8888-lab/fx-analysis-web/contents/strategy-performance.json';
-  const labels = ['', '一 · SMC', '二 · 亞盤 ORB', '三 · 三重 ST', '四 · SMT', '五 · 長影線', '六 · 唐奇安'];
+  const labels = rotationStrategyLabels;
   const intervals = [24, 48, 72];
   const clock = new Intl.DateTimeFormat('zh-TW', {
     timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit', hour: '2-digit',
@@ -276,14 +276,6 @@
   const rotWatchEl = $('smart-rot-watch');
   const rotAvoidEl = $('smart-rot-avoid');
   const ROT_STYLE_KEY = 'fx_rotation_style_v1';
-  const stratKindsById = {
-    1: ['smc-bull', 'smc-bear'],
-    2: ['orb-bull', 'orb-bear'],
-    3: ['st3-bull', 'st3-bear'],
-    4: ['smt-bull', 'smt-bear'],
-    5: ['zwr-bull', 'zwr-bear'],
-    6: ['don-bull', 'don-bear'],
-  };
   let latestRotationPlan = null;
 
   try {
@@ -292,118 +284,6 @@
       rotStyleSelect.value = savedStyle;
     }
   } catch {}
-
-  function computeDailyRotation(snap, style = 'steady') {
-    if (!snap) return null;
-    const styleConfig = {
-      steady: {
-        primaryRrs: ['1', '1.5'],
-        fallbackRrs: ['2'],
-        minWr: { 1: 55, 1.5: 45, 2: 50, 3: 40 },
-        wrWeight: 0.04,
-      },
-      balanced: {
-        primaryRrs: ['1', '1.5', '2', '3'],
-        fallbackRrs: [],
-        minWr: { 1: 55, 1.5: 45, 2: 38, 3: 30 },
-        wrWeight: 0.02,
-      },
-      aggressive: {
-        primaryRrs: ['2', '3'],
-        fallbackRrs: ['1.5'],
-        minWr: { 1: 55, 1.5: 45, 2: 35, 3: 28 },
-        wrWeight: 0.005,
-      },
-    };
-    const cfg = styleConfig[style] || styleConfig.steady;
-    const availableRrs = snap.byRr ? Object.keys(snap.byRr) : [String(snap.settings?.rr ?? 1.5)];
-
-    const primary = [];
-    const watch = [];
-    const avoid = [];
-    const byPair = new Map();
-
-    const evalCandidate = (pair, stratId, rrKey, isFallbackRr) => {
-      const winMap = snap.byRr?.[rrKey] || (rrKey === String(snap.settings?.rr ?? 1.5) ? snap.windows : null);
-      const w72 = winMap?.['72']?.[pair]?.[stratId];
-      if (!w72 || !w72.closed) return null;
-      const w48 = winMap?.['48']?.[pair]?.[stratId];
-      const w24 = winMap?.['24']?.[pair]?.[stratId];
-      const wr72 = (100 * w72.wins) / w72.closed;
-      const netR72 = Number.isFinite(w72.netR) ? w72.netR : (w72.net > 0 ? 1 : -1);
-      const netR48 = Number.isFinite(w48?.netR) ? w48.netR : 0;
-      const netR24 = Number.isFinite(w24?.netR) ? w24.netR : 0;
-      const minWr = cfg.minWr[rrKey] ?? 40;
-      if (netR72 <= 0 || wr72 < minWr || netR24 < -0.5) return null;
-      const weightedR = 0.50 * netR24 + 0.30 * netR48 + 0.20 * netR72;
-      const score = weightedR + (wr72 - 48) * cfg.wrWeight + Math.min(w72.closed, 5) * 0.12 - (isFallbackRr ? 0.4 : 0);
-      const isStrongPrimary = !isFallbackRr && w72.closed >= 2 && weightedR > 0;
-      return {
-        pair,
-        isMetal: pair.startsWith('XA'),
-        stratId,
-        stratLabel: '方案' + labels[stratId],
-        bullKind: stratKindsById[stratId][0],
-        bearKind: stratKindsById[stratId][1],
-        rr: Number(rrKey),
-        closed72: w72.closed,
-        wins72: w72.wins,
-        wr72,
-        net72: w72.net,
-        netR72,
-        closed24: w24?.closed ?? 0,
-        netR24,
-        weightedR,
-        score,
-        tier: isStrongPrimary ? 'primary' : 'watch',
-        reason: isStrongPrimary
-          ? '72h正期望＋近期延續'
-          : (isFallbackRr ? '高盈虧比備選' : (w72.closed < 2 ? '樣本僅1筆' : '動能偏平')),
-      };
-    };
-
-    for (const pair of listedPairs) {
-      let bestPrimary = null;
-      let bestWatch = null;
-      const primaryPool = cfg.primaryRrs.filter(r => availableRrs.includes(r));
-      const fallbackPool = cfg.fallbackRrs.filter(r => availableRrs.includes(r));
-
-      for (let stratId = 1; stratId <= 6; stratId++) {
-        for (const rrKey of primaryPool) {
-          const cand = evalCandidate(pair, stratId, rrKey, false);
-          if (!cand) continue;
-          if (cand.tier === 'primary') {
-            if (!bestPrimary || cand.score > bestPrimary.score) bestPrimary = cand;
-          } else if (!bestWatch || cand.score > bestWatch.score) {
-            bestWatch = cand;
-          }
-        }
-      }
-      if (!bestPrimary && !bestWatch && fallbackPool.length) {
-        for (let stratId = 1; stratId <= 6; stratId++) {
-          for (const rrKey of fallbackPool) {
-            const cand = evalCandidate(pair, stratId, rrKey, true);
-            if (cand && (!bestWatch || cand.score > bestWatch.score)) bestWatch = cand;
-          }
-        }
-      }
-
-      const chosen = bestPrimary || bestWatch;
-      if (chosen) {
-        byPair.set(pair, chosen);
-        if (chosen.tier === 'primary') primary.push(chosen);
-        else watch.push(chosen);
-      } else {
-        const avoidItem = { pair, tier: 'avoid', reason: '72h無達標高勝率組合或24h轉弱' };
-        byPair.set(pair, avoidItem);
-        avoid.push(avoidItem);
-      }
-    }
-
-    primary.sort((a, b) => b.score - a.score || b.wr72 - a.wr72);
-    watch.sort((a, b) => b.score - a.score || b.wr72 - a.wr72);
-    return { cutoff: snap.cutoff, style, primary, watch, avoid, byPair };
-  }
 
   function jumpToChartPair(pair) {
     const pairEl = $('pair');
@@ -417,7 +297,7 @@
   function renderSmartRotation() {
     if (!snapshot || !rotPrimaryEl || !rotSummaryEl) return;
     const style = rotStyleSelect?.value || 'steady';
-    const plan = computeDailyRotation(snapshot, style);
+    const plan = computeDailyRotation(snapshot, listedPairs, style);
     latestRotationPlan = plan;
     window.dispatchEvent(new CustomEvent('fx-rotation-updated', { detail: plan }));
 

@@ -492,6 +492,19 @@ button { cursor: pointer; }
 }
 .tv-tab-pane { height: 100%; }
 
+.tv-rotation-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 10px 4px;
+  font-size: 12px;
+}
+.tv-rotation-controls label { display: inline-flex; align-items: center; gap: 4px; }
+.tv-rotation-status { margin: 3px 10px 8px; font-size: 12px; color: var(--muted); }
+#rp-rotation-table td:last-child { min-width: 170px; }
+#rp-rotation-table .tv-btn { margin: 2px 4px 2px 0; white-space: normal; }
+
 .tv-table {
   width: 100%;
   border-collapse: collapse;

@@ -1,0 +1,177 @@
+'use strict';
+importScripts('./range-scan.js?v=20261203std', './daily-rotation.js?v=20261203');
+
+const stepByInterval = { '1m': 60, '3m': 180, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400 };
+const peers = { 'GBP/USD': 'EUR/USD', 'XAU/USD': 'XAG/USD', 'XAG/USD': 'XAU/USD' };
+const pipSizes = { 'USD/JPY': 0.01, 'AUD/JPY': 0.01, 'XAU/USD': 0.01, 'XAG/USD': 0.001 };
+const models = [
+  null,
+  [backtestSmcStrategy, scanFreshSmcBull, scanFreshSmcBear],
+  [backtestAsianOrbStrategy, scanFreshAsianOrbBull, scanFreshAsianOrbBear],
+  [backtestTripleStStrategy, scanFreshTripleStBull, scanFreshTripleStBear],
+  [backtestSmtDivergenceStrategy, scanFreshSmtBull, scanFreshSmtBear],
+  [backtestZoneRejectionStrategy, scanFreshZoneRejectBull, scanFreshZoneRejectBear],
+  [backtestDonchianCompressionStrategy, scanFreshDonchianBull, scanFreshDonchianBear],
+];
+const hoursList = [24, 48, 72];
+const archives = new Map();
+let snapshot;
+
+function readArchive(pair, interval) {
+  const key = interval + ':' + pair;
+  if (!archives.has(key)) {
+    const promise = import('./replay-archive.mjs?v=20261203')
+      .then(({ readReplayArchive }) => readReplayArchive(pair, interval, new AbortController().signal))
+      .catch(() => {
+        archives.delete(key);
+        return [];
+      });
+    archives.set(key, promise);
+  }
+  return archives.get(key);
+}
+
+function afterTime(bars, time) {
+  let low = 0;
+  let high = bars.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (bars[mid].time <= time) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
+function closedWindow(bars, cutoff, step, maxBars, startTime) {
+  const end = afterTime(bars, cutoff - step);
+  const start = startTime == null ? end - maxBars : afterTime(bars, startTime - 1) - maxBars;
+  return bars.slice(Math.max(0, start), end);
+}
+
+function optionsFor(pair, rr) {
+  const pipSize = pipSizes[pair] ?? 0.0001;
+  return { rr, pipSize, spread: backtestSpreads[pair] ?? pipSize, isMetal: pair.startsWith('XA'), killzoneOnly: true };
+}
+
+async function buildSnapshot(pairs, cutoff) {
+  const step = 300;
+  const start = cutoff - 72 * 3600;
+  const symbols = [...new Set([...pairs, ...pairs.map(pair => peers[pair]).filter(Boolean)])];
+  const series = new Map();
+  // Bound concurrent downloads and Parquet decodes.
+  for (let i = 0; i < symbols.length; i += 3) {
+    await Promise.all(symbols.slice(i, i + 3).map(async (pair) => {
+      const bars = await readArchive(pair, '5m');
+      if (!bars.length || bars[0].time > start || cutoff > bars.at(-1).time + step + 3 * 3600) return;
+      const closed = closedWindow(bars, cutoff, step, 450, start);
+      if (closed.length >= 200) series.set(pair, closed);
+    }));
+  }
+  const covered = pairs.filter(pair => series.has(pair));
+  const byRr = Object.fromEntries([1, 1.5, 2, 3].map(rr => [
+    rr,
+    Object.fromEntries(hoursList.map(hours => [hours, {}])),
+  ]));
+  for (const pair of covered) {
+    const bars = series.get(pair);
+    const peerBars = series.get(peers[pair]);
+    for (const [rr, windows] of Object.entries(byRr)) {
+      for (const hours of hoursList) windows[hours][pair] = {};
+      for (let id = 1; id <= 6; id++) {
+        if (id === 4 && !peerBars) continue;
+        const [backtest] = models[id];
+        const options = optionsFor(pair, Number(rr));
+        const result = id === 4 ? backtest(bars, peerBars, options) : backtest(bars, options);
+        for (const hours of hoursList) {
+          const startTime = cutoff - hours * 3600;
+          const trades = result.trades.filter(trade => trade.entryTime >= startTime && trade.exitTime + step <= cutoff);
+          windows[hours][pair][id] = {
+            closed: trades.length,
+            wins: trades.filter(trade => trade.rMultiple > 1e-12).length,
+            netR: trades.reduce((sum, trade) => sum + trade.rMultiple, 0),
+          };
+        }
+      }
+    }
+  }
+  return { cutoff, covered, byRr };
+}
+
+function scanWeekend(time) {
+  const date = new Date(time * 1000);
+  const day = date.getUTCDay();
+  const hour = date.getUTCHours();
+  return day === 6 || (day === 5 && hour >= 22) || (day === 0 && hour < 21);
+}
+
+async function scanWindow(pair, interval, cutoff) {
+  const step = stepByInterval[interval];
+  const rawInterval = interval === '3m' ? '1m' : interval;
+  const bars = await readArchive(pair, rawInterval);
+  if (interval !== '3m') return closedWindow(bars, cutoff, step, 500);
+
+  const closed = closedWindow(bars, Math.floor(cutoff / step) * step, 60, 1500);
+  const combined = [];
+  for (const bar of closed) {
+    const time = Math.floor(bar.time / step) * step;
+    const last = combined.at(-1);
+    if (last?.time !== time) {
+      combined.push({ ...bar, time });
+    } else {
+      last.high = Math.max(last.high, bar.high);
+      last.low = Math.min(last.low, bar.low);
+      last.close = bar.close;
+      last.volume += bar.volume;
+    }
+  }
+  return combined;
+}
+
+async function scanSelected(job, interval, cutoff) {
+  const step = stepByInterval[interval];
+  const peer = job.stratId === 4 ? peers[job.pair] : null;
+  const [bars, peerData] = await Promise.all([
+    scanWindow(job.pair, interval, cutoff),
+    peer ? scanWindow(peer, interval, cutoff) : [],
+  ]);
+  if (!bars.length || bars.at(-1).time + step < cutoff - step) return { ready: false, signals: [] };
+  const options = { ...optionsFor(job.pair, job.rr), peerData };
+  let ready = false;
+  const signals = [];
+  for (const scan of models[job.stratId].slice(1)) {
+    const result = scan(bars, step, cutoff, scanWeekend, options);
+    ready ||= result.ready;
+    if (result.match?.signalStatus === 'pending' && result.match.smcPlan) {
+      signals.push({ pair: job.pair, label: job.stratLabel, rr: job.rr, order: result.match.smcPlan });
+    }
+  }
+  return { ready, signals };
+}
+
+self.onmessage = async ({ data: { id, cutoff, interval, pairs, style, includeWatch } }) => {
+  try {
+    const fileInterval = interval === '3m' ? '1m' : interval;
+    for (const key of archives.keys()) {
+      const cachedInterval = key.split(':')[0];
+      if (cachedInterval !== '5m' && cachedInterval !== fileInterval) archives.delete(key);
+    }
+    const rankCutoff = Math.floor(cutoff / 300) * 300;
+    if (snapshot?.cutoff !== rankCutoff) snapshot = await buildSnapshot(pairs, rankCutoff);
+    const { primary, watch, avoid } = computeDailyRotation(snapshot, snapshot.covered, style);
+    const jobs = includeWatch ? [...primary, ...watch] : primary;
+    const signals = [];
+    const scanned = [];
+    if (stepByInterval[interval]) {
+      for (let i = 0; i < jobs.length; i += 3) {
+        const results = await Promise.all(jobs.slice(i, i + 3).map(job => scanSelected(job, interval, cutoff)));
+        for (const [index, result] of results.entries()) {
+          if (result.ready) scanned.push(jobs[i + index].pair);
+          signals.push(...result.signals);
+        }
+      }
+    }
+    self.postMessage({ id, result: { primary, watch, avoid, covered: snapshot.covered.length, scanned, jobs: jobs.length, signals } });
+  } catch (error) {
+    self.postMessage({ id, error: error.message || '計算失敗' });
+  }
+};

@@ -108,6 +108,21 @@
   const pairEl = $('rp-pair');
   const tfBtns = [...document.querySelectorAll('.tv-tf-btn')];
   const sourceEl = $('rp-source');
+  const rotationPane = document.querySelector('[data-pane="rotation"]');
+  const rotationStatus = $('rp-rotation-status');
+  const rotationTable = $('rp-rotation-table');
+  const rotationRows = $('rp-rotation-rows');
+  const rotationStyle = $('rp-rotation-style');
+  const rotationAuto = $('rp-rotation-auto');
+  const rotationWatch = $('rp-rotation-watch');
+  let rotationWorker;
+  let rotationRunning;
+  let rotationCompletedKey;
+  let rotationManualKey;
+  try {
+    const style = localStorage.getItem('fx_rotation_style_v1');
+    if ([...rotationStyle.options].some(option => option.value === style)) rotationStyle.value = style;
+  } catch {}
   const archiveOption = sourceEl.querySelector('[value="archive"]');
   let preferredSource = sourceEl.value;
   const indBtn = $('rp-ind-btn');
@@ -591,7 +606,7 @@
       : note;
   }
 
-  async function loadHistoryData() {
+  async function loadHistoryData({ atTime } = {}) {
     historyRequest?.abort();
     const request = new AbortController();
     historyRequest = request;
@@ -604,6 +619,7 @@
     const sourceName = sourceEl.selectedOptions[0].textContent;
     stopPlay();
     state.loading = true;
+    refreshReplayRotation();
     state.loadingEarlier = false;
     state.historyExhausted = false;
     state.archive = null;
@@ -615,6 +631,12 @@
     async function initialPage(symbol) {
       if (source === 'archive') archive.set(symbol, await loadArchiveBars(symbol, interval, request.signal));
       if (request.signal.aborted) return [];
+      if (source === 'archive' && atTime != null) {
+        const rows = archive.get(symbol);
+        const cursor = rows.findLastIndex(bar => bar.time <= atTime) + 1;
+        if (!cursor) return [];
+        return rows.slice(Math.max(0, cursor - HISTORY_PAGE_SIZE), cursor + HISTORY_PAGE_SIZE / 2);
+      }
       return fetchHistoryPage(source, symbol, interval, null, request.signal, archive);
     }
     try {
@@ -640,7 +662,9 @@
     const minMove = Number((10 ** -digits).toFixed(digits));
     candleSeries.applyOptions({ priceFormat: { type: 'price', precision: digits, minMove } });
 
-    const defaultStart = loaded.length ? Math.max(1, Math.floor(loaded.length * 0.45)) : 0;
+    const defaultStart = atTime != null
+      ? loaded.findLastIndex(bar => bar.time <= atTime) + 1
+      : (loaded.length ? Math.max(1, Math.floor(loaded.length * 0.45)) : 0);
     state.startIdx = defaultStart;
     state.replayIdx = defaultStart;
     sliderEl.max = String(Math.max(1, loaded.length));
@@ -863,17 +887,19 @@
     updateAccountUi();
     updateOrderCalc();
     redrawOverlay();
+    detectSignalsAtCurrentBar();
+    refreshReplayRotation();
   }
 
   // Strategy Detection on Current Replay Bar
   function detectSignalsAtCurrentBar() {
-    if (!detectSignalsEl.checked || !state.visibleBars.length) {
+    const cur = state.fullBars[state.replayIdx - 1];
+    if (state.loading || !detectSignalsEl.checked || typeof cur?.time !== 'number') {
       state.detectedSignals = [];
       renderSignalsPanel();
       return;
     }
-    const cur = currentBar();
-    if (!cur || typeof cur.time !== 'number') return;
+    const replayBars = state.fullBars.slice(Math.max(0, state.replayIdx - 500), state.replayIdx);
     const step = INTERVAL_META[state.interval].stepSec;
     const asOf = cur.time + step;
     const isClosed = (t) => isFxWeekendClosed(t, state.interval);
@@ -912,7 +938,7 @@
     for (const [label, fn] of scanners) {
       if (typeof fn !== 'function') continue;
       try {
-        const res = fn(state.visibleBars, step, asOf, isClosed, opts);
+        const res = fn(replayBars, step, asOf, isClosed, opts);
         if (res?.match && res.match.signalStatus === 'pending' && res.match.smcPlan) {
           const m = res.match;
           const key = `${label}:${m.setupFormedAt ?? m.formedAt}`;
@@ -959,6 +985,152 @@
     }
   }
 
+  function rotationInput() {
+    const time = state.fullBars[state.replayIdx - 1]?.time;
+    if (state.loading || state.source !== 'archive' || time == null) return null;
+    const cutoff = barSeconds(time) + INTERVAL_META[state.interval].stepSec;
+    const style = rotationStyle.value;
+    const includeWatch = rotationWatch.checked;
+    return {
+      time, cutoff, style, includeWatch, interval: state.interval,
+      key: [cutoff, state.interval, style, includeWatch].join(':'),
+    };
+  }
+
+  function refreshReplayRotation(force = false) {
+    if (rotationPane.hidden || drawerEl.classList.contains('is-collapsed')) return;
+    const input = rotationInput();
+    if (!input) {
+      rotationCompletedKey = null;
+      rotationTable.hidden = true;
+      rotationStatus.textContent = state.loading ? '正在載入覆盤 K 棒…'
+        : state.source !== 'archive' ? '請切到「歷史資料庫」使用跨商品輪動與自動掃描。' : '目前沒有可用的覆盤 K 棒。';
+      return;
+    }
+    if (force) rotationManualKey = input.key;
+    if (rotationCompletedKey === input.key && !force) return;
+
+    rotationCompletedKey = null;
+    rotationTable.hidden = true;
+    const asOf = formatTime(input.cutoff);
+    if (!rotationAuto.checked && rotationManualKey !== input.key) {
+      rotationStatus.textContent = `${asOf} · 自動掃描已暫停，可按「掃描當根」。`;
+      return;
+    }
+    rotationStatus.textContent = `${asOf} · 正在計算歷史輪動，首次需載入各商品 K 線…`;
+    if (rotationRunning) return;
+
+    try {
+      if (!rotationWorker) {
+        rotationWorker = new Worker('./replay-rotation-worker.js?v=20261203');
+        rotationWorker.onmessage = ({ data }) => finishReplayRotation(data);
+        rotationWorker.onerror = () => {
+          rotationWorker.terminate();
+          rotationWorker = null;
+          finishReplayRotation({ id: rotationRunning, error: '計算中斷' });
+        };
+      }
+      rotationRunning = input.key;
+      rotationWorker.postMessage({
+        ...input,
+        id: input.key,
+        pairs: [...ARCHIVE_PAIRS],
+      });
+    } catch {
+      rotationRunning = null;
+      rotationStatus.textContent = '暫時無法計算，請按「掃描當根」重試。';
+    }
+  }
+
+  function finishReplayRotation({ id, result, error }) {
+    rotationRunning = null;
+    const input = rotationInput();
+    if (rotationPane.hidden || drawerEl.classList.contains('is-collapsed')) return;
+    if (input?.key !== id) {
+      refreshReplayRotation();
+      return;
+    }
+    if (!rotationAuto.checked && rotationManualKey !== id) return;
+    rotationCompletedKey = id;
+    rotationManualKey = null;
+    if (error) {
+      rotationStatus.textContent = '暫時無法計算，請按「掃描當根」重試。';
+      rotationTable.hidden = true;
+      return;
+    }
+    renderReplayRotation(input, result);
+  }
+
+  function renderReplayRotation(input, { primary, watch, avoid, covered, scanned, jobs, signals }) {
+    const asOf = formatTime(input.cutoff);
+    const scanText = input.interval === '1d'
+      ? '日線僅顯示排行，掛單掃描支援日內週期'
+      : `掃描 ${INTERVAL_META[input.interval].label} · ${scanned.length}/${jobs} 組 · ${signals.length} 筆掛單`;
+    rotationStatus.textContent = `${asOf} · 依 5 分 K 計算前 24／48／72 小時 · ${covered}/${ARCHIVE_PAIRS.size} 個商品資料足夠 · ${scanText}`;
+    if (!covered) {
+      rotationStatus.textContent += ' · 這個時間點沒有足夠歷史資料。';
+      rotationTable.hidden = true;
+      return;
+    }
+    const scannedPairs = new Set((input.includeWatch ? [...primary, ...watch] : primary).map(job => job.pair));
+    const rows = [];
+    const fmtR = value => `${value > 0 ? '+' : ''}${value.toFixed(2)}R`;
+    for (const job of [...primary, ...watch, ...avoid]) {
+      const row = document.createElement('tr');
+      const pairCell = row.insertCell();
+      const pairBtn = rotationButton(job.pair, () => openRotationPair(job.pair, input));
+      pairCell.append(pairBtn);
+      row.insertCell().textContent = { primary: '主力', watch: '輕倉觀察', avoid: '避開／熔斷' }[job.tier];
+      row.insertCell().textContent = job.stratLabel ? `${job.stratLabel} · 1:${job.rr}` : '—';
+      row.insertCell().textContent = job.closed72 ? `${job.wr72.toFixed(1)}%（${job.closed72} 筆）` : '—';
+      row.insertCell().textContent = job.stratLabel ? `${fmtR(job.netR24)}／${fmtR(job.netR72)}` : '—';
+      const signalCell = row.insertCell();
+      const matches = signals.filter(signal => signal.pair === job.pair);
+      if (!matches.length) {
+        signalCell.textContent = scanned.includes(job.pair) ? '無待觸價訊號'
+          : (scannedPairs.has(job.pair) && input.interval !== '1d' ? '掃描資料不足' : '—');
+      }
+      for (const { order } of matches) {
+        const digits = digitsOf(job.pair);
+        const { dir, entry, sl, tp } = order;
+        const label = `${dir === 'buy' ? '做多' : '做空'} ${entry.toFixed(digits)} · SL ${sl.toFixed(digits)} · TP ${tp.toFixed(digits)}`;
+        signalCell.append(rotationButton(label, () => openRotationPair(job.pair, input, order)));
+      }
+      rows.push(row);
+    }
+    rotationRows.replaceChildren(...rows);
+    rotationTable.hidden = false;
+  }
+
+  function rotationButton(label, action) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'tv-btn tv-btn-xs';
+    button.textContent = label;
+    button.addEventListener('click', action);
+    return button;
+  }
+
+  async function openRotationPair(pair, input, order) {
+    if (rotationInput()?.key !== input.key) return;
+    stopPlay();
+    if (state.tool === 'scissors') setTool('cursor');
+    if (pair !== state.pair) {
+      if (state.positions.length || state.pendingOrders.length || state.history.length) {
+        showToast('切換商品會重置模擬帳戶。請先保留你的模擬交易紀錄。');
+        return;
+      }
+      state.pair = pair;
+      pairEl.value = pair;
+      await loadHistoryData({ atTime: input.time });
+      if (pair === state.pair && rotationInput()?.key === input.key && !rotationAuto.checked) refreshReplayRotation(true);
+    }
+    if (order && pair === state.pair && rotationInput()?.key === input.key) {
+      applySetupToOrderTicket(order.dir, 'limit', order.entry, order.sl, order.tp);
+      showToast('已帶入覆盤掛單參數');
+    }
+  }
+
   // Paper Trading Simulation Engine
   async function stepReplayBy(delta) {
     if (state.loading || !state.fullBars.length) return;
@@ -979,7 +1151,6 @@
     }
     state.replayIdx = target;
     renderReplayFrame({ fit: false });
-    if (delta > 0) detectSignalsAtCurrentBar();
     if (state.replayIdx >= state.fullBars.length && state.playing) {
       stopPlay();
       showToast('已重播至最後一根 K 線');
@@ -1783,7 +1954,6 @@
       state.seenSignalKeys.clear();
       setTool('cursor');
       renderReplayFrame({ fit: false });
-      detectSignalsAtCurrentBar();
       showToast(`✂ 已設定覆盤起點：${formatTime(state.fullBars[clamped - 1]?.time)}`);
       return;
     }
@@ -1988,6 +2158,11 @@
     for (const p of [...state.positions]) closePosition(p.id, cur.close, cur.time, '全部手動平倉', '全平', 1);
   });
 
+  $('rp-rotation-run').addEventListener('click', () => refreshReplayRotation(true));
+  rotationAuto.addEventListener('change', () => refreshReplayRotation());
+  rotationStyle.addEventListener('change', () => refreshReplayRotation(true));
+  rotationWatch.addEventListener('change', () => refreshReplayRotation(true));
+
   // Bottom Drawer Tabs
   for (const tab of tabBtns) {
     tab.addEventListener('click', () => {
@@ -2006,11 +2181,13 @@
         drawerToggleBtn.textContent = '▾';
         setTimeout(resizeOverlay, 180);
       }
+      if (target === 'rotation') refreshReplayRotation();
     });
   }
   drawerToggleBtn.addEventListener('click', () => {
     const collapsed = drawerEl.classList.toggle('is-collapsed');
     drawerToggleBtn.textContent = collapsed ? '▴' : '▾';
+    if (!collapsed) refreshReplayRotation();
     setTimeout(resizeOverlay, 180);
   });
 
