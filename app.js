@@ -5712,6 +5712,27 @@ function syncLiveSideSignalState(sig, nowSec) {
   }
 }
 
+function calculateEntryBand(entry, sl, tp, spread, isBuy, digits) {
+  const direction = isBuy ? 1 : -1;
+  const scale = 10 ** digits;
+  const baseTick = Math.round(entry * scale);
+  const base = baseTick / scale;
+  const risk = (base - sl) * direction + spread;
+  const reward = (tp - base) * direction - spread;
+  if ((base - sl) * direction <= 0 || reward <= 0) return null;
+
+  // Moving toward the market reduces reward and increases risk by the same amount.
+  const minRr = 0.9 * reward / risk;
+  const maxMove = (reward - minRr * risk) / (1 + minRr);
+  const widthTicks = Math.floor(maxMove * scale + 1e-7);
+  if (widthTicks < 1) return null;
+  const edgeTick = baseTick + direction * widthTicks;
+  return {
+    low: Math.min(baseTick, edgeTick) / scale,
+    high: Math.max(baseTick, edgeTick) / scale,
+  };
+}
+
 function renderSignalSideCard() {
   const stageEl = $('chart-stage');
   const cardEl = $('signal-side-card');
@@ -5747,6 +5768,7 @@ function renderSignalSideCard() {
   const isExpired = effStatus === 'expired';
   const isHistorical = effStatus === 'historical';
   const isLockedOrder = isTracking || isExpired;
+  const showEntryBand = isPending || isFreshEntry;
 
   const pair = sig.pair;
   const stepSec = intervalMeta[sig.interval]?.stepSec ?? 300;
@@ -5780,12 +5802,12 @@ function renderSignalSideCard() {
         const remBrief = formatRemainingBrief(sig.expiresAt, nowSec, stepSec);
         bannerDetailEl.textContent = `⏳ 到期時間 ${expClock}（${remBrief}，逾時未成交請撤單）`;
       } else {
-        bannerDetailEl.textContent = '尚未觸及進場位，可依下方金額掛限價單與硬停損';
+        bannerDetailEl.textContent = '尚未觸及基準進場價，請參考下方進場區間';
       }
     } else if (isFreshEntry) {
       const tClock = Number.isFinite(sig.touchedAt) ? `${formatClockShort(sig.touchedAt, nowSec)} ` : '';
-      bannerTitleEl.textContent = '🟠 剛觸價 · 仍在進場區（未跑開，可進場）';
-      bannerDetailEl.textContent = `${tClock}剛碰觸進場位且尚未大幅彈出（非二次回測），可視現價市價或貼近進場位承接並嚴守硬停損`;
+      bannerTitleEl.textContent = '🟠 剛觸價 · 請核對進場區間';
+      bannerDetailEl.textContent = `${tClock}圖表剛碰觸基準進場價。請核對現價及券商成交狀態。`;
     } else if (isTracking) {
       const tClock = Number.isFinite(sig.touchedAt) ? `${formatClockShort(sig.touchedAt, nowSec)} ` : '';
       bannerTitleEl.textContent = '⚠️ 已觸價追蹤中 · 請勿照舊價重掛';
@@ -5847,7 +5869,7 @@ function renderSignalSideCard() {
   const entryLabelEl = $('ssc-entry-label');
   const entryModeEl = $('ssc-entry-mode');
   if (entryLabelEl) {
-    entryLabelEl.textContent = isPending ? '📍 進場價格' : (isHistorical ? '📍 當時進場價' : '📍 原進場價（僅供對照）');
+    entryLabelEl.textContent = showEntryBand ? '📍 參考進場區間' : (isHistorical ? '📍 當時進場價' : '📍 原進場價（僅供對照）');
   }
   if (entryModeEl) {
     if (isPending) {
@@ -5859,20 +5881,30 @@ function renderSignalSideCard() {
     } else if (isExpired) {
       entryModeEl.textContent = '已失效 · 勿掛單';
       entryModeEl.className = 'ssc-tag ssc-tag-muted';
+    } else if (isFreshEntry) {
+      entryModeEl.textContent = '剛觸價';
+      entryModeEl.className = 'ssc-tag ssc-tag-warn';
     } else {
       entryModeEl.textContent = '歷史覆盤';
       entryModeEl.className = 'ssc-tag ssc-tag-muted';
     }
   }
 
-  $('ssc-entry-val').textContent = entry.toFixed(digits);
+  const entryBand = showEntryBand ? calculateEntryBand(entry, sl, tp, spread, isBuy, digits) : null;
+  const entryText = entry.toFixed(digits);
+  $('ssc-entry-reference').hidden = !showEntryBand;
+  $('ssc-entry-reference-price').textContent = entryText;
+  $('ssc-entry-val').textContent = entryBand
+    ? `${entryBand.low.toFixed(digits)}～${entryBand.high.toFixed(digits)}`
+    : (showEntryBand ? '無可用區間' : entryText);
   const currentBar = selection?.pair === pair ? bars.at(-1) : null;
   const liveClose = currentBar && Number.isFinite(currentBar.close) ? currentBar.close : null;
   if (liveClose != null) {
     const diffPips = Math.abs(liveClose - entry) / pip;
-    $('ssc-entry-sub').textContent = isPending
-      ? `目前現價 ${liveClose.toFixed(digits)}（距掛單 ${diffPips.toFixed(1)} 點）`
-      : `目前現價 ${liveClose.toFixed(digits)}（偏離原進場 ${diffPips.toFixed(1)} 點）`;
+    const inBand = entryBand && liveClose >= entryBand.low && liveClose <= entryBand.high;
+    $('ssc-entry-sub').textContent = entryBand
+      ? `圖表現價 ${liveClose.toFixed(digits)}（${inBand ? '區間內' : '區間外'}）`
+      : `目前現價 ${liveClose.toFixed(digits)}（距基準進場 ${diffPips.toFixed(1)} 點）`;
   } else {
     $('ssc-entry-sub').textContent = '載入即時報價中…';
   }
