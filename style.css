@@ -733,6 +733,10 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
   font-weight: 700;
   color: #334155;
 }
+#smart-rot-primary-details:not([open]) .smart-rot-collapse,
+#smart-rot-primary-details[open] .smart-rot-expand {
+  display: none;
+}
 .smart-rot-chips {
   display: flex;
   flex-wrap: wrap;

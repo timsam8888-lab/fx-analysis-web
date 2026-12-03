@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261203top2">
+  <link rel="stylesheet" href="./style.css?v=20261203rotfold">
   <script defer src="./instruments.js?v=20261203fx36"></script>
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261203fx36"></script>
@@ -133,7 +133,13 @@
         </div>
       </div>
       <p id="smart-rot-summary" class="range-scan-status" role="status">正在依 24h／48h／72h 滾動績效計算今日最優商品配對…</p>
-      <div id="smart-rot-primary" class="smart-rot-grid" aria-label="今日主力推薦配對"></div>
+      <details id="smart-rot-primary-details" class="smart-rot-sub">
+        <summary>
+          <span class="smart-rot-expand">展開查看今日配對</span>
+          <span class="smart-rot-collapse">收合今日配對</span>
+        </summary>
+        <div id="smart-rot-primary" class="smart-rot-grid" aria-label="今日主力推薦配對"></div>
+      </details>
       <details id="smart-rot-sub" class="smart-rot-sub" hidden>
         <summary id="smart-rot-sub-summary">查看輕倉觀察與今日避開（熔斷）清單</summary>
         <div id="smart-rot-watch" class="smart-rot-chips"></div>
