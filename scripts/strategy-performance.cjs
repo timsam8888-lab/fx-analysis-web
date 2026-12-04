@@ -88,7 +88,7 @@ function pnl(pair, trade) {
   return notional * move * quoteUsd / baseUsd;
 }
 
-const spreads = Object.fromEntries(pairs.map(pair => [pair, stdSpreads[pair] ?? configPip(pair)]));
+const spreads = Object.fromEntries(pairs.map(pair => [pair, engine.proTradeCost(configPip(pair))]));
 const byRr = {};
 for (const targetRr of rrTargets) {
   const rrWindows = Object.fromEntries(intervals.map(hours => [hours, {}]));
@@ -96,7 +96,7 @@ for (const targetRr of rrTargets) {
     const isMetal = pair.startsWith('XA');
     const pipSize = configPip(pair);
     const spread = spreads[pair];
-    assert(Number.isFinite(spread) && spread > 0, `Missing STD spread for ${pair}`);
+    assert(Number.isFinite(spread) && spread > 0, `Missing Pro cost for ${pair}`);
     const options = { rr: targetRr, pipSize, spread, killzoneOnly: true, isMetal };
     for (const hours of intervals) rrWindows[hours][pair] = {};
     for (const [id, method] of Object.entries(strategies)) {
@@ -136,7 +136,7 @@ const snapshot = {
   cutoff,
   provider: input.provider,
   latestBars,
-  settings: { balance: 100, margin, leverage, notional, rr, rrTargets, step, spreadProfile: 'std-2026-12-03', spreads, estimatedSpreadPairs: pairs.filter(pair => !stdSpreads[pair]) },
+  settings: { balance: 100, margin, leverage, notional, rr, rrTargets, step, spreadProfile: 'pro-0.6pip', commissionPips: 0.6, spreads, estimatedSpreadPairs: [] },
   windows: byRr[String(rr)],
   byRr,
 };

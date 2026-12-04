@@ -1,9 +1,13 @@
-// STD account snapshot, 2026-12-03 around 09:00 Taipei. Values are Ask minus Bid in price units.
+// Pro account cost model: zero spread + fixed 0.60 pip round-trip commission across all instruments (including XAU/XAG).
+const PRO_COMMISSION_PIPS = 0.6;
+function proTradeCost(pipSize) {
+  return Number((PRO_COMMISSION_PIPS * pipSize).toPrecision(6));
+}
 const backtestSpreads = Object.freeze({
-  'USD/JPY': 0.013, 'GBP/USD': 0.00012, 'USD/CAD': 0.00013, 'AUD/USD': 0.00014,
-  'USD/CHF': 0.00015, 'USD/HKD': 0.00115, 'USD/SGD': 0.00101, 'AUD/JPY': 0.017,
-  'GBP/AUD': 0.00036, 'EUR/GBP': 0.00014, 'USD/MXN': 0.01000, 'NZD/USD': 0.00014,
-  'USD/SEK': 0.01246, 'XAU/USD': 0.22, 'XAG/USD': 0.041,
+  'USD/JPY': 0.006, 'GBP/USD': 0.00006, 'USD/CAD': 0.00006, 'AUD/USD': 0.00006,
+  'USD/CHF': 0.00006, 'USD/HKD': 0.00006, 'USD/SGD': 0.00006, 'AUD/JPY': 0.006,
+  'GBP/AUD': 0.00006, 'EUR/GBP': 0.00006, 'USD/MXN': 0.00006, 'NZD/USD': 0.00006,
+  'USD/SEK': 0.00006, 'XAU/USD': 0.006, 'XAG/USD': 0.0006,
 });
 
 // Chart and replay order previews use indicative FX conversion for these crosses.

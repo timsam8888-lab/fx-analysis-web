@@ -218,9 +218,9 @@
       : `本金 ${balance}u · 每筆保證金 ${margin}u · ${leverage} 倍槓桿 · 固定名目部位 ${notional}u`;
     $('strategy-settings').textContent = `${sizingDesc} · 固定停利 1:${activeRr} · ${snapshot.provider} 五分 K`;
     const spreadList = $('strategy-spreads');
-    spreadList.textContent = spreadProfile === 'std-2026-12-03'
-      ? 'STD 點差（Ask − Bid，價格單位） · ' + [...listedPairs].map(pair => pair + ' ' + (spreads[pair] ?? '—') + (snapshot.settings.estimatedSpreadPairs?.includes(pair) ? '（估）' : '')).join('／')
-      : '這份備援報表使用舊點差，STD 報表更新中。';
+    spreadList.textContent = spreadProfile === 'pro-0.6pip'
+      ? 'Pro 帳號成本 · 零點差＋來回固定手續費 0.60 pip（全商品含 XAU／XAG 皆以 0.60 × pip 扣除）'
+      : '這份報表使用舊點差，Pro 0.60 pip 報表更新中。';
     $('strategy-window-caption').textContent = `${when(snapshot.cutoff - hours * 3600)} 至 ${when(snapshot.cutoff)}（台灣時間）`;
     const age = Date.now() / 1000 - snapshot.generatedAt;
     const lastBar = Math.max(...[...listedPairs].map(pair => snapshot.latestBars[pair]).filter(Number.isFinite));
@@ -255,10 +255,10 @@
       snapshot = candidate;
       return;
     }
-    const candStd = Boolean(candidate.settings?.spreadProfile);
-    const curStd = Boolean(snapshot.settings?.spreadProfile);
-    if (candStd !== curStd) {
-      if (candStd) snapshot = candidate;
+    const candPro = candidate.settings?.spreadProfile === 'pro-0.6pip';
+    const curPro = snapshot.settings?.spreadProfile === 'pro-0.6pip';
+    if (candPro !== curPro) {
+      if (candPro) snapshot = candidate;
       return;
     }
     const candHasMulti = Boolean(candidate.byRr);
@@ -417,13 +417,13 @@
       useSnapshot(raw);
       renderAll();
       let alternate = null;
-      if (!raw || !raw.byRr || !raw.settings?.spreadProfile || coverage(raw) < listedPairs.size || (force && Date.now() / 1000 - raw.generatedAt > 35 * 60)) {
+      if (!raw || !raw.byRr || raw.settings?.spreadProfile !== 'pro-0.6pip' || coverage(raw) < listedPairs.size || (force && Date.now() / 1000 - raw.generatedAt > 35 * 60)) {
         alternate = await readSnapshot(apiEndpoint + '?ref=strategy-data&v=' + token,
           { Accept: 'application/vnd.github.raw+json' });
         useSnapshot(alternate);
       }
       updateFailed = !raw && !alternate;
-      if (!snapshot || !snapshot.byRr || !snapshot.settings?.spreadProfile || coverage(snapshot) < listedPairs.size) {
+      if (!snapshot || !snapshot.byRr || snapshot.settings?.spreadProfile !== 'pro-0.6pip' || coverage(snapshot) < listedPairs.size) {
         useSnapshot(await readSnapshot('./strategy-performance-backup.json'));
       }
       if (!snapshot) status.textContent = '目前無法載入策略排行。可按「檢查更新」重試。';
