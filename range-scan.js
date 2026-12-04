@@ -4227,6 +4227,7 @@ function scanFreshMarketSetup(data, stepSeconds, nowSeconds, isClosedSlot, dir, 
         tp: tpPrice,
         riskDist,
         rr,
+        orderType: 'market',
       },
       channel: {
         startTime: bars[Math.max(0, i - 3)].time,

@@ -1322,6 +1322,11 @@ function getAvailableSmcCandidate() {
   if (active) {
     const prefix = getStrategyPrefix(mode);
     const isFilled = Boolean(!strat.activePending && strat.openPosition);
+    const method = active.engineKey ?? (mode === 'auto' ? strat.metaInfo?.chosenKey : mode);
+    const orderType = isFilled && (
+      (method === 'orb' && getOrbConfig().entryMode === 'market')
+      || (method === 'st3' && getSt3Config().entryMode === 'market')
+    ) ? 'market' : 'limit';
     const stepSec = selection ? (intervalMeta[selection.interval]?.stepSec ?? 300) : 300;
     const expBars = active.expireBars ?? getStrategyExpireBarsByKey(active.engineKey ?? mode);
     const formedSec = typeof active.formedTime === 'number' ? active.formedTime : null;
@@ -1336,7 +1341,8 @@ function getAvailableSmcCandidate() {
       tp: active.tpPrice,
       riskDist: active.riskDist,
       rr: active.rr ?? 3,
-      method: active.engineKey ?? (mode === 'auto' ? strat.metaInfo?.chosenKey : mode),
+      method,
+      orderType,
       label: isFilled ? `${prefix} 已觸價追蹤` : `${prefix} 待回踩掛單`,
       signalStatus: isFilled ? 'tracking' : 'pending',
       setupFormedAt: formedSec != null ? formedSec + stepSec : null,
@@ -5709,6 +5715,7 @@ function buildSideSignalFromMatch(result) {
       title: patName,
       method: result.routedKey ?? result.kind,
       stageText: result.stageLabel || '',
+      orderType: result.smcPlan.orderType,
       isLimit: signalStatus === 'pending',
       signalStatus,
       setupFormedAt: result.setupFormedAt ?? result.formedAt ?? null,
@@ -5784,6 +5791,7 @@ function openSideCardFromCandidate(candidate) {
     title: candidate.label || getStrategyDisplayName(getStrategyMode()),
     method: candidate.method,
     stageText: '',
+    orderType: candidate.orderType,
     isLimit: status === 'pending',
     signalStatus: status,
     setupFormedAt: candidate.setupFormedAt ?? null,
@@ -5923,6 +5931,7 @@ function renderSignalSideCard() {
   const isExpired = effStatus === 'expired';
   const isHistorical = effStatus === 'historical';
   const isLockedOrder = isTracking || isExpired;
+  const isMarketOrder = sig.orderType === 'market';
 
   const pair = sig.pair;
   const stepSec = intervalMeta[sig.interval]?.stepSec ?? 300;
@@ -5950,7 +5959,12 @@ function renderSignalSideCard() {
   const bannerDetailEl = $('ssc-status-detail');
   if (bannerEl && bannerTitleEl && bannerDetailEl) {
     bannerEl.className = `ssc-status-banner is-${effStatus}`;
-    if (isPending) {
+    if (isMarketOrder && !isHistorical) {
+      bannerTitleEl.textContent = isLockedOrder ? '市價訊號 · 僅供追蹤' : '市價進場訊號';
+      bannerDetailEl.textContent = isExpired
+        ? sig.invalidReason || '訊號已失效'
+        : (isTracking ? '已離開進場時機，下方價格僅供對照。' : '下方為訊號參考價，成交以券商報價為準。');
+    } else if (isPending) {
       bannerTitleEl.textContent = '🟢 尚未觸價 · 限價掛單有效中';
       if (Number.isFinite(sig.expiresAt)) {
         const expClock = formatClockShort(sig.expiresAt, nowSec);
@@ -6023,10 +6037,16 @@ function renderSignalSideCard() {
 
   const entryLabelEl = $('ssc-entry-label');
   const entryModeEl = $('ssc-entry-mode');
+  const orderTypeEl = $('ssc-entry-order-type');
+  orderTypeEl.hidden = isHistorical;
+  orderTypeEl.dataset.orderType = isMarketOrder ? 'market' : 'limit';
+  orderTypeEl.textContent = isMarketOrder ? '市價' : '掛單';
   if (entryLabelEl) {
-    entryLabelEl.textContent = isPending ? '📍 進場價格' : (isHistorical ? '📍 當時進場價' : '📍 原進場價（僅供對照）');
+    entryLabelEl.textContent = isPending ? '📍 進場價格'
+      : (isHistorical ? '📍 當時進場價' : (isMarketOrder && !isLockedOrder ? '📍 進場參考價' : '📍 原進場價（僅供對照）'));
   }
   if (entryModeEl) {
+    entryModeEl.hidden = isMarketOrder && !isHistorical;
     if (isPending) {
       entryModeEl.textContent = isBuy ? 'Buy Limit 掛單' : 'Sell Limit 掛單';
       entryModeEl.className = 'ssc-tag';

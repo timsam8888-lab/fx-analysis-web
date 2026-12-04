@@ -464,6 +464,8 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 .ssc-metrics-stack { display: flex; flex-direction: column; gap: 7px; }
 .ssc-box { padding: 9px 10px; border-radius: 9px; border: 1px solid #dfe7f2; background: #fff; display: flex; flex-direction: column; gap: 2px; }
 .ssc-box-entry { border-left: 3px solid #245bc0; background: #f9fbff; }
+.ssc-order-type { align-self: flex-start; margin-top: 4px; padding: 2px 11px; border-radius: 6px; background: #245bc0; color: #fff; font-size: 1rem; font-weight: 800; line-height: 1.35; }
+.ssc-order-type[data-order-type="market"] { background: #9a4a06; }
 .signal-side-card.is-locked-signal .ssc-box-entry { border-left-color: #94a3b8; border-style: dashed; border-left-style: solid; background: #f8fafc; }
 .signal-side-card.is-locked-signal #ssc-entry-val { color: #64748b; text-decoration: line-through; text-decoration-thickness: 1.5px; }
 .ssc-box-u { border: 1.5px solid #245bc0; background: linear-gradient(180deg, #eff5ff 0%, #f8fbff 100%); box-shadow: 0 2px 8px #245bc012; }
