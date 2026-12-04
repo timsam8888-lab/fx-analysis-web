@@ -6189,16 +6189,32 @@ function renderSignalSideCard() {
     ? `含手續費停損 −${netSlPips.toFixed(1)} 點（−1R 參考）`
     : `含手續費停損 −${actualRiskU.toFixed(2)} u（−${actualRiskPct.toFixed(1)}% · −${netSlPips.toFixed(1)} 點）`;
 
+  updateSideCardNewsWarning();
+}
+
+function updateSideCardNewsWarning() {
   const newsWarnEl = $('ssc-news-warn');
-  if (newsWarnEl) {
-    const riskInfo = window.MacroRadar?.getPairRisk?.(pair);
-    if (riskInfo && (riskInfo.level === 'danger' || riskInfo.level === 'soon')) {
-      newsWarnEl.hidden = false;
-      newsWarnEl.textContent = riskInfo.text;
-    } else {
-      newsWarnEl.hidden = true;
-    }
+  const cardEl = $('signal-side-card');
+  if (!newsWarnEl || !cardEl || cardEl.hidden || !activeSideSignal) return;
+
+  const { pair, signalStatus } = activeSideSignal;
+  let pause = null;
+  if (document.body.classList.contains('phone-view')) {
+    if (!replay.active && signalStatus !== 'historical') pause = window.MacroRadar?.getOrderPause?.(pair);
+    const paused = Boolean(pause);
+    cardEl.classList.toggle('is-news-paused', paused);
+    const entryCopyBtn = $('ssc-entry-copy-btn');
+    if (entryCopyBtn) entryCopyBtn.disabled = paused;
+    const locked = cardEl.classList.contains('is-locked-signal');
+    cardEl.querySelectorAll('.ssc-cap-field input, .ssc-cap-field select, .ssc-rr-chip').forEach((control) => {
+      control.disabled = paused || (locked && control.matches('.ssc-rr-chip'));
+    });
   }
+
+  const riskInfo = pause ? null : window.MacroRadar?.getPairRisk?.(pair);
+  const text = pause || (['danger', 'soon'].includes(riskInfo?.level) ? riskInfo.text : '');
+  newsWarnEl.hidden = !text;
+  if (newsWarnEl.textContent !== text) newsWarnEl.textContent = text;
 }
 
 const TARGET_RR_STORAGE_KEY = 'fx_target_rr_v1';
@@ -6319,6 +6335,11 @@ function initSignalSideCard() {
       renderSignalSideCard();
     }
   }, 15_000);
+
+  if (document.body.classList.contains('phone-view')) {
+    setInterval(updateSideCardNewsWarning, 1_000);
+    document.addEventListener('visibilitychange', updateSideCardNewsWarning);
+  }
 
   document.querySelectorAll('.ssc-rr-chip').forEach((chip) => {
     chip.addEventListener('click', () => {

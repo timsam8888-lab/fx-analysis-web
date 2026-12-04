@@ -59,3 +59,12 @@
 .phone-view .range-scan-actions { gap: 6px 12px; }
 .phone-view .range-scan-actions .button { min-height: 44px; white-space: normal; }
 .phone-view :is(.range-match, .range-archive-summary, .macro-tab) { overflow-wrap: anywhere; }
+
+.phone-view .is-news-paused:is([data-status="pending"], [data-status="fresh-entry"]) .ssc-status-banner,
+.phone-view .is-news-paused .ssc-entry-badges,
+.phone-view .is-news-paused #ssc-entry-mode {
+  display: none;
+}
+.phone-view .is-news-paused #ssc-news-warn {
+  font-size: .875rem;
+}

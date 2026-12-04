@@ -15,7 +15,7 @@ function replace(html, search, replacement) {
 let phone = replace(source, '<title>FX-analysis</title>', [
   '<base href="../">',
   '  <title>FX-analysis 手機版</title>',
-  '  <link rel="stylesheet" href="./FX-analysis-phone/phone.css?v=1">',
+  '  <link rel="stylesheet" href="./FX-analysis-phone/phone.css?v=2">',
 ].join('\n'));
 phone = replace(phone, '</head>', [
   '  <link rel="canonical" href="https://timsam8888-lab.github.io/fx-analysis-web/FX-analysis-phone/">',
@@ -23,6 +23,8 @@ phone = replace(phone, '</head>', [
 ].join('\n'));
 phone = replace(phone, './app.js?v=', './app.js?v=phone-');
 phone = replace(phone, '<body>', '<body class="phone-view">');
+phone = replace(phone, 'id="ssc-news-warn" class="ssc-news-warn" hidden',
+  'id="ssc-news-warn" class="ssc-news-warn" role="status" hidden');
 phone = replace(phone, '      <div class="header-right">', [
   '      <div class="header-right">',
   '        <a href="./FX-analysis-phone/#chart-stage" class="header-guide-btn">K 線</a>',

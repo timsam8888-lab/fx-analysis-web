@@ -558,6 +558,17 @@
   }
 
   window.MacroRadar = {
+    getOrderPause(pair, nowSec = Math.floor(Date.now() / 1000)) {
+      const halfHour = 30 * 60;
+      const event = state.events.reduce((latest, candidate) => {
+        if (candidate.impact !== 'high' || !eventAffectsPair(candidate, pair)) return latest;
+        if (!(nowSec >= candidate.timestamp - halfHour && nowSec < candidate.timestamp + halfHour)) return latest;
+        return !latest || candidate.timestamp > latest.timestamp ? candidate : latest;
+      }, null);
+      if (!event) return null;
+      const resume = getZonedParts((event.timestamp + halfHour) * 1000, getActiveTimeZone());
+      return `暫停新單 · ${event.currency} ${event.titleZh} · ${resume.hm} 恢復（公布前後各 30 分鐘）`;
+    },
     getPairRisk(pair, nowSec = Math.floor(Date.now() / 1000)) {
       return evaluateLiveRadar(nowSec, pair || state.currentPair).pairRisk;
     },
