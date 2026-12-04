@@ -317,7 +317,9 @@
   const rotWatchEl = $('smart-rot-watch');
   const rotAvoidEl = $('smart-rot-avoid');
   const ROT_STYLE_KEY = 'fx_rotation_style_v1';
-  const ROT_CAT_KEY = 'fx_rotation_category_v1';
+  const ROT_CAT_KEY = document.body.classList.contains('phone-view')
+    ? 'fx_phone_rotation_category_v1'
+    : 'fx_rotation_category_v1';
   let latestRotationPlan = null;
 
   try {

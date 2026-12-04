@@ -2,7 +2,7 @@ name: FX-analysis Telegram scan
 
 on:
   schedule:
-    - cron: '2-57/5 * * * *'
+    - cron: '*/5 * * * *'
   workflow_dispatch:
     inputs:
       mode:

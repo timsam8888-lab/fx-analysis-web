@@ -58,7 +58,11 @@ phone = replace(phone.slice(0, workspaceStart) + phone.slice(workspaceEnd),
 const rotationStart = phone.indexOf('    <section id="smart-rotation-panel"');
 const rotationEnd = phone.indexOf('    <section id="strategy-leaderboard"', rotationStart);
 if (rotationStart < 0 || rotationEnd < 0) throw new Error('Phone rotation section markers missing');
-const rotation = phone.slice(rotationStart, rotationEnd);
+let rotation = replace(phone.slice(rotationStart, rotationEnd),
+  '<option value="limit" selected>📌 掛單進出（方案 1～6）</option>',
+  '<option value="limit">📌 掛單進出（方案 1～6）</option>');
+rotation = replace(rotation, '<option value="all">🔀 全部（掛單＋市價 1～12）</option>',
+  '<option value="all" selected>🔀 全部（掛單＋市價 1～12）</option>');
 phone = replace(phone.slice(0, rotationStart) + phone.slice(rotationEnd),
   '    <section class="workspace"', rotation + '    <section class="workspace"');
 

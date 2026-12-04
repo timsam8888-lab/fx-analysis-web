@@ -64,10 +64,12 @@ async function scan(snapshotPath, statePath, dryRun) {
   assert(now - snapshot.generatedAt < 3 * 3600, 'Strategy performance data is more than 3 hours old.');
 
   const pairs = instruments.flatMap(([, rows]) => rows.map(([pair]) => pair));
+  const strategyIds = vm.runInContext('strategyGroups.all', context);
   const plan = context.computeDailyRotation(snapshot, pairs, 'steady', {
-    maxPerPair: Infinity, minWinRate, rankByWinRate: true, rejectNegativeWindows: true,
+    maxPerPair: Infinity, minWinRate, rankByWinRate: true, rejectNegativeWindows: true, strategyIds,
   });
-  console.log(`Eligible primary strategies: ${plan.primary.length} (72h win rate ≥${minWinRate}%).`);
+  const marketCount = plan.primary.filter(job => job.orderType === 'market').length;
+  console.log(`Eligible primary strategies: ${plan.primary.length - marketCount} limit, ${marketCount} market (72h win rate ≥${minWinRate}%).`);
 
   const candles = new Map();
   const required = new Set(plan.primary.map(job => job.pair));
@@ -113,16 +115,19 @@ async function scan(snapshotPath, statePath, dryRun) {
       const { match } = scanners[kind](bars, step, asOf, isClosed, options);
       const formedAt = match?.setupFormedAt ?? match?.formedAt;
       if (!(formedAt >= asOf - lookback && formedAt <= asOf)) continue;
-      if (context.resolveEffectiveSignalStatus(match, asOf) !== 'pending') continue;
+      const isMarket = job.orderType === 'market';
+      const eligibleStatus = isMarket ? 'fresh-entry' : 'pending';
+      if (context.resolveEffectiveSignalStatus(match, asOf) !== eligibleStatus) continue;
       const id = context.rangeMatchKey({ ...match, pair, interval, kind, rr, rotationJobKey: true });
       if (Object.hasOwn(sent, id)) continue;
       const direction = kind.endsWith('-bull') ? '做多' : '做空';
-      pending.set(id, `${pair} · ${direction} · ${job.stratLabel} · 1:${rr} · 72h ${job.wr72.toFixed(1)}%`);
+      const order = isMarket ? '市價' : '掛單';
+      pending.set(id, `${pair} · ${order}${direction} · ${job.stratLabel} · 1:${rr} · 72h ${job.wr72.toFixed(1)}%`);
     }
   }
   console.log(`Fetched ${candles.size}/${required.size} candle series. New signals: ${pending.size}.`);
   if (!dryRun) {
-    const heading = 'FX-analysis · 5 分 K 新掛單訊號';
+    const heading = 'FX-analysis · 5 分 K 新訊號';
     const entries = [...pending];
     for (let offset = 0; offset < entries.length; offset += 25) {
       const batch = entries.slice(offset, offset + 25);
