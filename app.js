@@ -6034,9 +6034,13 @@ function renderSignalSideCard() {
   const entryLabelEl = $('ssc-entry-label');
   const entryModeEl = $('ssc-entry-mode');
   const orderTypeEl = $('ssc-entry-order-type');
-  orderTypeEl.hidden = isHistorical;
+  const entryDirectionEl = $('ssc-entry-direction');
+  $('ssc-entry-badges').hidden = isHistorical;
   orderTypeEl.dataset.orderType = isMarketOrder ? 'market' : 'limit';
   orderTypeEl.textContent = isMarketOrder ? '市價' : '掛單';
+  entryDirectionEl.textContent = isBuy ? '做多' : '做空';
+  entryDirectionEl.classList.toggle('is-buy', isBuy);
+  entryDirectionEl.classList.toggle('is-sell', !isBuy);
   if (entryLabelEl) {
     entryLabelEl.textContent = isPending ? '📍 進場價格'
       : (isHistorical ? '📍 當時進場價' : (isMarketOrder && !isLockedOrder ? '📍 進場參考價' : '📍 原進場價（僅供對照）'));
