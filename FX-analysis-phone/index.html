@@ -1,0 +1,991 @@
+<!doctype html>
+<!-- Generated from index.html by node scripts/build-phone.cjs -->
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
+  <base href="../">
+  <title>FX-analysis 手機版</title>
+  <link rel="stylesheet" href="./FX-analysis-phone/phone.css?v=1">
+  <link rel="stylesheet" href="./style.css?v=20261204btc">
+  <script defer src="./instruments.js?v=20261204btc"></script>
+  <script defer src="./lightweight-charts.js"></script>
+  <script defer src="./range-scan.js?v=20261204btc"></script>
+  <script defer src="./macro-calendar.js?v=20261202pairs"></script>
+  <script defer src="./app.js?v=phone-20261204btc"></script>
+  <script defer src="./daily-rotation.js?v=20261203mkt1"></script>
+  <script defer src="./strategy-dashboard.js?v=20261204btc"></script>
+  <link rel="canonical" href="https://timsam8888-lab.github.io/fx-analysis-web/FX-analysis-phone/">
+</head>
+<body class="phone-view">
+  <header class="site-header">
+    <div class="shell site-header-inner">
+      <a class="wordmark" href="./" aria-label="FX-analysis 首頁"><span class="brand-icon" aria-hidden="true">FX</span> FX-analysis</a>
+      <div class="header-right">
+        <a href="./FX-analysis-phone/#chart-stage" class="header-guide-btn">K 線</a>
+        <a href="./FX-analysis-phone/" class="header-guide-btn desktop-phone-link">手機版</a>
+        <a href="./FX-analysis-phone/#smart-rotation-panel" class="header-guide-btn">今日輪動</a>
+        <a href="#strategy-leaderboard" class="header-guide-btn">策略排行</a>
+        <a id="header-replay-link" class="header-guide-btn" href="./replay.html" title="開啟獨立 TradingView 風格歷史覆盤室">🎬 歷史覆盤室</a>
+        <div class="layout-menu-wrap">
+          <button type="button" id="layout-toggle-btn" class="header-guide-btn header-layout-btn" aria-expanded="false" aria-controls="layout-panel" title="自訂開啟或隱藏各功能面板（商品名稱、報價與 K 線圖永遠保留）">🎛️ 版面顯示 <span id="layout-count-pill" class="layout-count-pill">14/14</span></button>
+          <div id="layout-panel" class="layout-panel" role="dialog" aria-label="版面模組顯示設定" hidden>
+            <div class="layout-panel-head">
+              <div>
+                <strong>版面顯示設定</strong>
+                <span>固定保留：商品名稱、報價資訊、K 線主圖</span>
+              </div>
+              <div class="layout-quick-actions">
+                <button type="button" id="layout-show-all" class="button button-sm button-primary">全部開啟</button>
+                <button type="button" id="layout-clean-mode" class="button button-sm">純淨看盤</button>
+              </div>
+            </div>
+            <div class="layout-panel-grid">
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="pageHeading" checked><span>🏷️ 頁面標題與更新提示</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="macro" checked><span>📅 每週大事雷達（升息／非農）</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="smartRotation" checked><span>🎯 今日最優配對 ＆ 自動掃描</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="strategyLeaderboard" checked><span>🏆 策略排行（24／48／72h）</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="fxScan" checked><span>🟢 FX 外匯專屬掃描（一／三／六）</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="metalScan" checked><span>🟡 金銀貴金屬掃描（二／四／五）</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="basicScan" checked><span>🔵 基礎型態掃描（經典技術）</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="toolbar" checked><span>🎛️ 商品／週期／指標工具列</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="headerActions" checked><span>🛠️ 圖表按鈕（覆盤／API／重設）</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="ohlc" checked><span>📊 K 線 OHLC 與 RSI／ADX 列</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="orderPlan" checked><span>💰 下單參考與 SL／TP 試算列</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="smcBar" checked><span>🧠 智慧篩選與策略回測列</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="oscLegend" checked><span>📉 副圖指標圖例說明</span></label>
+              <label class="layout-opt"><input type="checkbox" data-panel-toggle="chartFooter" checked><span>ℹ️ 圖表底部區間與更新時間</span></label>
+            </div>
+            <p class="layout-panel-foot">預設全部開啟，勾選狀態會自動儲存於本機瀏覽器。</p>
+          </div>
+        </div>
+        <button type="button" id="guide-open" class="header-guide-btn" aria-haspopup="dialog">📖 使用說明</button>
+        <div class="source-label"><span id="status-dot" class="status-dot" data-state="idle"></span><span id="source-label">即時外匯</span></div>
+      </div>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="page-heading">
+      <h1>FX-analysis 手機版</h1>
+      <p id="refresh-note">每 1 秒自動更新（即時串流）</p>
+    </div>
+    <section class="workspace" aria-label="外匯行情圖表">
+      <div class="toolbar">
+        <div class="control pair-control">
+          <label for="pair">商品</label>
+          <div class="select-wrap">
+            <select id="pair"></select>
+          </div>
+        </div>
+        <fieldset class="control period-control">
+          <legend>週期</legend>
+          <div class="segments">
+            <label><input type="radio" name="interval" value="1m"><span>1分</span></label>
+            <label><input type="radio" name="interval" value="3m"><span>3分</span></label>
+            <label><input type="radio" name="interval" value="5m" checked><span>5分</span></label>
+            <label><input type="radio" name="interval" value="15m"><span>15分</span></label>
+            <label><input type="radio" name="interval" value="30m"><span>30分</span></label>
+            <label><input type="radio" name="interval" value="1h"><span>1時</span></label>
+            <label><input type="radio" name="interval" value="4h"><span>4時</span></label>
+            <label><input type="radio" name="interval" value="1d"><span>日線</span></label>
+          </div>
+        </fieldset>
+        <div class="control source-control">
+          <label for="source">資料來源</label>
+          <div class="select-wrap">
+            <select id="source">
+              <option value="live" selected>自動行情</option>
+              <option value="oanda">OANDA（專業即時）</option>
+              <option value="twelvedata">Twelve Data</option>
+              <option value="biquote">biquote</option>
+              <option value="demo">示範資料</option>
+            </select>
+          </div>
+        </div>
+        <details class="phone-indicators">
+          <summary>技術指標</summary>
+        <fieldset class="control indicator-control">
+          <legend>技術指標與高風報比雙策略</legend>
+          <div class="indicators">
+            <label class="indicator"><input id="sma20" type="checkbox" checked><span class="indicator-line blue"></span>SMA 20</label>
+            <label class="indicator"><input id="ema200" type="checkbox" checked><span class="indicator-line amber"></span>EMA 200</label>
+            <label class="indicator"><input id="st-lines-toggle" type="checkbox"><span class="indicator-line cyan"></span>SuperTrend 軌道 (12,3 / 11,2)</label>
+            <label class="indicator"><input id="bb" type="checkbox"><span class="indicator-line indigo dashed"></span>布林通道 (20, 2σ)</label>
+            <label class="indicator"><input id="osc" type="checkbox" checked><span class="indicator-line violet"></span>RSI 14 / <span class="indicator-line orange"></span>ADX 14</label>
+            <label class="indicator"><input id="smc-toggle" type="checkbox" checked><span class="indicator-line teal"></span>策略訊號與回測（智慧自適應／方案一二三）</label>
+          </div>
+        </fieldset>
+        </details>
+      </div>
+      <div class="market-header">
+        <div>
+          <div class="instrument"><h2 id="instrument">USD/JPY</h2><span id="interval-label">日線</span></div>
+          <div class="quote"><strong id="price">—</strong><span id="change"></span><button type="button" id="ssc-reopen-btn" class="button button-sm button-teal ssc-reopen-btn" hidden>🎯 下單小卡</button></div>
+        </div>
+        <div class="phone-zoom" role="group" aria-label="K 線縮放">
+          <button type="button" id="chart-zoom-out" class="button" aria-label="縮小 K 線" disabled>−</button>
+          <button type="button" id="chart-zoom-in" class="button" aria-label="放大 K 線" disabled>+</button>
+        </div>
+        <div class="header-actions">
+          <button type="button" id="guide-inline-open" class="button">使用說明</button>
+          <button type="button" id="replay-toggle" class="button button-teal" title="進入專屬 TradingView 風格歷史覆盤頁面">🎬 歷史覆盤</button>
+          <button type="button" id="api-key-toggle" class="button">API 設定</button>
+          <button type="button" id="reset" class="button" disabled>重設視圖</button>
+        </div>
+      </div>
+      <div id="replay-bar" class="replay-bar" aria-label="歷史 K 線重播與 100u 1:500 模擬覆盤" hidden>
+        <div class="replay-row">
+          <span class="replay-tag">覆盤模式</span>
+          <button type="button" id="replay-pick" class="button button-sm">點圖選起點</button>
+          <div class="replay-transport">
+            <button type="button" id="replay-prev" class="button button-sm" title="上一根 K 線，同時左側補進更早 K 線 (←)">◀ 上一根</button>
+            <button type="button" id="replay-play" class="button button-sm button-primary" title="自動播放 / 暫停 (空白鍵)">▶ 播放</button>
+            <button type="button" id="replay-next" class="button button-sm" title="下一根 K 線 (→)">下一根 ▶</button>
+          </div>
+          <button type="button" id="replay-more" class="button button-sm" title="向資料來源抓取更早的歷史 K 線">＋抓更早 K 棒</button>
+          <select id="replay-speed" class="replay-speed" aria-label="重播速度">
+            <option value="1200">0.5x 慢速</option>
+            <option value="600" selected>1x 正常</option>
+            <option value="300">2x 快速</option>
+            <option value="140">4x 極速</option>
+          </select>
+          <input id="replay-slider" class="replay-slider" type="range" min="30" max="100" value="30" aria-label="歷史重播進度">
+          <span id="replay-progress" class="replay-progress">—</span>
+          <button type="button" id="replay-exit" class="button button-sm">結束覆盤</button>
+        </div>
+        <div class="replay-row replay-trade-row">
+          <span class="replay-sub">模擬帳戶（起始 100u · 1:500）</span>
+          <label class="sim-lots-wrap">手數 <input id="sim-lots" class="sim-lots-input" type="number" min="0.01" max="50" step="0.01" value="0.05" aria-label="模擬下單手數"></label>
+          <button type="button" id="sim-lots-auto" class="button button-sm" title="依目前餘額 5% 風險與上方 SL 方案自動算手數">套用 5% 手數</button>
+          <label class="indicator sim-sltp-toggle"><input type="checkbox" id="sim-auto-sltp" checked>帶入上方 SL/TP</label>
+          <button type="button" id="sim-buy" class="button button-sm button-buy">模擬做多</button>
+          <button type="button" id="sim-sell" class="button button-sm button-sell">模擬做空</button>
+          <button type="button" id="sim-close" class="button button-sm" disabled>平倉</button>
+          <button type="button" id="sim-reset" class="button button-sm">重置 100u</button>
+        </div>
+        <div class="replay-row replay-account-row">
+          <span class="replay-stat">淨值 <b id="replay-equity">100.00u</b> <span id="replay-ret" class="replay-ret">(+0.0%)</span></span>
+          <span class="replay-stat">餘額 <b id="replay-balance">100.00u</b></span>
+          <span class="replay-stat">已用押金 <b id="replay-margin">0.00u</b></span>
+          <span class="replay-stat">可用 <b id="replay-free">100.00u</b></span>
+          <span id="replay-pos" class="replay-stat">空手</span>
+          <span id="replay-pnl" class="replay-stat">累計 <b>0 筆</b></span>
+          <span id="replay-notice" class="replay-notice" hidden></span>
+        </div>
+        <div class="replay-row replay-pattern-row">
+          <label class="indicator sim-sltp-toggle"><input type="checkbox" id="replay-detect" checked>即時顯示成形型態</label>
+          <label class="indicator sim-sltp-toggle"><input type="checkbox" id="replay-pause-hit">型態成形自動暫停</label>
+          <div id="replay-pattern-badges" class="replay-pattern-badges" aria-live="polite"></div>
+        </div>
+      </div>
+      <form id="api-key-panel" class="api-key-panel" hidden>
+        <label id="api-key-label" for="api-key-input">API 設定（僅儲存在本機瀏覽器）</label>
+        <div class="api-key-row">
+          <select id="oanda-env" aria-label="OANDA 帳號環境" hidden>
+            <option value="practice">模擬帳號 (Practice)</option>
+            <option value="live">正式帳號 (Live)</option>
+          </select>
+          <input id="api-key-input" type="password" placeholder="貼上 API Key / Access Token" autocomplete="off">
+          <button type="submit" class="button button-primary">套用</button>
+          <button type="button" id="api-key-clear" class="button">清除</button>
+        </div>
+        <p id="api-key-hint" class="api-key-hint"></p>
+      </form>
+      <div class="ohlc" aria-label="K 線與指標數值">
+        <span id="candle-date">—</span>
+        <span>開 <b id="open">—</b></span><span>高 <b id="high">—</b></span>
+        <span>低 <b id="low">—</b></span><span>收 <b id="close">—</b></span>
+        <span class="ohlc-sep" aria-hidden="true">|</span>
+        <span>量 <b id="vol-val">—</b></span>
+        <span>RSI(14) <b id="rsi-val" class="violet-text">—</b></span>
+        <span>ADX(14) <b id="adx-val" class="orange-text">—</b></span>
+      </div>
+      <div id="order-plan-bar" class="order-plan-bar" aria-label="下單參考與 SL/TP 試算">
+        <div class="order-plan-head">
+          <strong>下單參考（100u · 1:500 · 5% / 15%）</strong>
+          <div class="threshold-toggle" role="group" aria-label="下單方向">
+            <label><input type="radio" name="plan-dir" value="buy" checked><span>做多 Buy</span></label>
+            <label><input type="radio" name="plan-dir" value="sell"><span>做空 Sell</span></label>
+          </div>
+          <div class="threshold-toggle" role="group" aria-label="止損停利方案">
+            <label><input type="radio" name="plan-preset" value="3"><span>-3/+9</span></label>
+            <label><input type="radio" name="plan-preset" value="5"><span>-5/+15</span></label>
+            <label><input type="radio" name="plan-preset" value="10" checked><span>-10/+30</span></label>
+            <label><input type="radio" name="plan-preset" value="25"><span>-25/+75</span></label>
+            <label><input type="radio" name="plan-preset" value="50"><span>-50/+150</span></label>
+            <label><input type="radio" name="plan-preset" value="100"><span>-100/+300</span></label>
+            <label><input type="radio" name="plan-preset" value="150"><span>-150/+450</span></label>
+          </div>
+          <button type="button" id="plan-apply-smc" class="button button-sm button-teal" hidden title="將最新方案一 SMC 或方案三 三重 SuperTrend 的掛單價、結構硬停損與 3R 停利直接帶入試算">套用策略結構 1:3</button>
+          <span id="plan-smc-tag" class="plan-smc-tag" hidden></span>
+          <label class="indicator order-plan-chart-toggle"><input type="checkbox" id="plan-lines" checked>畫出 SL/TP 線</label>
+        </div>
+        <div class="order-plan-metrics">
+          <span class="plan-entry-control">
+            <label for="plan-entry-input">基準價</label>
+            <input id="plan-entry-input" class="plan-entry-input" type="number" step="any" inputmode="decimal" placeholder="跟隨現價" aria-label="自訂進場基準價">
+            <button type="button" id="plan-lock" class="button button-sm" title="帶入目前現價並鎖定，方便切換方案比對">鎖定現價</button>
+            <button type="button" id="plan-live" class="button button-sm" hidden title="清除自訂價與 SMC 結構鎖定，恢復跟隨即時行情">恢復即時</button>
+          </span>
+          <span>現價 <b id="plan-entry">—</b></span>
+          <span>建議手數 <b id="plan-lots">—</b></span>
+          <span>停損 SL <b id="plan-sl" data-tone="bad">—</b></span>
+          <span>停利 TP <b id="plan-tp" data-tone="good">—</b></span>
+          <span>約需押金 <b id="plan-margin">—</b></span>
+        </div>
+        <div id="plan-news-warn" class="plan-news-warn" hidden role="status"></div>
+      </div>
+      <div id="smc-bar" class="smc-bar" data-mode="auto" data-asset="fx" aria-label="外匯與貴金屬專屬智慧篩選及六大策略回測">
+        <div class="smc-head">
+          <div class="smc-title-group">
+            <div class="threshold-toggle strategy-switch" role="group" aria-label="策略方案切換">
+              <label><input type="radio" name="strategy-mode" value="auto"><span id="auto-mode-label">★ FX 智慧篩選（一／三／六）</span></label>
+              <label data-strat-group="fx"><input type="radio" name="strategy-mode" value="smc" checked><span>方案一：SMC 獵殺 (3R)</span></label>
+              <label data-strat-group="fx"><input type="radio" name="strategy-mode" value="st3"><span>方案三：三重 ST (3R)</span></label>
+              <label data-strat-group="fx"><input type="radio" name="strategy-mode" value="don"><span>方案六：唐奇安壓縮 (3.5R)</span></label>
+              <label data-strat-group="metal" hidden><input type="radio" name="strategy-mode" value="orb"><span>方案二：亞盤 ORB (3R)</span></label>
+              <label data-strat-group="metal" hidden><input type="radio" name="strategy-mode" value="smt"><span>方案四：金銀雙生 SMT (3.5R)</span></label>
+              <label data-strat-group="metal" hidden><input type="radio" name="strategy-mode" value="zwr"><span>方案五：關鍵區影線拒絕 (3.5R)</span></label>
+            </div>
+            <label class="indicator smc-cross-toggle" title="開啟後可同時顯示外匯與貴金屬全部 6 套方案以供跨界交叉比對"><input type="checkbox" id="smc-show-all">跨界全開</label>
+            <span id="smc-session-badge" class="smc-badge" data-tone="neutral">判讀中…</span>
+            <button type="button" id="strategy-compare-hint" class="strategy-compare-hint" hidden title="點擊切換檢視各單一方案明細"></button>
+            <button type="button" id="smc-pending-pill" class="smc-pending-pill" hidden title="點擊將此筆待回踩/持倉的進場價、硬停損 SL 與停利 TP 直接帶入上方 100u 下單參考"></button>
+          </div>
+          <div class="smc-controls">
+            <div class="threshold-toggle" role="group" aria-label="停利目標風報比">
+              <label title="1:1 高勝率快進快出（勝率 >50% 即正期望）"><input type="radio" name="target-rr" value="1"><span>停利 1:1</span></label>
+              <label title="1:1.5 實戰平衡（勝率 >40% 即正期望，不易獲利回吐）"><input type="radio" name="target-rr" value="1.5" checked><span>1:1.5 ★</span></label>
+              <label title="1:2 穩健波段（勝率 >34% 即正期望）"><input type="radio" name="target-rr" value="2"><span>1:2</span></label>
+              <label title="1:3 大波段高風報比（需較高耐心）"><input type="radio" name="target-rr" value="3"><span>1:3</span></label>
+            </div>
+            <div class="threshold-toggle" role="group" aria-label="交易時段濾網">
+              <label><input type="radio" name="smc-kz" value="kz" checked><span>歐美 Killzone</span></label>
+              <label><input type="radio" name="smc-kz" value="all"><span>全時段</span></label>
+            </div>
+            <span id="auto-only-controls" class="smc-subcontrols">
+              <div class="threshold-toggle" role="group" aria-label="滾動影子評估視窗">
+                <label><input type="radio" name="auto-window" value="4" checked><span>近 4 筆靈敏分流</span></label>
+                <label><input type="radio" name="auto-window" value="6"><span>近 6 筆穩健分流</span></label>
+              </div>
+              <div class="threshold-toggle" role="group" aria-label="冷盤連敗熔斷保護">
+                <label><input type="radio" name="auto-cb" value="on" checked><span>冷盤連敗熔斷</span></label>
+                <label><input type="radio" name="auto-cb" value="off"><span>不熔斷持續做</span></label>
+              </div>
+            </span>
+            <span id="smc-only-controls" class="smc-subcontrols" hidden>
+              <div class="threshold-toggle" role="group" aria-label="SMC 趨勢保護">
+                <label><input type="radio" name="smc-trend" value="guard" checked><span>EMA200 順勢保護</span></label>
+                <label><input type="radio" name="smc-trend" value="both"><span>雙向全開</span></label>
+              </div>
+              <div class="threshold-toggle" role="group" aria-label="FVG 掛單位置">
+                <label><input type="radio" name="smc-entry" value="mid" checked><span>FVG 50% 中軸</span></label>
+                <label><input type="radio" name="smc-entry" value="edge"><span>FVG 缺口邊緣</span></label>
+              </div>
+              <div class="threshold-toggle" role="group" aria-label="SMC 出場策略">
+                <label><input type="radio" name="smc-exit" value="fixed3r" checked><span>固定 3R</span></label>
+                <label><input type="radio" name="smc-exit" value="runner"><span>1.5R減半＋移動(無保本)</span></label>
+              </div>
+            </span>
+            <span id="orb-only-controls" class="smc-subcontrols" hidden>
+              <div class="threshold-toggle" role="group" aria-label="亞盤 ORB 觸發模型">
+                <label><input type="radio" name="orb-mode" value="breakout" checked><span>亞盤突破回踩</span></label>
+                <label><input type="radio" name="orb-mode" value="both"><span>突破＋假突破全開</span></label>
+              </div>
+              <div class="threshold-toggle" role="group" aria-label="亞盤 ORB 進場方式">
+                <label><input type="radio" name="orb-entry" value="retest" checked><span>箱緣回踩掛單</span></label>
+                <label><input type="radio" name="orb-entry" value="market"><span>突破收盤市價</span></label>
+              </div>
+              <div class="threshold-toggle" role="group" aria-label="亞盤 ORB 出場策略">
+                <label><input type="radio" name="orb-exit" value="fixed3r" checked><span>固定 3R</span></label>
+                <label><input type="radio" name="orb-exit" value="orb_trail"><span>2R減半＋ST移動</span></label>
+              </div>
+            </span>
+            <span id="st3-only-controls" class="smc-subcontrols" hidden>
+              <div class="threshold-toggle" role="group" aria-label="三重 SuperTrend 觸發條件">
+                <label><input type="radio" name="st3-mode" value="pullback" checked><span>慢二線＋快線回檔共振</span></label>
+                <label><input type="radio" name="st3-mode" value="all3"><span>三線同向全開</span></label>
+              </div>
+              <div class="threshold-toggle" role="group" aria-label="三重 SuperTrend 進場方式">
+                <label><input type="radio" name="st3-entry" value="retest" checked><span>快線中軸掛單</span></label>
+                <label><input type="radio" name="st3-entry" value="market"><span>共振收盤市價</span></label>
+              </div>
+              <div class="threshold-toggle" role="group" aria-label="三重 SuperTrend 出場策略">
+                <label><input type="radio" name="st3-exit" value="fixed3r" checked><span>固定 3R</span></label>
+                <label><input type="radio" name="st3-exit" value="st_trail"><span>2R減半＋慢線ST移動</span></label>
+              </div>
+            </span>
+          </div>
+        </div>
+        <div class="smc-metrics">
+          <span>回測成交 <b id="smc-trades">—</b></span>
+          <span>勝率 <b id="smc-winrate">—</b></span>
+          <span>獲利因子 PF <b id="smc-pf">—</b></span>
+          <span>累計風報 <b id="smc-netr">—</b></span>
+          <span>淨點數 <b id="smc-netpips">—</b></span>
+          <span>100u (5%/R) 試算 <b id="smc-equity">—</b></span>
+          <span class="smc-actions-right">
+            <button type="button" id="smc-load-more" class="button button-sm" title="往前抓取更早的歷史 K 線以擴大回測樣本數">＋擴充歷史 K 棒</button>
+            <button type="button" id="smc-drawer-toggle" class="button button-sm">展開明細與 R 曲線</button>
+          </span>
+          <span id="smc-note" class="smc-note">規則：外匯專屬三核（方案一 SMC／方案三 三重ST／方案六 唐奇安壓縮）與貴金屬專屬三核（方案二 亞盤ORB／方案四 金銀雙生SMT／方案五 關鍵區影線拒絕）獨立智慧篩選</span>
+        </div>
+      </div>
+      <div id="chart-stage" class="chart-stage">
+        <div class="chart-frame">
+          <div id="chart" class="has-oscillator" role="img" aria-label="外匯 K 線、SMC / SuperTrend 與 RSI/ADX 副圖"></div>
+          <div id="chart-message" class="chart-message" aria-live="polite"><span id="message-text">正在載入行情…</span><button type="button" id="retry" class="button" hidden>重試載入</button></div>
+        </div>
+        <aside id="signal-side-card" class="signal-side-card" aria-label="掃描訊號進場與下單金額小卡" hidden>
+          <div class="ssc-head">
+            <div class="ssc-title-wrap">
+              <div class="ssc-pair-row">
+                <strong id="ssc-pair">USD/JPY</strong>
+                <span id="ssc-interval" class="ssc-interval">5分線</span>
+                <span id="ssc-dir-badge" class="ssc-dir-badge is-buy">做多 BUY ▲</span>
+              </div>
+              <div id="ssc-strat-name" class="ssc-strat-name">策略訊號</div>
+            </div>
+            <button type="button" id="ssc-close" class="ssc-close-btn" aria-label="關閉右側下單小卡" title="關閉下單小卡">✕</button>
+          </div>
+
+          <div id="ssc-status-banner" class="ssc-status-banner is-pending">
+            <strong id="ssc-status-title">🟢 尚未觸價 · 掛單有效中</strong>
+            <span id="ssc-status-detail">請設限價掛單與到期自動撤單</span>
+          </div>
+
+          <div id="ssc-capital-bar" class="ssc-capital-bar" aria-label="本金與槓桿風險設定">
+            <label class="ssc-cap-field">
+              <span>總本金 (u)</span>
+              <input id="ssc-equity-input" type="number" min="10" max="1000000" step="10" value="100">
+            </label>
+            <label class="ssc-cap-field">
+              <span>槓桿倍數</span>
+              <select id="ssc-lev-select">
+                <option value="500" selected>500x</option>
+                <option value="200">200x</option>
+                <option value="100">100x</option>
+                <option value="50">50x</option>
+              </select>
+            </label>
+            <label class="ssc-cap-field">
+              <span>單筆風險</span>
+              <select id="ssc-risk-select">
+                <option value="2">2%</option>
+                <option value="3">3%</option>
+                <option value="5" selected>5%</option>
+                <option value="10">10%</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="ssc-metrics-stack">
+            <div id="ssc-box-entry" class="ssc-box ssc-box-entry">
+              <div class="ssc-box-top">
+                <span id="ssc-entry-label" class="ssc-label">📍 進場價格</span>
+                <span id="ssc-entry-mode" class="ssc-tag">限價掛單</span>
+                <button type="button" id="ssc-entry-copy-btn" class="ssc-copy-btn" data-copy-target="ssc-entry-val">複製</button>
+              </div>
+              <div id="ssc-entry-badges" class="ssc-entry-badges" hidden>
+                <span id="ssc-entry-order-type" class="ssc-entry-badge ssc-order-type"></span>
+                <span id="ssc-entry-direction" class="ssc-entry-badge ssc-dir-badge"></span>
+              </div>
+              <strong id="ssc-entry-val" class="ssc-big-val">—</strong>
+              <span id="ssc-entry-sub" class="ssc-sub">現價 —</span>
+              <span id="ssc-spread-summary" class="ssc-sub"></span>
+            </div>
+
+            <div id="ssc-win-rate" class="ssc-box ssc-box-win-rate">
+              <span class="ssc-label">72h 回測勝率</span>
+              <strong id="ssc-win-rate-value" class="ssc-big-val">—</strong>
+              <span id="ssc-win-rate-detail" class="ssc-sub">5 分 K</span>
+            </div>
+
+            <div id="ssc-tracking-box" class="ssc-box ssc-box-tracking" hidden>
+              <div class="ssc-box-top">
+                <span id="ssc-track-label" class="ssc-label">🔒 已鎖定新單建議（防照舊價重掛）</span>
+              </div>
+              <strong id="ssc-track-val" class="ssc-track-val">—</strong>
+              <span id="ssc-track-sub" class="ssc-sub">原價位已被觸及或已過期，僅供既有持倉或覆盤追蹤。</span>
+            </div>
+
+            <div class="ssc-box ssc-box-tp">
+              <div class="ssc-box-top">
+                <span class="ssc-label">🎯 停利 TP</span>
+                <span id="ssc-rr-tag" class="ssc-tag ssc-tag-good">1.5R</span>
+                <button type="button" class="ssc-copy-btn" data-copy-target="ssc-tp-val">複製</button>
+              </div>
+              <div class="ssc-rr-bar" role="group" aria-label="快速切換停利風報比">
+                <button type="button" class="ssc-rr-chip" data-ssc-rr="1">1:1</button>
+                <button type="button" class="ssc-rr-chip is-active" data-ssc-rr="1.5">1:1.5</button>
+                <button type="button" class="ssc-rr-chip" data-ssc-rr="2">1:2</button>
+                <button type="button" class="ssc-rr-chip" data-ssc-rr="3">1:3</button>
+              </div>
+              <strong id="ssc-tp-val" class="ssc-big-val">—</strong>
+              <span id="ssc-net-rr" class="ssc-sub"></span>
+              <span id="ssc-tp-sub" class="ssc-sub ssc-sub-good">預計獲利 +— u</span>
+            </div>
+
+            <div class="ssc-box ssc-box-sl">
+              <div class="ssc-box-top">
+                <span class="ssc-label">🛑 停損 SL</span>
+                <span class="ssc-tag ssc-tag-bad">硬停損</span>
+                <button type="button" class="ssc-copy-btn" data-copy-target="ssc-sl-val">複製</button>
+              </div>
+              <strong id="ssc-sl-val" class="ssc-big-val">—</strong>
+              <span id="ssc-sl-sub" class="ssc-sub ssc-sub-bad">最大虧損 −— u</span>
+            </div>
+          </div>
+
+          <div id="ssc-news-warn" class="ssc-news-warn" hidden></div>
+        </aside>
+      </div>
+      <div id="osc-legend" class="osc-legend" aria-label="副圖指標說明">
+        <span class="osc-legend-item"><span class="indicator-line violet"></span><b class="violet-text">紫線：RSI(14)</b> 相對強弱指標（&gt;70 超買、&lt;30 超賣）</span>
+        <span class="osc-legend-item"><span class="indicator-line orange"></span><b class="orange-text">橘線：ADX(14)</b> 趨勢強度指標（&gt;25 盤整、≥25 趨勢）</span>
+        <span class="osc-legend-item"><span class="indicator-line amber"></span><b class="amber-text">褐線：EMA(200)</b> 機構多空分水嶺</span>
+      </div>
+      <section id="backtest-drawer" class="backtest-drawer" aria-label="策略歷史回測明細與資金曲線" hidden>
+        <div class="bt-drawer-head">
+          <div>
+            <h3 id="bt-drawer-title">歷史回測明細與累計 R 曲線</h3>
+            <p class="bt-drawer-sub">已扣除點差並採最嚴格同根 K 棒止損優先；點擊任一筆交易列可自動定位圖表並畫出該筆結構區間、硬停損 SL 與停利 TP 線</p>
+          </div>
+          <div class="bt-kpis">
+            <span>總淨風報 <b id="bt-kpi-netr">—</b></span>
+            <span>最大回撤 <b id="bt-kpi-dd">—</b></span>
+            <span>平均獲利 <b id="bt-kpi-avgwin">—</b></span>
+            <span>平均虧損 <b id="bt-kpi-avgloss">—</b></span>
+          </div>
+        </div>
+        <div id="equity-curve-wrap" class="equity-curve-wrap" aria-label="累計風報 R 資金曲線"></div>
+        <div class="trade-table-wrap">
+          <table class="trade-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>方向</th>
+                <th>模型 · 時段</th>
+                <th>進場時間</th>
+                <th>進場價</th>
+                <th>硬停損 SL</th>
+                <th>目標停利 TP</th>
+                <th>出場時間</th>
+                <th>出場價 · 原因</th>
+                <th>單筆 R</th>
+                <th>累計 R（點數）</th>
+              </tr>
+            </thead>
+            <tbody id="trade-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+      <footer class="chart-footer">
+        <span id="date-range"></span>
+        <span id="freshness" role="status"></span>
+      </footer>
+    </section>
+    <section id="macro-radar" class="range-scan macro-radar" aria-labelledby="macro-radar-heading">
+      <div class="macro-radar-head">
+        <h2 id="macro-radar-heading">
+          <span class="scan-badge scan-badge-macro">每週大事雷達</span>
+          升息決議 · 非農 · CPI 週曆（週一～週五）
+        </h2>
+        <div class="macro-tab-group" role="tablist" aria-label="財經日曆週次切換">
+          <button type="button" class="macro-tab is-active" role="tab" data-macro-tab="this-week" aria-selected="true">📅 本週大事（週一～五）</button>
+          <button type="button" class="macro-tab" role="tab" data-macro-tab="next-week" aria-selected="false">⏭️ 下週預告（升息／CPI）</button>
+          <button type="button" class="macro-tab" role="tab" data-macro-tab="central-banks" aria-selected="false">🏦 未來 3 週央行＆非農總覽</button>
+        </div>
+        <div class="macro-head-actions">
+          <button type="button" id="macro-tz-toggle" class="button button-sm" title="切換顯示台灣時間 (GMT+8) 或瀏覽器所在時區">🕒 台灣時間 (GMT+8)</button>
+          <button type="button" id="macro-collapse-btn" class="button button-sm" aria-expanded="true">收合週曆 ▲</button>
+        </div>
+      </div>
+
+      <div id="macro-alert-banner" class="macro-alert-banner" data-level="calm" role="status" aria-live="polite">
+        正在載入本週全球央行升息與非農重大財經日曆…
+      </div>
+
+      <div id="macro-radar-body" class="macro-radar-body">
+        <div class="macro-subbar">
+          <div class="macro-meta">
+            <span id="macro-range-label" class="macro-range-label">—</span>
+            <span id="macro-count-badge" class="macro-count-badge">—</span>
+          </div>
+          <div class="threshold-toggle macro-filter-toggle" role="group" aria-label="財經事件重要度篩選">
+            <label><input type="radio" name="macro-filter" value="high" checked><span>🔥 核彈級大事 (★★★)</span></label>
+            <label><input type="radio" name="macro-filter" value="pair"><span id="macro-filter-pair-label">🎯 僅看 USD/JPY 相關</span></label>
+            <label><input type="radio" name="macro-filter" value="all"><span>📋 含次要數據 (★★☆)</span></label>
+          </div>
+          <button type="button" id="macro-sop-toggle" class="macro-sop-btn" aria-expanded="false">💡 發生大事該「觀望」還是「設好停損」？點看三階段鐵律 ▼</button>
+        </div>
+
+        <div id="macro-sop-box" class="macro-sop-box" hidden>
+          <div class="macro-sop-grid">
+            <div class="macro-sop-card warn">
+              <strong>❌ 為什麼大數據「只設好停損」也沒用？</strong>
+              <p>在 <code>1:500</code> 高槓桿下，非農、CPI、升／降息公佈瞬間會出現<b>流動性真空跳空（Slippage）</b>與<b>買賣點差暴增 5～20 倍</b>：券商硬停損會滑價成交在極端價位（原本算好虧 <code>5%</code> 可能瞬間滑成 <code>-15%～-25%</code>），或價格沒碰到就被撐開的點差隔空雙巴掃出場！</p>
+            </div>
+            <div class="macro-sop-card stop">
+              <strong>🛑 公佈前 30 分 ～ 後 15 分：絕對觀望！</strong>
+              <p><b>空手者</b>：停止開新倉，並<b>撤除所有未成交限價掛單</b>。<br><b>已持倉者</b>：若有浮盈先減倉一半並將停損移至<b>保本價（Break-Even）</b>；若微幅浮虧建議先離場，<b>絕不帶著原始窄停損賭數據方向</b>。</p>
+            </div>
+            <div class="macro-sop-card go">
+              <strong>🎯 公佈後 15 ～ 45 分鐘：黃金狙擊時刻！</strong>
+              <p>等第一波上下插針把市場多空流動性掃光、<b>點差縮回正常</b>後，再用本系統的<b>方案一（SMC 獵殺）</b>、<b>方案四（金銀 SMT 背離）</b>或<b>方案五（關鍵區影線拒絕）</b>掛單進場——<b>這時設好硬停損才真正安全有效</b>，最容易抓到 <code>3R～3.5R</code> 主波段！</p>
+            </div>
+          </div>
+        </div>
+
+        <div id="macro-week-grid" class="macro-week-grid" aria-label="週一至週五重大財經事件表"></div>
+      </div>
+    </section>
+    <section id="smart-rotation-panel" class="range-scan smart-rotation-panel" aria-labelledby="smart-rot-heading">
+      <div class="range-scan-head">
+        <h2 id="smart-rot-heading"><span class="scan-badge scan-badge-smart">24h 智慧輪動</span>今日最優配對 ＆ 自動掃描</h2>
+        <div class="smart-rot-head-controls">
+          <label class="smart-rot-style-label">策略類別
+            <select id="smart-rot-category" aria-label="選擇掛單進出或市價進出策略群">
+              <option value="limit" selected>📌 掛單進出（方案 1～6）</option>
+              <option value="market">⚡ 市價進出（方案 7～12）</option>
+              <option value="all">🔀 全部（掛單＋市價 1～12）</option>
+            </select>
+          </label>
+          <label class="smart-rot-style-label">同分偏好
+            <select id="smart-rot-style" aria-label="勝率與績效同分時的倍率偏好">
+              <option value="steady" selected>🛡️ 穩健型（偏好 1R／1.3R／1.5R）</option>
+              <option value="balanced">⚖️ 平衡型（各倍率同等比較）</option>
+              <option value="aggressive">🚀 進攻型（偏好 2R／3R）</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <p id="smart-rot-summary" class="range-scan-status" role="status">正在依 24h／48h／72h 滾動績效計算今日最優商品配對…</p>
+      <details id="smart-rot-primary-details" class="smart-rot-sub">
+        <summary>
+          <span class="smart-rot-expand">展開查看今日配對</span>
+          <span class="smart-rot-collapse">收合今日配對</span>
+        </summary>
+        <div id="smart-rot-primary" class="smart-rot-grid" aria-label="今日主力推薦配對"></div>
+      </details>
+      <details id="smart-rot-sub" class="smart-rot-sub" hidden>
+        <summary id="smart-rot-sub-summary">查看輕倉觀察與今日避開（熔斷）清單</summary>
+        <div id="smart-rot-watch" class="smart-rot-chips"></div>
+        <div id="smart-rot-avoid" class="smart-rot-chips"></div>
+      </details>
+      <div class="smart-rot-scanner">
+        <div class="smart-rot-scanner-row">
+          <fieldset class="range-scan-periods">
+            <legend>輪動掃描週期</legend>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="1m">1 分</label>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="3m">3 分</label>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="5m" checked>5 分</label>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="15m">15 分</label>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="30m">30 分</label>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="1h">1 小時</label>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="4h">4 小時</label>
+          </fieldset>
+          <div class="range-scan-actions">
+            <button type="button" class="button button-teal-solid" id="smart-rot-run">🎯 立即掃描今日配對</button>
+            <button type="button" class="button" id="smart-rot-auto" aria-pressed="false" title="每 10 秒自動掃描">自動持續輪動掃描</button>
+            <label class="indicator" title="勾選後連同主力一併掃描輕倉觀察組"><input type="checkbox" id="smart-rot-include-watch">含輕倉觀察組</label>
+            <label class="indicator" title="掃描到剛成形、尚未觸價的策略時響鈴"><input type="checkbox" id="smart-rot-sound" checked>策略成形提示音</label>
+            <button type="button" class="scan-sound-test" id="smart-rot-sound-test" title="試聽提示音並測試背景跳出通知">🔊 試聽</button>
+            <label class="indicator scan-popup-label" title="網頁在背景時彈出系統桌面通知，點擊立即跳回本頁並套用該商品專屬停利比"><input type="checkbox" id="smart-rot-popup" checked>背景跳出通知 <span class="scan-notif-badge" data-notif-badge></span></label>
+          </div>
+        </div>
+        <p class="range-scan-status">各方案比較所有倍率，保留 72 小時勝率最高且達 70% 的倍率。勝率相同時先比 72 小時淨 R。24／48 小時淨 R 須非負，72 小時須為正。</p>
+        <p id="smart-rot-status" class="range-scan-status" role="status">掃描每套入選方案的掛單／市價訊號。</p>
+        <ul id="smart-rot-results" class="range-scan-results" aria-label="今日智慧輪動掃描結果" hidden></ul>
+      </div>
+    </section>
+    <section id="strategy-leaderboard" class="range-scan strategy-leaderboard" aria-labelledby="leaderboard-heading">
+      <div class="range-scan-head">
+        <h2 id="leaderboard-heading">策略排行</h2>
+        <button class="button button-sm" type="button" id="strategy-refresh">檢查更新</button>
+      </div>
+      <p class="range-scan-status" id="strategy-status" role="status">正在讀取回測結果…</p>
+      <div id="strategy-winners" class="strategy-winners"></div>
+      <div class="strategy-filters">
+        <label>策略類別
+          <select id="strategy-category">
+            <option value="limit" selected>📌 掛單進出（方案一～六）</option>
+            <option value="market">⚡ 市價進出（方案七～十二）</option>
+          </select>
+        </label>
+        <label>商品範圍
+          <select id="strategy-scope"><option value="all">40 個商品</option><option value="scanner">按現行掃描分組</option><option value="fx">外匯</option><option value="metal">黃金／白銀</option><option value="energy">能源</option><option value="crypto">加密貨幣</option></select>
+        </label>
+        <label>停利盈虧比
+          <select id="strategy-rr"><option value="1">1 : 1</option><option value="1.3">1 : 1.3</option><option value="1.5" selected>1 : 1.5</option><option value="1.7">1 : 1.7</option><option value="2">1 : 2</option><option value="3">1 : 3</option></select>
+        </label>
+        <label>倉位計算基準
+          <select id="strategy-sizing"><option value="notional">固定保證金 0.1u（500× 名目 50u）</option><option value="risk-1">固定每筆風險 1u</option><option value="risk-2">固定每筆風險 2u</option><option value="risk-5">固定每筆風險 5u</option></select>
+        </label>
+      </div>
+      <h3 id="strategy-top-two-heading">各商品前兩名</h3>
+      <p class="range-scan-status">按已平倉淨損益排名。同分時優先顯示已平倉筆數較多的方案。</p>
+      <div class="strategy-scroll" tabindex="0" role="region" aria-labelledby="strategy-top-two-heading">
+        <table id="strategy-top-two" class="strategy-table">
+          <thead><tr><th scope="col">商品</th><th scope="col">24 小時</th><th scope="col">48 小時</th><th scope="col">72 小時</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="strategy-filters">
+        <fieldset id="strategy-window" class="threshold-toggle">
+          <legend id="strategy-window-legend">六套方案明細（掛單進出）</legend>
+          <label><input type="radio" name="leaderboard-hours" value="24"><span>24 小時</span></label>
+          <label><input type="radio" name="leaderboard-hours" value="48"><span>48 小時</span></label>
+          <label><input type="radio" name="leaderboard-hours" value="72" checked><span>72 小時</span></label>
+        </fieldset>
+      </div>
+      <p id="strategy-window-caption" class="range-scan-status"></p>
+      <p class="range-scan-status">成交筆數包含未平倉。勝率與淨損益只計區間內進場且已平倉的交易。</p>
+      <div class="strategy-scroll" tabindex="0" role="region" aria-label="回測成交、勝率與淨損益">
+        <table id="strategy-table" class="strategy-table">
+          <thead><tr id="strategy-table-head-row"><th scope="col">商品</th><th scope="col">一 · SMC</th><th scope="col">二 · ORB</th><th scope="col">三 · 三重 ST</th><th scope="col">四 · SMT</th><th scope="col">五 · 長影線</th><th scope="col">六 · 唐奇安</th></tr></thead>
+          <tbody></tbody><tfoot></tfoot>
+        </table>
+      </div>
+      <details>
+        <summary>回測設定</summary>
+        <p id="strategy-settings"></p>
+        <p id="strategy-spreads"></p>
+        <p>掛單進出（方案一～六）使用回踩掛單、歐美時段濾網與超時平倉；市價進出（方案七～十二）於訊號 K 收盤後下一根開盤市價進場，附 ATR 保護停損與固定停利比。全部採 Pro 帳戶成本（零點差，外匯、金銀、能源來回 0.60 pip，BTC/USD 每 0.1 手來回 0.60 u），每筆模擬在損益扣一次，未計滑價、隔夜費或券商最小手數。</p>
+      </details>
+    </section>
+    <details class="legacy-scans"><summary>其他策略掃描（手動選用）</summary>
+    <section class="range-scan strategy-scan fx-strat-scan" aria-labelledby="strat-scan-heading">
+      <div class="range-scan-head">
+        <h2 id="strat-scan-heading"><span class="scan-badge scan-badge-strat">FX 外匯專屬</span>方案一／三／六 ＆ 智慧篩選</h2>
+        <fieldset class="range-scan-periods">
+          <legend>掃描週期</legend>
+          <label class="indicator"><input type="radio" name="strat-scan-interval" value="1m">1 分</label>
+          <label class="indicator"><input type="radio" name="strat-scan-interval" value="3m">3 分</label>
+          <label class="indicator"><input type="radio" name="strat-scan-interval" value="5m" checked>5 分</label>
+          <label class="indicator"><input type="radio" name="strat-scan-interval" value="15m">15 分</label>
+          <label class="indicator"><input type="radio" name="strat-scan-interval" value="30m">30 分</label>
+          <label class="indicator"><input type="radio" name="strat-scan-interval" value="1h">1 小時</label>
+          <label class="indicator"><input type="radio" name="strat-scan-interval" value="4h">4 小時</label>
+        </fieldset>
+        <div class="select-wrap compact-select">
+          <select id="strat-scan-pattern" aria-label="外匯專屬策略掃描模式">
+            <option value="auto-signal">★ FX 智慧篩選 · 自動派駐一／三／六（含熔斷）</option>
+            <option value="all-fx-strat" selected>全部外匯策略（方案一＋三＋六）</option>
+            <option value="smc-bull">方案一 · SMC 獵殺＋FVG 做多 (3R)</option>
+            <option value="smc-bear">方案一 · SMC 獵殺＋FVG 做空 (3R)</option>
+            <option value="st3-bull">方案三 · 三重 ST 共振做多 (3R)</option>
+            <option value="st3-bear">方案三 · 三重 ST 共振做空 (3R)</option>
+            <option value="don-bull">方案六 · 唐奇安窄幅壓縮回踩做多 (3.5R) ★</option>
+            <option value="don-bear">方案六 · 唐奇安窄幅壓縮回踩做空 (3.5R) ★</option>
+          </select>
+        </div>
+        <div class="range-scan-actions">
+          <button type="button" class="button button-teal-solid" id="strat-scan-run">掃描剛成形</button>
+          <button type="button" class="button" id="strat-scan-auto" aria-pressed="false">自動持續掃描</button>
+          <label class="indicator" title="對「未觸價新掛單」與「剛觸價且仍在進場區（未跑開）」訊號響鈴提醒；已跑開或失效訊號靜音歸入追蹤區"><input type="checkbox" id="strat-scan-sound" checked>有效進場提示音</label>
+          <button type="button" class="scan-sound-test" id="strat-scan-sound-test" title="試聽外匯新掛單提示音並測試背景跳出通知">🔊 試聽</button>
+          <label class="indicator scan-popup-label" title="網頁在背景時彈出系統桌面通知（停留不自動消失），點擊通知立即跳回本頁並開啟該商品圖表"><input type="checkbox" id="strat-scan-popup" checked>背景跳出通知 <span class="scan-notif-badge" data-notif-badge></span></label>
+        </div>
+      </div>
+      <p id="strat-scan-status" class="range-scan-status" role="status">專掃 34 組外匯貨幣對：僅推播「尚未觸價、仍有效」之限價掛單並附到期時間；已觸價或失效訊號收合追蹤防誤掛。</p>
+      <ul id="strat-scan-results" class="range-scan-results" aria-label="外匯專屬策略掃描結果" hidden></ul>
+    </section>
+    <section class="range-scan metal-strat-scan" aria-labelledby="metal-scan-heading">
+      <div class="range-scan-head">
+        <h2 id="metal-scan-heading"><span class="scan-badge scan-badge-metal">金銀貴金屬</span>方案二／四／五／一／六 ＆ 智慧篩選</h2>
+        <fieldset class="range-scan-periods">
+          <legend>掃描週期</legend>
+          <label class="indicator"><input type="radio" name="metal-scan-interval" value="1m">1 分</label>
+          <label class="indicator"><input type="radio" name="metal-scan-interval" value="3m">3 分</label>
+          <label class="indicator"><input type="radio" name="metal-scan-interval" value="5m" checked>5 分</label>
+          <label class="indicator"><input type="radio" name="metal-scan-interval" value="15m">15 分</label>
+          <label class="indicator"><input type="radio" name="metal-scan-interval" value="30m">30 分</label>
+          <label class="indicator"><input type="radio" name="metal-scan-interval" value="1h">1 小時</label>
+          <label class="indicator"><input type="radio" name="metal-scan-interval" value="4h">4 小時</label>
+        </fieldset>
+        <div class="select-wrap compact-select">
+          <select id="metal-scan-pattern" aria-label="貴金屬專屬策略掃描模式">
+            <option value="auto-signal">★ 金銀智慧篩選 · 自動派駐二／四／五＋SMC／唐奇安（含熔斷）</option>
+            <option value="all-metal-strat" selected>全部貴金屬策略（方案二＋四＋五＋一＋六）</option>
+            <option value="orb-bull">方案二 · 亞盤箱型 ORB 做多</option>
+            <option value="orb-bear">方案二 · 亞盤箱型 ORB 做空</option>
+            <option value="smt-bull">方案四 · 金銀雙生 SMT 背離＋CISD 做多 ★</option>
+            <option value="smt-bear">方案四 · 金銀雙生 SMT 背離＋CISD 做空 ★</option>
+            <option value="zwr-bull">方案五 · 關鍵支撐長影線拒絕 001B 做多 ★</option>
+            <option value="zwr-bear">方案五 · 關鍵壓力長影線拒絕 001B 做空 ★</option>
+            <option value="smc-bull">方案一 · SMC 獵殺＋FVG 做多</option>
+            <option value="smc-bear">方案一 · SMC 獵殺＋FVG 做空</option>
+            <option value="don-bull">方案六 · 唐奇安窄幅壓縮回踩做多 ★</option>
+            <option value="don-bear">方案六 · 唐奇安窄幅壓縮回踩做空 ★</option>
+          </select>
+        </div>
+        <div class="range-scan-actions">
+          <button type="button" class="button button-gold-solid" id="metal-scan-run">掃描剛成形</button>
+          <button type="button" class="button" id="metal-scan-auto" aria-pressed="false">自動持續掃描</button>
+          <label class="indicator" title="對「未觸價新掛單」與「剛觸價且仍在進場區（未跑開）」訊號響鈴提醒；已跑開或失效訊號靜音歸入追蹤區"><input type="checkbox" id="metal-scan-sound" checked>有效進場提示音</label>
+          <button type="button" class="scan-sound-test" id="metal-scan-sound-test" title="試聽金銀貴金屬新掛單提示音並測試背景跳出通知">🔊 試聽</button>
+          <label class="indicator scan-popup-label" title="網頁在背景時彈出系統桌面通知（停留不自動消失），點擊通知立即跳回本頁並開啟該商品圖表"><input type="checkbox" id="metal-scan-popup" checked>背景跳出通知 <span class="scan-notif-badge" data-notif-badge></span></label>
+        </div>
+      </div>
+      <p id="metal-scan-status" class="range-scan-status" role="status">專掃黃金（XAU/USD）與白銀（XAG/USD）：涵蓋亞盤 ORB、金銀 SMT、影線拒絕、SMC 與唐奇安；推播「未觸價掛單」與「剛觸價仍在進場區」之有效機會。</p>
+      <ul id="metal-scan-results" class="range-scan-results" aria-label="貴金屬專屬策略掃描結果" hidden></ul>
+    </section>
+    </details>
+    <section class="range-scan basic-scan" aria-labelledby="range-scan-heading">
+      <div class="range-scan-head">
+        <h2 id="range-scan-heading"><span class="scan-badge scan-badge-basic">基礎型態</span>經典技術分析掃描</h2>
+        <fieldset class="range-scan-periods">
+          <legend>掃描週期</legend>
+          <label class="indicator"><input type="radio" name="scan-interval" value="1m">1 分</label>
+          <label class="indicator"><input type="radio" name="scan-interval" value="3m">3 分</label>
+          <label class="indicator"><input type="radio" name="scan-interval" value="5m" checked>5 分</label>
+          <label class="indicator"><input type="radio" name="scan-interval" value="15m">15 分</label>
+          <label class="indicator"><input type="radio" name="scan-interval" value="30m">30 分</label>
+          <label class="indicator"><input type="radio" name="scan-interval" value="1h">1 小時</label>
+          <label class="indicator"><input type="radio" name="scan-interval" value="4h">4 小時</label>
+        </fieldset>
+        <div class="select-wrap compact-select">
+          <select id="range-scan-pattern" aria-label="基礎技術型態">
+            <option value="all-basic" selected>全部基礎型態（6 種結構）</option>
+            <option value="box">橫盤箱型</option>
+            <option value="ascending-triangle">上升三角形</option>
+            <option value="descending-triangle">下降三角形</option>
+            <option value="false-breakdown">破底翻（A1 站回／A2 突破）</option>
+            <option value="false-breakout">破頂翻（A1 跌回／A2 跌破）</option>
+            <option value="pullback-buy">回後買上漲</option>
+          </select>
+        </div>
+        <div class="range-scan-actions">
+          <button type="button" class="button button-primary" id="range-scan-run">掃描剛成形</button>
+          <button type="button" class="button" id="range-scan-auto" aria-pressed="false">自動持續掃描</button>
+          <label class="indicator"><input type="checkbox" id="range-scan-sound" checked>提示音</label>
+        </div>
+      </div>
+      <p id="range-scan-status" class="range-scan-status" role="status">使用已收盤 K 線掃描 39 組商品剛成形的基礎技術型態：橫盤箱型、上升／下降三角形、破底翻／破頂翻、回後買上漲（點選自動畫出支撐壓力與滿足點）。</p>
+      <ul id="range-scan-results" class="range-scan-results" aria-label="基礎技術分析掃描結果" hidden></ul>
+    </section>
+    <p class="attribution"><a href="https://www.tradingview.com/">TradingView Lightweight Charts™</a> · <a href="./chart-notice.txt">版權聲明</a></p>
+  </main>
+
+  <dialog id="guide-dialog" class="guide-dialog" aria-labelledby="guide-title">
+    <div class="guide-inner">
+      <header class="guide-head">
+        <div>
+          <h2 id="guide-title">FX-analysis 實戰使用說明手冊</h2>
+          <p>專為 5 分盤高風報比（1:3 ～ 1:3.5）打造：外匯（一／三／六）與貴金屬（二／四／五）分流智慧篩選、以損定倉與無風險覆盤</p>
+        </div>
+        <button type="button" id="guide-close" class="button button-sm" aria-label="關閉使用說明">✕ 關閉</button>
+      </header>
+
+      <nav class="guide-tabs" role="tablist" aria-label="使用說明章節">
+        <button type="button" class="guide-tab" role="tab" data-guide-tab="sop" aria-selected="true">🚀 3 步實戰流程</button>
+        <button type="button" class="guide-tab" role="tab" data-guide-tab="macro" aria-selected="false">📅 升息非農避險鐵律</button>
+        <button type="button" class="guide-tab" role="tab" data-guide-tab="strategies" aria-selected="false">🧠 外匯 vs 金銀六大策略</button>
+        <button type="button" class="guide-tab" role="tab" data-guide-tab="metrics" aria-selected="false">📊 指標與數據判讀</button>
+        <button type="button" class="guide-tab" role="tab" data-guide-tab="replay" aria-selected="false">⏪ 覆盤練習與掃描</button>
+        <button type="button" class="guide-tab" role="tab" data-guide-tab="sources" aria-selected="false">📡 資料源與歷史回推</button>
+      </nav>
+
+      <div class="guide-body">
+        <section class="guide-panel" data-guide-panel="sop">
+          <div class="guide-step-grid">
+            <article class="guide-card">
+              <span class="guide-step-num">STEP 1 · 挑商品</span>
+              <h3>開啟「外匯／金銀專屬智慧篩選」</h3>
+              <p>最上方依資產脾氣分為三座獨立掃描器：<strong>「FX 外匯專屬（方案一／三／六）」</strong>、<strong>「金銀貴金屬專屬（方案二／四／五）」</strong>與<strong>「經典技術分析掃描」</strong>。</p>
+              <ul>
+                <li>外匯巡檢 34 組貨幣對；金銀同步對照 <code>XAU/USD</code> ⇄ <code>XAG/USD</code> 雙生走勢。</li>
+                <li>自動<strong>剔除冷盤連敗商品</strong>，且每一筆結果皆清楚標出<strong>進場價、停損 SL 與停利 TP（3R／3.5R）</strong>。</li>
+              </ul>
+            </article>
+            <article class="guide-card">
+              <span class="guide-step-num">STEP 2 · 看盤態</span>
+              <h3>檢查時段徽章與專屬派駐看板</h3>
+              <p>點選掃描結果（或直接選商品）後，圖表策略列會自動切換為該商品專屬的三核面板（勾選<code>跨界全開</code>亦可交叉比對全部 6 套）：</p>
+              <ul>
+                <li><strong>時段徽章</strong>：優先做綠底 <code>歐盤 Killzone</code>／<code>美盤 Killzone</code>（台灣時間約 14:00–02:00）。</li>
+                <li><strong>派駐看板</strong>：顯示綠底 <code>目前派駐：...</code> 與三套專屬方案的累計 R 數；若紅底 <code>🛑 冷盤熔斷停手中</code> 請換商品觀望。</li>
+              </ul>
+            </article>
+            <article class="guide-card">
+              <span class="guide-step-num">STEP 3 · 算倉位</span>
+              <h3>一鍵帶入「以損定倉 1:3 / 1:3.5」</h3>
+              <p>圖表有待回踩／持倉訊號時會<strong>自動標出進場、停損 SL（紅線）、停利 TP（綠線）</strong>；點一下膠囊（或按<strong>「套用策略結構」</strong>）：</p>
+              <ul>
+                <li>自動將精準掛單價、結構硬停損 SL、<code>3R</code> 或 <code>3.5R</code> 停利 TP 帶入 100u 下單試算列。</li>
+                <li>依 <code>5% 單筆風險</code> 自動計算手數（每筆嚴控虧 5%，獲利目標 +15% ～ +17.5%）。</li>
+              </ul>
+            </article>
+          </div>
+        </section>
+
+        <section class="guide-panel" data-guide-panel="macro" hidden>
+          <div class="guide-stack">
+            <article class="guide-card guide-card-accent">
+              <h3>📅 遇到「升／降息決議、非農就業 (NFP)、美國 CPI」：要觀望還是設好停損就可以？</h3>
+              <p><strong>標準鐵律：公佈前 30 分鐘～公佈後 15 分鐘，務必選擇「空手觀望／撤除未成交掛單」，絕對不能只靠「設好停損」硬扛！</strong></p>
+              <ul>
+                <li><strong>致命陷阱一 · 流動性真空與滑價跳空（Slippage）</strong>：大數據公佈那一秒銀行掛單會瞬間抽乾，價格直接跳空越過你的停損價；券商停損單會變成市價成交在最極端位置——原本算好虧 <code>5% (5u)</code>，在 <code>1:500</code> 槓桿下可能瞬間滑價變成虧 <code>15%～25%</code>！</li>
+                <li><strong>致命陷阱二 · 點差瞬間暴增 5～20 倍（Spread Widening）</strong>：即使 K 線價格沒碰到停損價，光靠瞬間撐大的買賣價差就會把多空窄停損「隔空雙巴洗出場」。</li>
+              </ul>
+            </article>
+            <div class="guide-step-grid">
+              <article class="guide-card">
+                <span class="guide-step-num">階段 1 · 公佈前 30 分鐘</span>
+                <h3>🛑 清場與保本防守</h3>
+                <ul>
+                  <li>空手者<strong>停止開新倉</strong>，並把所有未成交的限價掛單先撤掉。</li>
+                  <li>手上若有<strong>浮盈單</strong>：先平倉一半落袋，剩下一半把停損移到<strong>保本價（進場價）</strong>。</li>
+                  <li>手上若是<strong>浮虧單</strong>：建議在數據前先小賠離場，絕不賭數據方向。</li>
+                </ul>
+              </article>
+              <article class="guide-card">
+                <span class="guide-step-num">階段 2 · 公佈當下～後 15 分</span>
+                <h3>⚡ 靜待雙向插針洗盤</h3>
+                <ul>
+                  <li>第一根與第二根 5 分 K 線通常是演算法對殺的「上下長針掃流動性」。</li>
+                  <li>此時頂部雷達與下單列會亮起紅底 <code>🛑 禁航區</code>，請只看不做。</li>
+                </ul>
+              </article>
+              <article class="guide-card">
+                <span class="guide-step-num">階段 3 · 公佈後 15～45 分鐘</span>
+                <h3>🎯 黃金狙擊窗（設停損才有效！）</h3>
+                <ul>
+                  <li>等第一波掃損針收完、<strong>券商點差縮回正常</strong>後，市場真實方向才會走出。</li>
+                  <li>這時用<strong>方案一（SMC 獵殺）</strong>、<strong>方案四（金銀 SMT 背離）</strong>或<strong>方案五（關鍵區長影線拒絕）</strong>掛單回踩進場，<strong>設好硬停損就能安全鎖住 5% 風險去抓 3R～3.5R 主升／主跌段！</strong></li>
+                </ul>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <section class="guide-panel" data-guide-panel="strategies" hidden>
+          <div class="guide-stack">
+            <article class="guide-card guide-card-accent">
+              <h3>★ 外匯 vs 貴金屬雙軌專屬智慧篩選（零未來函數 · 含冷盤熔斷）</h3>
+              <p>避免「把過多同質策略塞在一起追運氣噪音」，系統依外匯與貴金屬截然不同的微結構拆分為兩組獨立三核引擎，每筆進場前僅依最近 <code>4／6 筆</code> 已結算影子帳本動態派駐：</p>
+              <ul>
+                <li><strong>FX 外匯專屬三核（34 組貨幣對）</strong>：<code>方案一 SMC 獵殺 (3R)</code> ⇄ <code>方案三 三重 ST 共振 (3R)</code> ⇄ <code>方案六 唐奇安窄幅壓縮回踩 (3.5R)</code>。</li>
+                <li><strong>金銀貴金屬專屬三核（XAU/USD、XAG/USD）</strong>：<code>方案二 亞盤箱型 ORB (3R)</code> ⇄ <code>方案四 金銀雙生 SMT 背離＋CISD (3.5R)</code> ⇄ <code>方案五 關鍵區長影線拒絕 001B (3.5R)</code>。</li>
+              </ul>
+            </article>
+            <div class="guide-two-col">
+              <article class="guide-card">
+                <h3>【FX 外匯】方案一（SMC 3R）＆ 方案三（三重 ST 3R）</h3>
+                <ul>
+                  <li><strong>方案一 SMC 獵殺＋FVG（3R）</strong>：抓外匯假突破掃流動性後位移收復＋FVG 回踩（<code>S1/S2</code>），適合震盪掃損盤（如 <code>USD/JPY</code>）。</li>
+                  <li><strong>方案三 三重 SuperTrend（3R）</strong>：順 <code>EMA 200</code> 斜率＋<code>ADX ≥ 20</code>，於慢中線穩固下抓快線回檔共振限價回踩（<code>T1/T2</code>），適合乾淨單邊波段。</li>
+                </ul>
+              </article>
+              <article class="guide-card">
+                <h3>【FX 外匯】方案六：唐奇安窄幅壓縮回踩（3.5R ★）</h3>
+                <ul>
+                  <li><strong>核心邏輯</strong>：鎖定過去 36 根高低總寬度壓縮在 <code>&lt; 4.2 × ATR</code> 的窄幅蓄力箱 → 歐美盤順 <code>EMA 200</code> 大實體突破後，<strong>不追高，嚴格在原箱頂／箱底限價等回踩</strong>（<code>C1/C2</code>）。</li>
+                  <li><strong>停損與停利</strong>：硬停損守壓縮箱中軸，目標停利 <code>3.5R</code>。</li>
+                </ul>
+              </article>
+              <article class="guide-card">
+                <h3>【金銀專屬】方案二（亞盤 ORB 3R）＆ 方案四（金銀 SMT 背離 3.5R ★）</h3>
+                <ul>
+                  <li><strong>方案二 亞盤箱型 ORB（3R）</strong>：鎖定 <code>00:00–06:00 UTC</code> 亞盤箱型突破回踩（<code>O1/O2</code>），內建 <code>≥1.0×ATR</code> 防插針寬停損。</li>
+                  <li><strong>方案四 金銀雙生 SMT 背離＋CISD（3.5R）</strong>：當黃金單獨刺破前 18 根低點掃損收回、但白銀穩守前低拒破（機構誘空陷阱）＋ CISD 收盤突破反向 K 開盤價，於 50% 中軸回踩進場（<code>D1/D2</code>），直取 <code>3.5R</code>！</li>
+                </ul>
+              </article>
+              <article class="guide-card">
+                <h3>【金銀專屬】方案五：關鍵區長影線拒絕 001B（3.5R ★）</h3>
+                <ul>
+                  <li><strong>核心邏輯</strong>：源自 Dukascopy 五年黃金真點差實證正期望值模型——順 <code>EMA50/200</code> 趨勢，回測過去已確認 <code>≥2 次觸碰</code> 的關鍵支撐壓力帶，收出 <code>≥40%</code> 長影線強勢拒絕後回踩進場（<code>Z1/Z2</code>）。</li>
+                  <li><strong>停損與停利</strong>：硬停損守長影線尖端外，目標停利 <code>3.5R</code>（黃金、白銀皆極穩健）。</li>
+                </ul>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <section class="guide-panel" data-guide-panel="metrics" hidden>
+          <div class="guide-stack">
+            <table class="guide-table">
+              <thead>
+                <tr>
+                  <th>欄位／指標</th>
+                  <th>代表意義與實戰標準</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>累計風報（R） vs 淨點數（pips）</strong></td>
+                  <td><strong>1R ＝ 你單筆願意承擔的固定風險（如 5% 本金）</strong>。若出現「<code>+0.94R</code> 正數、但淨點數 <code>-6.3 pips</code> 負數」，代表賺錢那幾筆停損較窄（手數自動放大）、虧錢那幾筆停損較寬（手數自動縮小）。<strong>只要你照下單參考列的建議手數下單，「累計 R 數」才是你帳戶的真實盈虧！</strong></td>
+                </tr>
+                <tr>
+                  <td><strong>勝率（Win Rate）</strong></td>
+                  <td>因為我們採 <strong>1:3 風報比</strong>（賺 1 筆抵 3 筆停損），理論上勝率超過 <code>25%</code> 即打平，扣除真實買賣點差後只要 <strong><code>≥ 30%～33%</code></strong> 就是穩定正期望值（顯示綠色）。</td>
+                </tr>
+                <tr>
+                  <td><strong>獲利因子 PF（Profit Factor）</strong></td>
+                  <td><strong>總獲利 R ÷ 總虧損 R</strong>。<code>PF &lt; 1.0</code> 代表虧損；<code>PF ≥ 1.15</code> 開始正期望值；<strong><code>PF ≥ 1.40</code></strong> 代表該策略非常契合此商品近期走勢。</td>
+                </tr>
+                <tr>
+                  <td><strong>100u (5%/R) 試算</strong></td>
+                  <td>模擬起始本金 <code>100u</code>、每筆固定拿當下淨值的 <code>5%</code> 當作 <code>1R</code> 複利滾動後的期末資金；點開<strong>「展開明細與 R 曲線」</strong>可看完整資金曲線，<strong>點擊任一筆交易列還能讓主圖自動飛去畫出當時的進出場與 SL/TP 線！</strong></td>
+                </tr>
+                <tr>
+                  <td><strong>主圖：EMA 200 ／ SuperTrend</strong></td>
+                  <td>褐線 <code>EMA 200</code> 為機構多空分水嶺（價格在上偏多、在下偏空）；<code>SuperTrend (12,3 / 11,2)</code> 為 ATR 動態趨勢防守軌道。</td>
+                </tr>
+                <tr>
+                  <td><strong>副圖：RSI(14) ／ ADX(14)</strong></td>
+                  <td>紫線 <code>RSI(14)</code> 看超買（&gt;70）超賣（&lt;30）；橘線 <code>ADX(14)</code> 只看「趨勢力道強弱」（不分多空）：<code>&lt; 20</code> 為死魚盤整、<code>≥ 25</code> 為強勁單邊趨勢。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="guide-panel" data-guide-panel="replay" hidden>
+          <div class="guide-two-col">
+            <article class="guide-card">
+              <h3>⏪ 歷史覆盤（Bar Replay）模擬練盤</h3>
+              <ol>
+                <li>點右上角<strong>「歷史覆盤」</strong>開啟覆盤控制列（內建 <code>100u · 1:500</code> 獨立模擬帳戶，含自動止損止盈與 20% 強平機制）。</li>
+                <li>按<strong>「點圖選起點」</strong>直接點任意一根歷史 K 線切斷未來走勢，或拉動進度滑桿。</li>
+                <li><strong>鍵盤快捷鍵</strong>：<code>空白鍵</code> 自動播放／暫停、<code>→</code> 往後推進一根 K 線、<code>←</code> 倒退一根 K 線。</li>
+                <li>勾選<strong>「即時顯示成形型態」</strong>與<strong>「型態成形自動暫停」</strong>：當覆盤走到 SMC／ORB／ST 訊號剛成形那根 K 線會自動停住並跳出膠囊，<strong>點一下膠囊就能一鍵把結構 SL/3R 與 5% 手數帶入</strong>，再按「模擬做多／模擬做空」驗證後續走勢！</li>
+              </ol>
+            </article>
+            <article class="guide-card">
+              <h3>🔍 雙軌自動持續掃描與跨視窗盯盤</h3>
+              <ul>
+                <li><strong>方案一二三 ＆ 智慧掃描</strong>與<strong>經典技術分析掃描</strong>可分別獨立設定不同週期（例如 5 分線掃智慧策略、15 分線掃三角形／破底翻）並各自開啟<strong>「自動持續掃描」</strong>。</li>
+                <li>只要偵測到<strong>剛收盤新成形</strong>的訊號或型態，會自動置頂標示綠底 <code>NEW</code> 並發出雙音提示音（可各自獨立開關「提示音」）。</li>
+                <li>點選「策略掃描」結果會自動切換策略面板並帶入進場／SL／3R；點選「基礎型態」結果則會在主圖畫出箱型／頸線與等幅滿足點。</li>
+              </ul>
+            </article>
+          </div>
+        </section>
+
+        <section class="guide-panel" data-guide-panel="sources" hidden>
+          <div class="guide-two-col">
+            <article class="guide-card">
+              <h3>📡 四種資料來源差異</h3>
+              <ul>
+                <li><strong>自動行情（預設推薦）</strong>：可使用 <code>biquote</code> 查看全部 39 組商品；若已設定 Twelve Data 金鑰，系統會優先嘗試該來源。</li>
+                <li><strong>39 組商品的歷史 K 棒</strong>：可往左拖曳或按「＋擴充歷史 K 棒」。可回推的範圍依商品與資料來源而定。</li>
+              </ul>
+            </article>
+            <article class="guide-card">
+              <h3>🔑 進階 API 設定（選填，僅存在你自己的瀏覽器）</h3>
+              <ul>
+                <li>若你想對黃金（<code>XAU/USD</code>）、白銀或交叉盤回測數千根更長歷史，可點右上角<strong>「API 設定」</strong>：</li>
+                <li><strong>Twelve Data</strong>：免費註冊取得 API Key 貼上即可解鎖全商品長歷史分頁。</li>
+                <li><strong>OANDA（專業即時）</strong>：將資料來源切為 <code>OANDA</code>，選擇模擬（Practice）或正式帳號並貼上 v20 Access Token，即可享受全商品專業經紀商報價與長歷史回推。</li>
+              </ul>
+            </article>
+          </div>
+        </section>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>

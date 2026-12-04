@@ -167,6 +167,8 @@ const smcLoadMoreBtn = $('smc-load-more');
 const smcDrawerToggle = $('smc-drawer-toggle');
 const backtestDrawer = $('backtest-drawer');
 const chartEl = $('chart');
+const zoomInBtn = $('chart-zoom-in');
+const zoomOutBtn = $('chart-zoom-out');
 const apiKeyToggle = $('api-key-toggle');
 const apiKeyPanel = $('api-key-panel');
 const apiKeyLabel = $('api-key-label');
@@ -370,6 +372,7 @@ function isFxBarClosed(time, interval, pair) {
 const library = window.LightweightCharts;
 const chart = library.createChart(chartEl, {
   autoSize: true,
+  ...(zoomInBtn ? { handleScale: false } : {}),
   layout: {
     background: { color: '#fff' },
     textColor: '#596a80',
@@ -1589,7 +1592,10 @@ function applyAnalysisToChart(incremental = false) {
 const defaultVisibleBars = 50;
 
 function getDefaultVisibleBars() {
-  return intervalMeta[selection?.interval]?.visibleBars ?? defaultVisibleBars;
+  const defaultCount = intervalMeta[selection?.interval]?.visibleBars ?? defaultVisibleBars;
+  if (!zoomInBtn) return defaultCount;
+  const plotWidth = chart.timeScale().width();
+  return Math.min(defaultCount, Math.max(24, Math.floor(plotWidth / 8)));
 }
 
 function resetView() {
@@ -1602,6 +1608,29 @@ function resetView() {
   } else {
     chart.timeScale().fitContent();
   }
+}
+
+if (zoomInBtn && zoomOutBtn) {
+  const scale = chart.timeScale();
+  const minSpan = 10;
+  const maxSpan = 180;
+
+  function updateZoomButtons(range) {
+    const span = range ? range.to - range.from : 0;
+    zoomInBtn.disabled = !span || span <= minSpan + 0.1;
+    zoomOutBtn.disabled = !span || span >= maxSpan - 0.1;
+  }
+
+  function zoomChart(factor) {
+    const range = scale.getVisibleLogicalRange();
+    if (!range) return;
+    const span = Math.max(minSpan, Math.min(maxSpan, (range.to - range.from) * factor));
+    scale.setVisibleLogicalRange({ from: range.to - span, to: range.to });
+  }
+
+  scale.subscribeVisibleLogicalRangeChange(updateZoomButtons);
+  zoomInBtn.addEventListener('click', () => zoomChart(0.75));
+  zoomOutBtn.addEventListener('click', () => zoomChart(1 / 0.75));
 }
 
 const orderPlanLines = [];
@@ -5596,6 +5625,7 @@ for (const tabBtn of guideTabBtns) {
 }
 
 function initPanelVisibilityControls() {
+  if (zoomInBtn) return;
   const STORAGE_KEY = 'fx_panel_visibility_v1';
   const toggleBtn = $('layout-toggle-btn');
   const panel = $('layout-panel');

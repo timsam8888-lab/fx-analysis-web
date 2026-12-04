@@ -1,0 +1,61 @@
+/* The shared scripts still use these controls and containers internally. */
+.phone-view :is(
+  .layout-menu-wrap,
+  .desktop-phone-link,
+  .header-right :is(#guide-open, #header-replay-link, a[href="#strategy-leaderboard"]),
+  #strategy-leaderboard,
+  .legacy-scans,
+  .basic-scan,
+  .header-actions,
+  #replay-bar,
+  #api-key-panel,
+  .ohlc,
+  #order-plan-bar,
+  #smc-bar,
+  #backtest-drawer,
+  #osc-legend
+) {
+  display: none !important;
+}
+
+.phone-view .shell { max-width: 960px; padding-inline: 8px; }
+.phone-view .site-header-inner { min-height: 56px; gap: 8px; }
+.phone-view .wordmark { gap: 7px; font-size: 1rem; white-space: nowrap; }
+.phone-view .brand-icon { width: 30px; height: 30px; }
+.phone-view .header-right { gap: 5px; }
+.phone-view .header-right .source-label { display: none; }
+.phone-view .header-guide-btn { display: inline-grid; min-height: 44px; place-items: center; padding: 4px 8px; }
+.phone-view .page-heading { padding: 12px 4px; gap: 4px; }
+.phone-view h1 { font-size: 1.2rem; letter-spacing: 0; }
+.phone-view .page-heading p { font-size: .78rem; }
+.phone-view .workspace { margin-bottom: 12px; }
+.phone-view .toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; padding: 10px; }
+.phone-view .pair-control { grid-area: 1 / 1; }
+.phone-view .source-control { grid-area: 1 / 2; }
+.phone-view .period-control { grid-column: 1 / -1; }
+.phone-view .toolbar select { height: 44px; font-size: 1rem; }
+.phone-view .segments { height: 44px; }
+.phone-view .segments span { padding-inline: 1px; }
+.phone-view .phone-indicators { grid-column: 1 / -1; }
+.phone-view .phone-indicators summary { width: fit-content; min-height: 36px; padding: 7px 4px; color: #245bc0; font-size: .875rem; font-weight: 650; cursor: pointer; }
+.phone-view .indicator-control > legend { margin-bottom: 2px; }
+.phone-view .indicator-control .indicator { min-height: 32px; white-space: normal; font-size: .82rem; }
+.phone-view .market-header { align-items: end; padding: 9px 10px; }
+.phone-view .quote { gap: 6px; }
+.phone-view .quote strong { font-size: 1.8rem; }
+.phone-view .phone-zoom { flex-shrink: 0; display: flex; gap: 6px; }
+.phone-zoom .button { width: 44px; height: 44px; padding: 0; font-size: 1.42rem; touch-action: manipulation; }
+.phone-view .chart-stage { grid-template-columns: minmax(0, 1fr); margin-inline: 0; }
+.phone-view #chart { height: clamp(390px, 65svh, 680px); }
+.phone-view .chart-stage .signal-side-card { margin-inline: 8px; min-width: 0; }
+.phone-view .chart-footer { padding: 8px 10px; gap: 3px 10px; font-size: .78rem; }
+.phone-view :is(.range-scan, .smart-rot-head-controls, .smart-rot-style-label) { min-width: 0; }
+.phone-view .range-scan { padding: 12px; }
+.phone-view :is(.range-scan-head, .macro-radar-head) h2 { min-width: 0; flex-wrap: wrap; white-space: normal; }
+.phone-view .smart-rot-head-controls { flex-wrap: wrap; }
+.phone-view .smart-rot-style-label select { max-width: 100%; min-width: 0; }
+.phone-view .smart-rot-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr)); }
+.phone-view .range-scan-periods label { min-height: 34px; }
+.phone-view .range-scan-actions { gap: 6px 12px; }
+.phone-view .range-scan-actions .button { min-height: 44px; white-space: normal; }
+.phone-view :is(.range-match, .range-archive-summary, .macro-tab) { overflow-wrap: anywhere; }
