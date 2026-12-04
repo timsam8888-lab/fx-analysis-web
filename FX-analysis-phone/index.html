@@ -70,6 +70,65 @@
       <h1>FX-analysis 手機版</h1>
       <p id="refresh-note">每 1 秒自動更新（即時串流）</p>
     </div>
+    <section id="smart-rotation-panel" class="range-scan smart-rotation-panel" aria-labelledby="smart-rot-heading">
+      <div class="range-scan-head">
+        <h2 id="smart-rot-heading"><span class="scan-badge scan-badge-smart">24h 智慧輪動</span>今日最優配對 ＆ 自動掃描</h2>
+        <div class="smart-rot-head-controls">
+          <label class="smart-rot-style-label">策略類別
+            <select id="smart-rot-category" aria-label="選擇掛單進出或市價進出策略群">
+              <option value="limit" selected>📌 掛單進出（方案 1～6）</option>
+              <option value="market">⚡ 市價進出（方案 7～12）</option>
+              <option value="all">🔀 全部（掛單＋市價 1～12）</option>
+            </select>
+          </label>
+          <label class="smart-rot-style-label">同分偏好
+            <select id="smart-rot-style" aria-label="勝率與績效同分時的倍率偏好">
+              <option value="steady" selected>🛡️ 穩健型（偏好 1R／1.3R／1.5R）</option>
+              <option value="balanced">⚖️ 平衡型（各倍率同等比較）</option>
+              <option value="aggressive">🚀 進攻型（偏好 2R／3R）</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <p id="smart-rot-summary" class="range-scan-status" role="status">正在依 24h／48h／72h 滾動績效計算今日最優商品配對…</p>
+      <details id="smart-rot-primary-details" class="smart-rot-sub">
+        <summary>
+          <span class="smart-rot-expand">展開查看今日配對</span>
+          <span class="smart-rot-collapse">收合今日配對</span>
+        </summary>
+        <div id="smart-rot-primary" class="smart-rot-grid" aria-label="今日主力推薦配對"></div>
+      </details>
+      <details id="smart-rot-sub" class="smart-rot-sub" hidden>
+        <summary id="smart-rot-sub-summary">查看輕倉觀察與今日避開（熔斷）清單</summary>
+        <div id="smart-rot-watch" class="smart-rot-chips"></div>
+        <div id="smart-rot-avoid" class="smart-rot-chips"></div>
+      </details>
+      <div class="smart-rot-scanner">
+        <div class="smart-rot-scanner-row">
+          <fieldset class="range-scan-periods">
+            <legend>輪動掃描週期</legend>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="1m">1 分</label>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="3m">3 分</label>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="5m" checked>5 分</label>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="15m">15 分</label>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="30m">30 分</label>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="1h">1 小時</label>
+            <label class="indicator"><input type="radio" name="smart-rot-interval" value="4h">4 小時</label>
+          </fieldset>
+          <div class="range-scan-actions">
+            <button type="button" class="button button-teal-solid" id="smart-rot-run">🎯 立即掃描今日配對</button>
+            <button type="button" class="button" id="smart-rot-auto" aria-pressed="false" title="每 10 秒自動掃描">自動持續輪動掃描</button>
+            <label class="indicator" title="勾選後連同主力一併掃描輕倉觀察組"><input type="checkbox" id="smart-rot-include-watch">含輕倉觀察組</label>
+            <label class="indicator" title="掃描到剛成形、尚未觸價的策略時響鈴"><input type="checkbox" id="smart-rot-sound" checked>策略成形提示音</label>
+            <button type="button" class="scan-sound-test" id="smart-rot-sound-test" title="試聽提示音並測試背景跳出通知">🔊 試聽</button>
+            <label class="indicator scan-popup-label" title="網頁在背景時彈出系統桌面通知，點擊立即跳回本頁並套用該商品專屬停利比"><input type="checkbox" id="smart-rot-popup" checked>背景跳出通知 <span class="scan-notif-badge" data-notif-badge></span></label>
+          </div>
+        </div>
+        <p class="range-scan-status">各方案比較所有倍率，保留 72 小時勝率最高且達 70% 的倍率。勝率相同時先比 72 小時淨 R。24／48 小時淨 R 須非負，72 小時須為正。</p>
+        <p id="smart-rot-status" class="range-scan-status" role="status">掃描每套入選方案的掛單／市價訊號。</p>
+        <ul id="smart-rot-results" class="range-scan-results" aria-label="今日智慧輪動掃描結果" hidden></ul>
+      </div>
+    </section>
     <section class="workspace" aria-label="外匯行情圖表">
       <div class="toolbar">
         <div class="control pair-control">
@@ -539,65 +598,6 @@
         </div>
 
         <div id="macro-week-grid" class="macro-week-grid" aria-label="週一至週五重大財經事件表"></div>
-      </div>
-    </section>
-    <section id="smart-rotation-panel" class="range-scan smart-rotation-panel" aria-labelledby="smart-rot-heading">
-      <div class="range-scan-head">
-        <h2 id="smart-rot-heading"><span class="scan-badge scan-badge-smart">24h 智慧輪動</span>今日最優配對 ＆ 自動掃描</h2>
-        <div class="smart-rot-head-controls">
-          <label class="smart-rot-style-label">策略類別
-            <select id="smart-rot-category" aria-label="選擇掛單進出或市價進出策略群">
-              <option value="limit" selected>📌 掛單進出（方案 1～6）</option>
-              <option value="market">⚡ 市價進出（方案 7～12）</option>
-              <option value="all">🔀 全部（掛單＋市價 1～12）</option>
-            </select>
-          </label>
-          <label class="smart-rot-style-label">同分偏好
-            <select id="smart-rot-style" aria-label="勝率與績效同分時的倍率偏好">
-              <option value="steady" selected>🛡️ 穩健型（偏好 1R／1.3R／1.5R）</option>
-              <option value="balanced">⚖️ 平衡型（各倍率同等比較）</option>
-              <option value="aggressive">🚀 進攻型（偏好 2R／3R）</option>
-            </select>
-          </label>
-        </div>
-      </div>
-      <p id="smart-rot-summary" class="range-scan-status" role="status">正在依 24h／48h／72h 滾動績效計算今日最優商品配對…</p>
-      <details id="smart-rot-primary-details" class="smart-rot-sub">
-        <summary>
-          <span class="smart-rot-expand">展開查看今日配對</span>
-          <span class="smart-rot-collapse">收合今日配對</span>
-        </summary>
-        <div id="smart-rot-primary" class="smart-rot-grid" aria-label="今日主力推薦配對"></div>
-      </details>
-      <details id="smart-rot-sub" class="smart-rot-sub" hidden>
-        <summary id="smart-rot-sub-summary">查看輕倉觀察與今日避開（熔斷）清單</summary>
-        <div id="smart-rot-watch" class="smart-rot-chips"></div>
-        <div id="smart-rot-avoid" class="smart-rot-chips"></div>
-      </details>
-      <div class="smart-rot-scanner">
-        <div class="smart-rot-scanner-row">
-          <fieldset class="range-scan-periods">
-            <legend>輪動掃描週期</legend>
-            <label class="indicator"><input type="radio" name="smart-rot-interval" value="1m">1 分</label>
-            <label class="indicator"><input type="radio" name="smart-rot-interval" value="3m">3 分</label>
-            <label class="indicator"><input type="radio" name="smart-rot-interval" value="5m" checked>5 分</label>
-            <label class="indicator"><input type="radio" name="smart-rot-interval" value="15m">15 分</label>
-            <label class="indicator"><input type="radio" name="smart-rot-interval" value="30m">30 分</label>
-            <label class="indicator"><input type="radio" name="smart-rot-interval" value="1h">1 小時</label>
-            <label class="indicator"><input type="radio" name="smart-rot-interval" value="4h">4 小時</label>
-          </fieldset>
-          <div class="range-scan-actions">
-            <button type="button" class="button button-teal-solid" id="smart-rot-run">🎯 立即掃描今日配對</button>
-            <button type="button" class="button" id="smart-rot-auto" aria-pressed="false" title="每 10 秒自動掃描">自動持續輪動掃描</button>
-            <label class="indicator" title="勾選後連同主力一併掃描輕倉觀察組"><input type="checkbox" id="smart-rot-include-watch">含輕倉觀察組</label>
-            <label class="indicator" title="掃描到剛成形、尚未觸價的策略時響鈴"><input type="checkbox" id="smart-rot-sound" checked>策略成形提示音</label>
-            <button type="button" class="scan-sound-test" id="smart-rot-sound-test" title="試聽提示音並測試背景跳出通知">🔊 試聽</button>
-            <label class="indicator scan-popup-label" title="網頁在背景時彈出系統桌面通知，點擊立即跳回本頁並套用該商品專屬停利比"><input type="checkbox" id="smart-rot-popup" checked>背景跳出通知 <span class="scan-notif-badge" data-notif-badge></span></label>
-          </div>
-        </div>
-        <p class="range-scan-status">各方案比較所有倍率，保留 72 小時勝率最高且達 70% 的倍率。勝率相同時先比 72 小時淨 R。24／48 小時淨 R 須非負，72 小時須為正。</p>
-        <p id="smart-rot-status" class="range-scan-status" role="status">掃描每套入選方案的掛單／市價訊號。</p>
-        <ul id="smart-rot-results" class="range-scan-results" aria-label="今日智慧輪動掃描結果" hidden></ul>
       </div>
     </section>
     <section id="strategy-leaderboard" class="range-scan strategy-leaderboard" aria-labelledby="leaderboard-heading">

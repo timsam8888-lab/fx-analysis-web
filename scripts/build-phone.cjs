@@ -55,5 +55,12 @@ const workspace = phone.slice(workspaceStart, workspaceEnd);
 phone = replace(phone.slice(0, workspaceStart) + phone.slice(workspaceEnd),
   '    <section id="macro-radar"', workspace + '    <section id="macro-radar"');
 
+const rotationStart = phone.indexOf('    <section id="smart-rotation-panel"');
+const rotationEnd = phone.indexOf('    <section id="strategy-leaderboard"', rotationStart);
+if (rotationStart < 0 || rotationEnd < 0) throw new Error('Phone rotation section markers missing');
+const rotation = phone.slice(rotationStart, rotationEnd);
+phone = replace(phone.slice(0, rotationStart) + phone.slice(rotationEnd),
+  '    <section class="workspace"', rotation + '    <section class="workspace"');
+
 writeFileSync(join(root, 'FX-analysis-phone', 'index.html'),
   replace(phone, '<!doctype html>', '<!doctype html>\n<!-- Generated from index.html by node scripts/build-phone.cjs -->'));
