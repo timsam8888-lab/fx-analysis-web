@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-04T02:35:01.852Z",
+  "updatedAt": "2026-12-04T07:42:59.786Z",
   "rangeFrom": "2026-11-27T00:00:00.000Z",
   "rangeTo": "2026-12-29T23:59:59.999Z",
   "count": 69,
@@ -226,7 +226,7 @@
       "titleZh": "瑞典 CPI 通膨月增率初值",
       "previous": "0%",
       "forecast": "0.6%",
-      "actual": null,
+      "actual": "0.6%",
       "affectsMetals": false
     },
     {
