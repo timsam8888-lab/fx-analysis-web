@@ -5986,16 +5986,14 @@ function renderSignalSideCard() {
       bannerDetailEl.textContent = sig.invalidReason || '已超過掛單有效期限，若平台仍有舊掛單請立即撤單';
     } else {
       bannerTitleEl.textContent = '📖 歷史回測覆盤紀錄（已結案交易）';
-      bannerDetailEl.textContent = '僅供還原當時倉位 u 數與點位，請勿作實盤掛單';
+      bannerDetailEl.textContent = '僅供還原當時點位，請勿作實盤掛單';
     }
   }
 
   const capBarEl = $('ssc-capital-bar');
-  const boxUEl = $('ssc-box-u');
   const trackBoxEl = $('ssc-tracking-box');
   const entryCopyBtn = $('ssc-entry-copy-btn');
   if (capBarEl) capBarEl.hidden = isLockedOrder;
-  if (boxUEl) boxUEl.hidden = isLockedOrder;
   if (trackBoxEl) trackBoxEl.hidden = !isLockedOrder;
   if (entryCopyBtn) entryCopyBtn.hidden = !isPending;
 
@@ -6032,8 +6030,6 @@ function renderSignalSideCard() {
 
   const netSlPips = netSlDist / pip;
   const netTpPips = netTpDist / pip;
-  const pipVal = pipValuePerLotUsd(pair, entry);
-  const mtLots = Math.max(0.01, Math.round((actualRiskU / Math.max(0.01, netSlPips * pipVal)) * 100) / 100);
 
   const entryLabelEl = $('ssc-entry-label');
   const entryModeEl = $('ssc-entry-mode');
@@ -6084,7 +6080,7 @@ function renderSignalSideCard() {
     const trackValEl = $('ssc-track-val');
     const trackSubEl = $('ssc-track-sub');
     if (isTracking) {
-      if (trackLabelEl) trackLabelEl.textContent = '📊 觸價後即時追蹤（已隱藏下單 u 數防誤掛）';
+      if (trackLabelEl) trackLabelEl.textContent = '📊 觸價後即時追蹤';
       if (liveClose != null) {
         const dirSign = isBuy ? 1 : -1;
         const netMove = (liveClose - entry) * dirSign - spread;
@@ -6101,22 +6097,11 @@ function renderSignalSideCard() {
         trackSubEl.textContent = '已錯過首次進場，現價追單或重掛原價會破壞風報比；既有持倉請嚴守下方停利／停損。';
       }
     } else {
-      if (trackLabelEl) trackLabelEl.textContent = '🔒 訊號已歸檔鎖定（已隱藏下單 u 數）';
+      if (trackLabelEl) trackLabelEl.textContent = '🔒 訊號已歸檔鎖定';
       if (trackValEl) trackValEl.textContent = sig.invalidReason || '超過掛單有效期限未觸價';
       const expStr = Number.isFinite(sig.expiresAt) ? `原到期時間 ${formatClockShort(sig.expiresAt, nowSec)} · ` : '';
       if (trackSubEl) {
         trackSubEl.textContent = `${expStr}請勿照舊價補掛，等待掃描器推送下一筆「尚未觸價」的新訊號。`;
-      }
-    }
-  } else {
-    $('ssc-margin-u').textContent = `${marginU.toFixed(2)} u`;
-    $('ssc-margin-raw').textContent = marginU.toFixed(2);
-    $('ssc-notional-sub').textContent = `總倉位 ${Math.round(notionalU).toLocaleString('en-US')} u · MT4/5 約 ${mtLots.toFixed(2)} 手`;
-    const capWarnEl = $('ssc-cap-warn');
-    if (capWarnEl) {
-      capWarnEl.hidden = !isCapped;
-      if (isCapped) {
-        capWarnEl.textContent = `⚠️ 原始需 ${rawMarginU.toFixed(1)}u，已自動鎖定上限 90% 本金（${marginU.toFixed(2)}u）防爆倉`;
       }
     }
   }

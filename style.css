@@ -468,7 +468,6 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 .ssc-order-type[data-order-type="market"] { background: #9a4a06; }
 .signal-side-card.is-locked-signal .ssc-box-entry { border-left-color: #94a3b8; border-style: dashed; border-left-style: solid; background: #f8fafc; }
 .signal-side-card.is-locked-signal #ssc-entry-val { color: #64748b; text-decoration: line-through; text-decoration-thickness: 1.5px; }
-.ssc-box-u { border: 1.5px solid #245bc0; background: linear-gradient(180deg, #eff5ff 0%, #f8fbff 100%); box-shadow: 0 2px 8px #245bc012; }
 .ssc-box-win-rate { border-left: 3px solid #245bc0; background: #eff5ff; }
 .ssc-box-tracking { border: 1.5px dashed #d97706; background: #fffdf6; }
 .signal-side-card[data-status="expired"] .ssc-box-tracking { border-color: #94a3b8; background: #f8fafc; }
@@ -478,7 +477,6 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 
 .ssc-box-top { display: flex; align-items: center; gap: 6px; }
 .ssc-label { font-size: .75rem; font-weight: 750; color: #334760; }
-.ssc-box-u .ssc-label { color: #1b4699; }
 .ssc-box-tp .ssc-label { color: #066a58; }
 .ssc-box-sl .ssc-label { color: #a8253a; }
 .ssc-tag { padding: 1px 6px; border-radius: 999px; font-size: .68rem; font-weight: 750; background: #e6eef9; color: #245bc0; }
@@ -494,7 +492,6 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 .ssc-rr-chip.is-active { background: #087a67; border-color: #087a67; color: #fff; }
 
 .ssc-big-val { font-size: 1.2rem; font-weight: 800; color: #0f1f35; letter-spacing: -.01em; line-height: 1.25; }
-.ssc-box-u .ssc-big-val,
 .ssc-box-win-rate .ssc-big-val { font-size: 1.32rem; color: #1947a3; }
 .ssc-box-tp .ssc-big-val { color: #066a58; }
 .ssc-box-sl .ssc-big-val { color: #a8253a; }
@@ -502,7 +499,6 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 .ssc-sub { font-size: .73rem; color: #52657c; font-weight: 600; line-height: 1.35; }
 .ssc-sub-good { color: #087a67; font-weight: 750; }
 .ssc-sub-bad { color: #b53247; font-weight: 750; }
-.ssc-cap-warn { margin-top: 2px; font-size: .7rem; font-weight: 750; color: #b45309; }
 .ssc-news-warn { padding: 7px 9px; border-radius: 8px; background: #fef2f2; border: 1px solid #f5a3ad; color: #be123c; font-size: .73rem; font-weight: 750; line-height: 1.4; }
 
 @media (max-width: 900px) {
