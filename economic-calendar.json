@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-04T13:36:13.789Z",
+  "updatedAt": "2026-12-04T19:24:34.516Z",
   "rangeFrom": "2026-11-27T00:00:00.000Z",
   "rangeTo": "2026-12-29T23:59:59.999Z",
   "count": 69,
@@ -301,7 +301,7 @@
       "titleZh": "美國密西根消費者信心指數",
       "previous": "51",
       "forecast": "53",
-      "actual": null,
+      "actual": "55.7",
       "affectsMetals": false
     },
     {
@@ -316,7 +316,7 @@
       "titleZh": "加拿大 Ivey 採購經理人指數",
       "previous": "58.3",
       "forecast": null,
-      "actual": null,
+      "actual": "55.8",
       "affectsMetals": false
     },
     {
@@ -420,7 +420,7 @@
       "titleEn": "Existing Home Sales",
       "titleZh": "美國成屋銷售總數",
       "previous": "3.75M",
-      "forecast": "3.67M",
+      "forecast": "3.65M",
       "actual": null,
       "affectsMetals": false
     },
