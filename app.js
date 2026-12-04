@@ -6198,18 +6198,19 @@ function updateSideCardNewsWarning() {
   if (!newsWarnEl || !cardEl || cardEl.hidden || !activeSideSignal) return;
 
   const { pair, signalStatus } = activeSideSignal;
-  let pause = null;
-  if (document.body.classList.contains('phone-view')) {
-    if (!replay.active && signalStatus !== 'historical') pause = window.MacroRadar?.getOrderPause?.(pair);
-    const paused = Boolean(pause);
-    cardEl.classList.toggle('is-news-paused', paused);
-    const entryCopyBtn = $('ssc-entry-copy-btn');
-    if (entryCopyBtn) entryCopyBtn.disabled = paused;
-    const locked = cardEl.classList.contains('is-locked-signal');
-    cardEl.querySelectorAll('.ssc-cap-field input, .ssc-cap-field select, .ssc-rr-chip').forEach((control) => {
-      control.disabled = paused || (locked && control.matches('.ssc-rr-chip'));
-    });
-  }
+  const pause = !replay.active && signalStatus !== 'historical'
+    ? window.MacroRadar?.getOrderPause?.(pair)
+    : null;
+  const paused = Boolean(pause);
+  const isPhone = document.body.classList.contains('phone-view');
+  cardEl.classList.toggle('is-news-paused', paused);
+  cardEl.querySelectorAll(isPhone ? '#ssc-entry-copy-btn' : '.ssc-copy-btn').forEach((button) => {
+    button.disabled = paused;
+  });
+  const locked = cardEl.classList.contains('is-locked-signal');
+  cardEl.querySelectorAll('.ssc-cap-field input, .ssc-cap-field select, .ssc-rr-chip').forEach((control) => {
+    control.disabled = paused || (locked && control.matches('.ssc-rr-chip'));
+  });
 
   const riskInfo = pause ? null : window.MacroRadar?.getPairRisk?.(pair);
   const text = pause || (['danger', 'soon'].includes(riskInfo?.level) ? riskInfo.text : '');
@@ -6336,10 +6337,8 @@ function initSignalSideCard() {
     }
   }, 15_000);
 
-  if (document.body.classList.contains('phone-view')) {
-    setInterval(updateSideCardNewsWarning, 1_000);
-    document.addEventListener('visibilitychange', updateSideCardNewsWarning);
-  }
+  setInterval(updateSideCardNewsWarning, 1_000);
+  document.addEventListener('visibilitychange', updateSideCardNewsWarning);
 
   document.querySelectorAll('.ssc-rr-chip').forEach((chip) => {
     chip.addEventListener('click', () => {

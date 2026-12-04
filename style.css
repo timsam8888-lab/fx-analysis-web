@@ -503,6 +503,18 @@ select { appearance: none; width: 100%; border: 1px solid var(--border); border-
 .ssc-sub-bad { color: #b53247; font-weight: 750; }
 .ssc-news-warn { padding: 7px 9px; border-radius: 8px; background: #fef2f2; border: 1px solid #f5a3ad; color: #be123c; font-size: .73rem; font-weight: 750; line-height: 1.4; }
 
+body:not(.phone-view) .signal-side-card.is-news-paused {
+  border-top: 4px solid #be123c;
+}
+body:not(.phone-view) .signal-side-card.is-news-paused :is(
+  #ssc-dir-badge, #ssc-strat-name, .ssc-status-banner, .ssc-capital-bar, .ssc-metrics-stack
+) {
+  display: none;
+}
+body:not(.phone-view) .signal-side-card.is-news-paused .ssc-news-warn {
+  font-size: .875rem;
+}
+
 @media (max-width: 900px) {
   .chart-stage.has-side-card { grid-template-columns: 1fr; }
 }
