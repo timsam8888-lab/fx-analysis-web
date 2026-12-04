@@ -3807,3 +3807,457 @@ function scanFreshAdaptiveSignal(data, stepSeconds, nowSeconds, isClosedSlot, {
 
 
 
+
+// ============================================================================
+// 市價進出策略群（方案七～十二，來自 GitHub 開源 5 分盤市價策略）
+// ============================================================================
+
+function mktCalcEma(src, period) {
+  const k = 2 / (period + 1);
+  const out = new Array(src.length);
+  let v = src[0];
+  for (let i = 0; i < src.length; i++) {
+    v = i ? src[i] * k + v * (1 - k) : src[i];
+    out[i] = v;
+  }
+  return out;
+}
+
+function mktCalcSma(src, period) {
+  const out = new Array(src.length).fill(NaN);
+  let sum = 0;
+  for (let i = 0; i < src.length; i++) {
+    sum += src[i];
+    if (i >= period) sum -= src[i - period];
+    if (i >= period - 1) out[i] = sum / period;
+  }
+  return out;
+}
+
+function mktCalcStdev(src, period, mean) {
+  const out = new Array(src.length).fill(NaN);
+  for (let i = period - 1; i < src.length; i++) {
+    let sum = 0;
+    for (let j = i - period + 1; j <= i; j++) {
+      const d = src[j] - mean[i];
+      sum += d * d;
+    }
+    out[i] = Math.sqrt(sum / period);
+  }
+  return out;
+}
+
+function mktCalcAtr(bars, period = 14) {
+  const out = new Array(bars.length);
+  let v = bars[0].high - bars[0].low;
+  out[0] = v;
+  for (let i = 1; i < bars.length; i++) {
+    const tr = Math.max(
+      bars[i].high - bars[i].low,
+      Math.abs(bars[i].high - bars[i - 1].close),
+      Math.abs(bars[i].low - bars[i - 1].close),
+    );
+    v = (v * (period - 1) + tr) / period;
+    out[i] = v;
+  }
+  return out;
+}
+
+function mktCalcRsi(closes, period) {
+  const out = new Array(closes.length).fill(50);
+  let g = 0;
+  let l = 0;
+  for (let i = 1; i < closes.length; i++) {
+    const d = closes[i] - closes[i - 1];
+    const up = Math.max(d, 0);
+    const dn = Math.max(-d, 0);
+    if (i <= period) {
+      g += up / period;
+      l += dn / period;
+    } else {
+      g = (g * (period - 1) + up) / period;
+      l = (l * (period - 1) + dn) / period;
+    }
+    out[i] = l === 0 ? 100 : 100 - 100 / (1 + g / l);
+  }
+  return out;
+}
+
+function mktCalcAdx(bars, period = 14) {
+  const out = new Array(bars.length).fill(0);
+  let trS = 0;
+  let pS = 0;
+  let mS = 0;
+  let adxV = 0;
+  for (let i = 1; i < bars.length; i++) {
+    const up = bars[i].high - bars[i - 1].high;
+    const dn = bars[i - 1].low - bars[i].low;
+    const pDM = up > dn && up > 0 ? up : 0;
+    const mDM = dn > up && dn > 0 ? dn : 0;
+    const tr = Math.max(
+      bars[i].high - bars[i].low,
+      Math.abs(bars[i].high - bars[i - 1].close),
+      Math.abs(bars[i].low - bars[i - 1].close),
+    );
+    if (i <= period) {
+      trS += tr;
+      pS += pDM;
+      mS += mDM;
+    } else {
+      trS = trS - trS / period + tr;
+      pS = pS - pS / period + pDM;
+      mS = mS - mS / period + mDM;
+    }
+    if (i >= period && trS > 0) {
+      const pDI = (100 * pS) / trS;
+      const mDI = (100 * mS) / trS;
+      const dx = pDI + mDI > 0 ? (100 * Math.abs(pDI - mDI)) / (pDI + mDI) : 0;
+      adxV = i === period ? dx : (adxV * (period - 1) + dx) / period;
+      out[i] = adxV;
+    }
+  }
+  return out;
+}
+
+function buildMarketIndicators(bars) {
+  const c = bars.map((b) => b.close);
+  const rsi20 = mktCalcRsi(c, 20);
+  const bbm = mktCalcSma(c, 20);
+  return {
+    c,
+    atr: mktCalcAtr(bars, 14),
+    adx: mktCalcAdx(bars, 14),
+    e4: mktCalcEma(c, 4),
+    e8: mktCalcEma(c, 8),
+    e10: mktCalcEma(c, 10),
+    e14: mktCalcEma(c, 14),
+    e15: mktCalcEma(c, 15),
+    e18: mktCalcEma(c, 18),
+    e19: mktCalcEma(c, 19),
+    e20: mktCalcEma(c, 20),
+    e21: mktCalcEma(c, 21),
+    e24: mktCalcEma(c, 24),
+    e25: mktCalcEma(c, 25),
+    e50: mktCalcEma(c, 50),
+    e60: mktCalcEma(c, 60),
+    e100: mktCalcEma(c, 100),
+    e200: mktCalcEma(c, 200),
+    rsi2: mktCalcRsi(c, 2),
+    rsi20ma: mktCalcSma(rsi20, 5),
+    bbm,
+    bbs: mktCalcStdev(c, 20, bbm),
+  };
+}
+
+function mktIsLiquidHour(timeSec) {
+  const h = new Date(timeSec * 1000).getUTCHours();
+  return h >= 7 && h < 21;
+}
+
+const marketSignalRules = {
+  // 方案七：Pullback Window Breakout (ilahuerta-IA)
+  pullbackWindow: {
+    liquidOnly: true,
+    eval(bars, I, i) {
+      if (i < 25 || I.adx[i] < 18 || !(I.atr[i] > 0)) return null;
+      const bull = I.e8[i] > I.e14[i] && I.e14[i] > I.e18[i] && I.e18[i] > I.e24[i];
+      const bear = I.e8[i] < I.e14[i] && I.e14[i] < I.e18[i] && I.e18[i] < I.e24[i];
+      if (bull && bars[i - 1].close < bars[i - 1].open && bars[i].close > bars[i - 1].high && bars[i].close > bars[i].open) {
+        return { dir: 1, riskDist: 2.0 * I.atr[i] };
+      }
+      if (bear && bars[i - 1].close > bars[i - 1].open && bars[i].close < bars[i - 1].low && bars[i].close < bars[i].open) {
+        return { dir: -1, riskDist: 2.0 * I.atr[i] };
+      }
+      return null;
+    },
+  },
+  // 方案八：TrendPull EMA21 回踩破前K (FX-Signal-Desk)
+  trendPull: {
+    liquidOnly: true,
+    eval(bars, I, i) {
+      if (i < 200 || !(I.atr[i] > 0)) return null;
+      const up = I.e50[i] > I.e200[i] && I.c[i] > I.e50[i];
+      const dn = I.e50[i] < I.e200[i] && I.c[i] < I.e50[i];
+      if (up && bars[i - 1].low <= I.e21[i - 1] * 1.0005 && bars[i].close > bars[i - 1].high) {
+        return { dir: 1, riskDist: 1.5 * I.atr[i] };
+      }
+      if (dn && bars[i - 1].high >= I.e21[i - 1] * 0.9995 && bars[i].close < bars[i - 1].low) {
+        return { dir: -1, riskDist: 1.5 * I.atr[i] };
+      }
+      return null;
+    },
+  },
+  // 方案九：EMA 20/60/100 趨勢交叉＋ADX (FX-Signal-Desk)
+  emaCross: {
+    liquidOnly: true,
+    eval(bars, I, i) {
+      if (i < 100 || I.adx[i] < 20 || !(I.atr[i] > 0)) return null;
+      const up = I.e20[i] > I.e60[i] && I.e20[i - 1] <= I.e60[i - 1] && I.c[i] > I.e100[i];
+      const dn = I.e20[i] < I.e60[i] && I.e20[i - 1] >= I.e60[i - 1] && I.c[i] < I.e100[i];
+      if (up) return { dir: 1, riskDist: 1.8 * I.atr[i] };
+      if (dn) return { dir: -1, riskDist: 1.8 * I.atr[i] };
+      return null;
+    },
+  },
+  // 方案十：Connors RSI(2) 順勢回歸 (FX-Signal-Desk)
+  rsi2: {
+    liquidOnly: true,
+    eval(bars, I, i) {
+      if (i < 200 || !(I.atr[i] > 0)) return null;
+      if (I.c[i] > I.e200[i] && I.rsi2[i] < 10) return { dir: 1, riskDist: 1.5 * I.atr[i] };
+      if (I.c[i] < I.e200[i] && I.rsi2[i] > 90) return { dir: -1, riskDist: 1.5 * I.atr[i] };
+      return null;
+    },
+  },
+  // 方案十一：Reverse RSI＋EMA 彩帶 (handiko)
+  reverseRsi: {
+    liquidOnly: false,
+    eval(bars, I, i) {
+      if (i < 30 || !Number.isFinite(I.rsi20ma[i - 1]) || !Number.isFinite(I.rsi20ma[i]) || !(I.atr[i] > 0)) return null;
+      const crossDn = I.rsi20ma[i] < 49 && I.rsi20ma[i - 1] >= 49;
+      const crossUp = I.rsi20ma[i] > 55 && I.rsi20ma[i - 1] <= 55;
+      const ribBear = I.c[i] < I.e4[i] && I.e4[i] < I.e10[i] && I.e10[i] < I.e15[i] && I.e15[i] < I.e19[i] && I.e19[i] < I.e25[i];
+      const ribBull = I.c[i] > I.e4[i] && I.e4[i] > I.e10[i] && I.e10[i] > I.e15[i] && I.e15[i] > I.e19[i] && I.e19[i] > I.e25[i];
+      if (crossDn && ribBear) return { dir: 1, riskDist: 2.0 * I.atr[i] };
+      if (crossUp && ribBull) return { dir: -1, riskDist: 2.0 * I.atr[i] };
+      return null;
+    },
+  },
+  // 方案十二：布林(20,2) 盤整回歸＋ADX<20 (FX-Signal-Desk)
+  bbReversion: {
+    liquidOnly: true,
+    eval(bars, I, i) {
+      if (i < 25 || I.adx[i] >= 20 || !Number.isFinite(I.bbm[i]) || !Number.isFinite(I.bbs[i - 1]) || !(I.atr[i] > 0)) return null;
+      const lo1 = I.bbm[i - 1] - 2 * I.bbs[i - 1];
+      const hi1 = I.bbm[i - 1] + 2 * I.bbs[i - 1];
+      const lo2 = I.bbm[i] - 2 * I.bbs[i];
+      const hi2 = I.bbm[i] + 2 * I.bbs[i];
+      if (bars[i - 1].low < lo1 && bars[i].close > lo2 && bars[i].close < I.bbm[i]) {
+        return { dir: 1, riskDist: 1.5 * I.atr[i] };
+      }
+      if (bars[i - 1].high > hi1 && bars[i].close < hi2 && bars[i].close > I.bbm[i]) {
+        return { dir: -1, riskDist: 1.5 * I.atr[i] };
+      }
+      return null;
+    },
+  },
+};
+
+function backtestMarketRuleStrategy(data, ruleKey, {
+  rr = 1.5,
+  pipSize = 0.0001,
+  spread = proTradeCost(pipSize),
+  killzoneOnly = true,
+  maxHoldBars = 72,
+} = {}) {
+  const bars = Array.isArray(data) ? data : [];
+  if (bars.length < 220) return { trades: [], openPosition: null };
+  const rule = marketSignalRules[ruleKey];
+  if (!rule) return { trades: [], openPosition: null };
+  const I = buildMarketIndicators(bars);
+  const trades = [];
+  let openPosition = null;
+  let i = 205;
+
+  while (i < bars.length - 1) {
+    if (killzoneOnly && rule.liquidOnly && !mktIsLiquidHour(bars[i].time)) {
+      i++;
+      continue;
+    }
+    const sig = rule.eval(bars, I, i);
+    if (!sig || !(sig.riskDist > spread * 1.5)) {
+      i++;
+      continue;
+    }
+    const e = i + 1;
+    if (bars[e].time - bars[i].time > 1800) {
+      i++;
+      continue;
+    }
+    const entry = bars[e].open;
+    const dir = sig.dir;
+    const riskDist = sig.riskDist;
+    const sl = entry - dir * riskDist;
+    const tp = entry + dir * riskDist * rr;
+    let exitPrice = null;
+    let exitBarIdx = null;
+    const endIdx = Math.min(bars.length - 1, e + maxHoldBars);
+
+    for (let j = e; j <= endIdx; j++) {
+      const b = bars[j];
+      if (j > e && b.time - bars[j - 1].time > 1800) {
+        exitPrice = bars[j - 1].close;
+        exitBarIdx = j - 1;
+        break;
+      }
+      const hitSl = dir > 0 ? b.low <= sl : b.high >= sl;
+      const hitTp = dir > 0 ? b.high >= tp : b.low <= tp;
+      if (hitSl) {
+        exitPrice = dir > 0 ? Math.min(sl, b.open) : Math.max(sl, b.open);
+        exitBarIdx = j;
+        break;
+      }
+      if (hitTp) {
+        exitPrice = tp;
+        exitBarIdx = j;
+        break;
+      }
+    }
+
+    if (exitPrice === null) {
+      if (e + maxHoldBars < bars.length) {
+        exitBarIdx = endIdx;
+        exitPrice = bars[endIdx].close;
+      } else {
+        openPosition = {
+          dir: dir > 0 ? 'buy' : 'sell',
+          entry,
+          sl,
+          tp,
+          riskDist,
+          entryTime: bars[e].time,
+          fillTime: bars[e].time,
+        };
+        break;
+      }
+    }
+
+    const netMove = dir * (exitPrice - entry) - spread;
+    trades.push({
+      dir: dir > 0 ? 'buy' : 'sell',
+      entry,
+      exit: exitPrice,
+      sl,
+      tp,
+      riskDist,
+      rMultiple: netMove / riskDist,
+      entryTime: bars[e].time,
+      exitTime: bars[exitBarIdx].time,
+    });
+    i = exitBarIdx + 1;
+  }
+
+  return { trades, openPosition };
+}
+
+function backtestMarketPullbackWindowStrategy(data, opts) { return backtestMarketRuleStrategy(data, 'pullbackWindow', opts); }
+function backtestMarketTrendPullStrategy(data, opts) { return backtestMarketRuleStrategy(data, 'trendPull', opts); }
+function backtestMarketEmaCrossStrategy(data, opts) { return backtestMarketRuleStrategy(data, 'emaCross', opts); }
+function backtestMarketRsi2Strategy(data, opts) { return backtestMarketRuleStrategy(data, 'rsi2', opts); }
+function backtestMarketReverseRsiStrategy(data, opts) { return backtestMarketRuleStrategy(data, 'reverseRsi', opts); }
+function backtestMarketBbReversionStrategy(data, opts) { return backtestMarketRuleStrategy(data, 'bbReversion', opts); }
+
+function scanFreshMarketSetup(data, stepSeconds, nowSeconds, isClosedSlot, dir, ruleKey, {
+  kind,
+  rr = 1.5,
+  label,
+  includeArchive = false,
+} = {}) {
+  const closed = data.filter(({ time }) => Number.isFinite(time) && time + stepSeconds <= nowSeconds);
+  if (closed.length < 210) return { match: null, ready: false };
+  const bars = closed.slice(-260);
+  const latest = bars.at(-1);
+  const maxFreshLag = (stepSeconds >= 3_600 ? 2 : 3) * stepSeconds;
+  if (nowSeconds - (latest.time + stepSeconds) > maxFreshLag) {
+    return { match: null, ready: false };
+  }
+  const rule = marketSignalRules[ruleKey];
+  if (!rule) return { match: null, ready: true };
+  const openBars = extractOpenBarsAfter(data, latest.time);
+  const I = buildMarketIndicators(bars);
+  const last = bars.length - 1;
+  let bestTracking = null;
+  let bestExpired = null;
+
+  for (let i = last; i >= Math.max(205, last - 8); i--) {
+    if (stepSeconds <= 900 && rule.liquidOnly && !mktIsLiquidHour(bars[i].time)) continue;
+    const sig = rule.eval(bars, I, i);
+    if (!sig || sig.dir !== dir) continue;
+    const entry = bars[i].close;
+    const riskDist = sig.riskDist;
+    const slPrice = entry - dir * riskDist;
+    const tpPrice = entry + dir * riskDist * rr;
+    const formedAt = bars[i].time + stepSeconds;
+    const expiresAt = formedAt + 2 * stepSeconds;
+    const subsequent = [...bars.slice(i + 1), ...openBars];
+    let hitSl = false;
+    let hitTp = false;
+    let invalidAt = null;
+    for (const b of subsequent) {
+      if (dir > 0 ? b.low <= slPrice : b.high >= slPrice) { hitSl = true; invalidAt = b.time; break; }
+      if (dir > 0 ? b.high >= tpPrice : b.low <= tpPrice) { hitTp = true; invalidAt = b.time; break; }
+    }
+    const lastBar = openBars.at(-1) ?? latest;
+    const lastPrice = lastBar.close;
+    const barsAgo = last - i;
+    const ranAway = (lastPrice - entry) * dir > riskDist * 0.55;
+    let status = 'fresh-entry';
+    let invalidReason = '';
+    if (hitSl) { status = 'expired'; invalidReason = '已觸及停損 SL'; }
+    else if (hitTp) { status = 'expired'; invalidReason = '已達停利 TP'; }
+    else if (barsAgo > 1 || ranAway) { status = 'tracking'; }
+
+    const isActionable = status === 'fresh-entry';
+    const stageLabel = isActionable
+      ? `⚡市價進場 · ${label}`
+      : (status === 'tracking' ? `⚡市價追蹤中 · ${label}` : `已結束 · ${invalidReason}`);
+    const candidate = {
+      kind,
+      stage: isActionable ? 'M1' : (status === 'tracking' ? 'M2' : 'MX'),
+      stageLabel,
+      signalStatus: status,
+      setupFormedAt: formedAt,
+      expiresAt,
+      expireBars: 2,
+      touchedAt: formedAt,
+      invalidAt,
+      invalidReason,
+      lastPrice,
+      upper: Math.max(entry, tpPrice),
+      lower: Math.min(entry, slPrice),
+      entry,
+      sl: slPrice,
+      target: tpPrice,
+      rr,
+      formedAt,
+      smcPlan: {
+        dir: dir === 1 ? 'buy' : 'sell',
+        entry,
+        sl: slPrice,
+        tp: tpPrice,
+        riskDist,
+        rr,
+      },
+      channel: {
+        startTime: bars[Math.max(0, i - 3)].time,
+        endTime: lastBar.time,
+        upper: Math.max(bars[i].high, entry),
+        lower: Math.min(bars[i].low, entry),
+      },
+      guideLines: [
+        { price: entry, title: isActionable ? '⚡市價進場參考' : '市價原進場位', color: '#245bc0' },
+        { price: slPrice, title: 'ATR 保護停損 SL', color: '#b53247' },
+        { price: tpPrice, title: `${rr}R 停利 TP`, color: '#087a67' },
+      ],
+    };
+    if (isActionable) return { ready: true, match: candidate };
+    if (includeArchive) {
+      if (status === 'tracking' && !bestTracking) bestTracking = candidate;
+      else if (status === 'expired' && !bestExpired) bestExpired = candidate;
+    }
+  }
+  return { ready: true, match: bestTracking ?? bestExpired ?? null };
+}
+
+function scanFreshMarketPullbackBull(d, s, n, c, o = {}) { return scanFreshMarketSetup(d, s, n, c, 1, 'pullbackWindow', { kind: 'mpb-bull', label: '回踩突破做多', ...o }); }
+function scanFreshMarketPullbackBear(d, s, n, c, o = {}) { return scanFreshMarketSetup(d, s, n, c, -1, 'pullbackWindow', { kind: 'mpb-bear', label: '回踩突破做空', ...o }); }
+function scanFreshMarketTrendPullBull(d, s, n, c, o = {}) { return scanFreshMarketSetup(d, s, n, c, 1, 'trendPull', { kind: 'mtp-bull', label: 'EMA21 回踩做多', ...o }); }
+function scanFreshMarketTrendPullBear(d, s, n, c, o = {}) { return scanFreshMarketSetup(d, s, n, c, -1, 'trendPull', { kind: 'mtp-bear', label: 'EMA21 回踩做空', ...o }); }
+function scanFreshMarketEmaCrossBull(d, s, n, c, o = {}) { return scanFreshMarketSetup(d, s, n, c, 1, 'emaCross', { kind: 'mec-bull', label: '三均線交叉做多', ...o }); }
+function scanFreshMarketEmaCrossBear(d, s, n, c, o = {}) { return scanFreshMarketSetup(d, s, n, c, -1, 'emaCross', { kind: 'mec-bear', label: '三均線交叉做空', ...o }); }
+function scanFreshMarketRsi2Bull(d, s, n, c, o = {}) { return scanFreshMarketSetup(d, s, n, c, 1, 'rsi2', { kind: 'mr2-bull', label: 'RSI2 回歸做多', ...o }); }
+function scanFreshMarketRsi2Bear(d, s, n, c, o = {}) { return scanFreshMarketSetup(d, s, n, c, -1, 'rsi2', { kind: 'mr2-bear', label: 'RSI2 回歸做空', ...o }); }
+function scanFreshMarketReverseRsiBull(d, s, n, c, o = {}) { return scanFreshMarketSetup(d, s, n, c, 1, 'reverseRsi', { kind: 'mrr-bull', label: '反轉 RSI 做多', ...o }); }
+function scanFreshMarketReverseRsiBear(d, s, n, c, o = {}) { return scanFreshMarketSetup(d, s, n, c, -1, 'reverseRsi', { kind: 'mrr-bear', label: '反轉 RSI 做空', ...o }); }
+function scanFreshMarketBbReversionBull(d, s, n, c, o = {}) { return scanFreshMarketSetup(d, s, n, c, 1, 'bbReversion', { kind: 'mbb-bull', label: '布林盤整做多', ...o }); }
+function scanFreshMarketBbReversionBear(d, s, n, c, o = {}) { return scanFreshMarketSetup(d, s, n, c, -1, 'bbReversion', { kind: 'mbb-bear', label: '布林盤整做空', ...o }); }

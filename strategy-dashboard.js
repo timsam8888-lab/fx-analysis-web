@@ -5,17 +5,22 @@
   const status = $('strategy-status');
   if (!status) return;
   const period = $('strategy-window');
+  const categorySelect = $('strategy-category');
   const scope = $('strategy-scope');
   const rrSelect = $('strategy-rr');
   const sizingSelect = $('strategy-sizing');
   const refresh = $('strategy-refresh');
   const table = $('strategy-table');
+  const tableHeadRow = $('strategy-table-head-row');
+  const windowLegend = $('strategy-window-legend');
   const topTwo = $('strategy-top-two');
   const winners = $('strategy-winners');
   const listedPairs = new Set([...$('pair').options].map(option => option.value));
   const endpoint = 'https://raw.githubusercontent.com/timsam8888-lab/fx-analysis-web/strategy-data/strategy-performance.json';
   const apiEndpoint = 'https://api.github.com/repos/timsam8888-lab/fx-analysis-web/contents/strategy-performance.json';
   const labels = rotationStrategyLabels;
+  const TARGET_SPREAD_PROFILE = 'pro-0.6pip-v2';
+  const CATEGORY_KEY = 'fx_strategy_category_v1';
   const intervals = [24, 48, 72];
   const clock = new Intl.DateTimeFormat('zh-TW', {
     timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit', hour: '2-digit',
@@ -31,13 +36,21 @@
   let busy = false;
   let updateFailed = false;
 
-  // Sync initial leaderboard RR with user's saved target RR if available
+  // Sync initial leaderboard RR & category with user's saved preferences
   try {
     const savedRr = localStorage.getItem('fx_target_rr_v1');
     if (savedRr && rrSelect && [...rrSelect.options].some(o => o.value === savedRr)) {
       rrSelect.value = savedRr;
     }
+    const savedCat = localStorage.getItem(CATEGORY_KEY);
+    if (savedCat && categorySelect && ['limit', 'market'].includes(savedCat)) {
+      categorySelect.value = savedCat;
+    }
   } catch {}
+
+  function getLeaderboardIds() {
+    return categorySelect?.value === 'market' ? strategyGroups.market : strategyGroups.limit;
+  }
 
   function getRiskUnit() {
     const val = sizingSelect?.value || 'notional';
@@ -74,7 +87,10 @@
     if (scope.value === 'energy') return energy;
     if (scope.value === 'fx') return !metal && !energy;
     if (scope.value === 'metal') return metal;
-    if (scope.value === 'scanner') return !energy && (metal ? [1, 2, 4, 5, 6] : [1, 3, 6]).includes(strategy);
+    if (scope.value === 'scanner') {
+      if (strategy >= 7) return true;
+      return !energy && (metal ? [1, 2, 4, 5, 6] : [1, 3, 6]).includes(strategy);
+    }
     return true;
   }
 
@@ -82,14 +98,15 @@
 
   function summarize(hours) {
     const activeWindows = getActiveWindows();
-    const totals = Array.from({ length: 7 }, () => ({ ...empty(), displayNet: 0 }));
-    const pairs = [...listedPairs].filter(pair => include(pair, 1))
+    const ids = getLeaderboardIds();
+    const totals = Object.fromEntries(ids.map(id => [id, { ...empty(), displayNet: 0 }]));
+    const pairs = [...listedPairs].filter(pair => include(pair, ids[0]))
       .map(pair => [pair, activeWindows?.[hours]?.[pair]]);
     const leaders = new Map();
     let bestTrade = null;
     for (const [pair, data] of pairs) {
       const eligible = [];
-      for (let i = 1; i <= 6; i++) {
+      for (const i of ids) {
         const row = data?.[i];
         if (!row || !include(pair, i)) continue;
         const displayNet = calcDisplayNet(row);
@@ -106,9 +123,9 @@
       leaders.set(pair, ranks);
       if (ranks.length && (!bestTrade || rankByNet(ranks[0], bestTrade) < 0)) bestTrade = ranks[0];
     }
-    const ranks = totals.map((row, id) => ({ ...row, id })).filter(row => row.closed)
+    const ranks = ids.map(id => ({ ...totals[id], id })).filter(row => row.closed)
       .sort(rankByNet);
-    return { totals, pairs, leaders, best: ranks[0], bestTrade };
+    return { ids, totals, pairs, leaders, best: ranks[0], bestTrade };
   }
 
   function productHeading(tr, pair) {
@@ -169,6 +186,17 @@
 
   function render() {
     if (!snapshot) return;
+    const isMarket = categorySelect?.value === 'market';
+    const ids = getLeaderboardIds();
+    if (windowLegend) {
+      windowLegend.textContent = isMarket ? '六套方案明細（⚡ 市價進出）' : '六套方案明細（📌 掛單進出）';
+    }
+    if (tableHeadRow) {
+      tableHeadRow.replaceChildren(
+        Object.assign(make('th', '商品'), { scope: 'col' }),
+        ...ids.map(id => Object.assign(make('th', labels[id]), { scope: 'col' })),
+      );
+    }
     const hours = Number(period.querySelector(':checked').value);
     const rrKey = rrSelect?.value || '1.5';
     const hasSelectedRr = Boolean(snapshot.byRr?.[rrKey]);
@@ -180,7 +208,7 @@
       const card = make('div', '');
       card.className = 'strategy-winner';
       const { best, bestTrade } = summaries[h];
-      card.append(make('span', `${h} 小時 · 1:${activeRr}`));
+      card.append(make('span', `${h} 小時 · ${isMarket ? '⚡市價' : '📌掛單'} · 1:${activeRr}`));
       if (best) {
         card.append(make('strong', `${labels[best.id]} · ${profit(best.displayNet)}`),
           make('span', `${best.filled} 筆成交 · ${best.closed} 筆已平倉 · 勝率 ${percent(best)}`),
@@ -196,12 +224,12 @@
       productHeading(tr, pair);
       if (!rows) {
         const td = tr.insertCell();
-        td.colSpan = 6;
+        td.colSpan = ids.length;
         td.textContent = '等待此商品的回測資料';
         continue;
       }
       const leader = leaders.get(pair)[0]?.id;
-      for (let i = 1; i <= 6; i++) {
+      for (const i of ids) {
         const cellRow = include(pair, i) ? rows[i] : null;
         drawCell(tr, cellRow, i === leader && calcDisplayNet(cellRow) > 0);
       }
@@ -211,16 +239,16 @@
     const totalLabel = make('th', '合計');
     totalLabel.scope = 'row';
     footer.append(totalLabel);
-    for (let i = 1; i <= 6; i++) drawCell(footer, totals[i], best?.id === i && best.displayNet > 0);
-    const { balance, margin, leverage, notional, spreadProfile, spreads } = snapshot.settings;
+    for (const i of ids) drawCell(footer, totals[i], best?.id === i && best.displayNet > 0);
+    const { balance, margin, leverage, notional, spreadProfile } = snapshot.settings;
     const sizingDesc = riskU
       ? `固定每筆停損風險 ${riskU}u（按 R 倍數換算）`
       : `本金 ${balance}u · 每筆保證金 ${margin}u · ${leverage} 倍槓桿 · 固定名目部位 ${notional}u`;
     $('strategy-settings').textContent = `${sizingDesc} · 固定停利 1:${activeRr} · ${snapshot.provider} 五分 K`;
     const spreadList = $('strategy-spreads');
-    spreadList.textContent = spreadProfile === 'pro-0.6pip'
-      ? 'Pro 帳號成本 · 零點差＋來回固定手續費 0.60 pip（全商品含 XAU／XAG 皆以 0.60 × pip 扣除）'
-      : '這份報表使用舊點差，Pro 0.60 pip 報表更新中。';
+    spreadList.textContent = spreadProfile === TARGET_SPREAD_PROFILE
+      ? 'Pro 帳號成本 · 零點差＋來回固定手續費 0.60 pip（全商品含 XAU／XAG、能源，掛單與市價共 12 套）'
+      : '這份報表使用舊版設定，Pro 0.60 pip（12 套）報表更新中。';
     $('strategy-window-caption').textContent = `${when(snapshot.cutoff - hours * 3600)} 至 ${when(snapshot.cutoff)}（台灣時間）`;
     const age = Date.now() / 1000 - snapshot.generatedAt;
     const lastBar = Math.max(...[...listedPairs].map(pair => snapshot.latestBars[pair]).filter(Number.isFinite));
@@ -255,10 +283,10 @@
       snapshot = candidate;
       return;
     }
-    const candPro = candidate.settings?.spreadProfile === 'pro-0.6pip';
-    const curPro = snapshot.settings?.spreadProfile === 'pro-0.6pip';
-    if (candPro !== curPro) {
-      if (candPro) snapshot = candidate;
+    const candV2 = candidate.settings?.spreadProfile === TARGET_SPREAD_PROFILE;
+    const curV2 = snapshot.settings?.spreadProfile === TARGET_SPREAD_PROFILE;
+    if (candV2 !== curV2) {
+      if (candV2) snapshot = candidate;
       return;
     }
     const candHasMulti = Boolean(candidate.byRr);
@@ -274,6 +302,7 @@
     }
   }
 
+  const rotCategorySelect = $('smart-rot-category');
   const rotStyleSelect = $('smart-rot-style');
   const rotSummaryEl = $('smart-rot-summary');
   const rotPrimaryEl = $('smart-rot-primary');
@@ -282,12 +311,17 @@
   const rotWatchEl = $('smart-rot-watch');
   const rotAvoidEl = $('smart-rot-avoid');
   const ROT_STYLE_KEY = 'fx_rotation_style_v1';
+  const ROT_CAT_KEY = 'fx_rotation_category_v1';
   let latestRotationPlan = null;
 
   try {
     const savedStyle = localStorage.getItem(ROT_STYLE_KEY);
     if (savedStyle && rotStyleSelect && [...rotStyleSelect.options].some(o => o.value === savedStyle)) {
       rotStyleSelect.value = savedStyle;
+    }
+    const savedRotCat = localStorage.getItem(ROT_CAT_KEY);
+    if (savedRotCat && rotCategorySelect && [...rotCategorySelect.options].some(o => o.value === savedRotCat)) {
+      rotCategorySelect.value = savedRotCat;
     }
   } catch {}
 
@@ -303,22 +337,25 @@
   function renderSmartRotation() {
     if (!snapshot || !rotPrimaryEl || !rotSummaryEl) return;
     const style = rotStyleSelect?.value || 'steady';
+    const rotCat = rotCategorySelect?.value || 'limit';
+    const strategyIds = strategyGroups[rotCat] || strategyGroups.limit;
     const minWinRate = 70;
     const plan = computeDailyRotation(snapshot, listedPairs, style, {
-      maxPerPair: Infinity, minWinRate, rankByWinRate: true, rejectNegativeWindows: true,
+      maxPerPair: Infinity, minWinRate, rankByWinRate: true, rejectNegativeWindows: true, strategyIds,
     });
     latestRotationPlan = plan;
     window.dispatchEvent(new CustomEvent('fx-rotation-updated', { detail: plan }));
 
+    const catName = rotCat === 'market' ? '⚡市價進出' : (rotCat === 'all' ? '🔀全部（掛單＋市價）' : '📌掛單進出');
     const styleName = style === 'steady' ? '高勝率穩健型' : (style === 'balanced' ? '平衡型' : '大波段進攻型');
     const dataStatus = plan.cutoff == null ? '等待輪動績效資料' : `數據截止 ${when(plan.cutoff)}（每 30 分鐘自動輪動）`;
-    rotSummaryEl.textContent = `同分偏好：${styleName} · 🟢 主力 ${plan.primary.length} 套 · 🟡 觀察 ${plan.watch.length} 套 · ⛔ 避開 ${plan.avoid.length} 個商品 · ${dataStatus}`;
+    rotSummaryEl.textContent = `${catName} · 同分偏好：${styleName} · 🟢 主力（≥70%）${plan.primary.length} 套 · 🟡 觀察 ${plan.watch.length} 套 · ⛔ 避開 ${plan.avoid.length} 個商品 · ${dataStatus}`;
 
     rotPrimaryEl.replaceChildren();
     const formatR = value => Number.isFinite(value) ? `${value > 0 ? '+' : ''}${value.toFixed(2)}R` : '—';
     const displayed = plan.primary;
     if (!displayed.length) {
-      const emptyMsg = make('p', '目前沒有符合顯示門檻的方案。');
+      const emptyMsg = make('p', '目前沒有符合 ≥70% 勝率與淨 R 門檻的方案。');
       emptyMsg.className = 'range-scan-status';
       rotPrimaryEl.append(emptyMsg);
     } else {
@@ -340,7 +377,8 @@
           block.className = 'smart-rot-strategy';
           const top = make('span', '');
           top.className = 'smart-rot-card-top';
-          const label = make('span', item.stratLabel);
+          const prefix = item.orderType === 'market' ? '⚡' : '';
+          const label = make('span', `${prefix}${item.stratLabel}`);
           label.className = 'smart-rot-strat';
           const rr = make('span', `停利 1:${item.rr}`);
           rr.className = 'smart-rot-rr';
@@ -374,7 +412,8 @@
         const chip = document.createElement('button');
         chip.type = 'button';
         chip.className = 'smart-rot-chip is-watch';
-        chip.textContent = `🟡 ${item.pair} · ${item.stratLabel} @ 1:${item.rr}（${item.closed72}筆 ${item.wr72.toFixed(0)}% · ${item.reason}）`;
+        const prefix = item.orderType === 'market' ? '⚡' : '';
+        chip.textContent = `🟡 ${item.pair} · ${prefix}${item.stratLabel} @ 1:${item.rr}（${item.closed72}筆 ${item.wr72.toFixed(0)}% · ${item.reason}）`;
         chip.addEventListener('click', () => jumpToChartPair(item.pair));
         rotWatchEl.append(chip);
       }
@@ -389,6 +428,7 @@
   window.SmartRotation = {
     getPlan: () => latestRotationPlan,
     getStyle: () => rotStyleSelect?.value || 'steady',
+    getCategory: () => rotCategorySelect?.value || 'limit',
   };
   window.StrategyPerformance = {
     get72h(pair, method, rr) {
@@ -417,13 +457,13 @@
       useSnapshot(raw);
       renderAll();
       let alternate = null;
-      if (!raw || !raw.byRr || raw.settings?.spreadProfile !== 'pro-0.6pip' || coverage(raw) < listedPairs.size || (force && Date.now() / 1000 - raw.generatedAt > 35 * 60)) {
+      if (!raw || !raw.byRr || raw.settings?.spreadProfile !== TARGET_SPREAD_PROFILE || coverage(raw) < listedPairs.size || (force && Date.now() / 1000 - raw.generatedAt > 35 * 60)) {
         alternate = await readSnapshot(apiEndpoint + '?ref=strategy-data&v=' + token,
           { Accept: 'application/vnd.github.raw+json' });
         useSnapshot(alternate);
       }
       updateFailed = !raw && !alternate;
-      if (!snapshot || !snapshot.byRr || snapshot.settings?.spreadProfile !== 'pro-0.6pip' || coverage(snapshot) < listedPairs.size) {
+      if (!snapshot || !snapshot.byRr || snapshot.settings?.spreadProfile !== TARGET_SPREAD_PROFILE || coverage(snapshot) < listedPairs.size) {
         useSnapshot(await readSnapshot('./strategy-performance-backup.json'));
       }
       if (!snapshot) status.textContent = '目前無法載入策略排行。可按「檢查更新」重試。';
@@ -434,6 +474,22 @@
     }
   }
 
+  categorySelect?.addEventListener('change', () => {
+    try { localStorage.setItem(CATEGORY_KEY, categorySelect.value); } catch {}
+    if (rotCategorySelect && ['limit', 'market'].includes(categorySelect.value) && rotCategorySelect.value !== 'all') {
+      rotCategorySelect.value = categorySelect.value;
+      try { localStorage.setItem(ROT_CAT_KEY, rotCategorySelect.value); } catch {}
+    }
+    renderAll();
+  });
+  rotCategorySelect?.addEventListener('change', () => {
+    try { localStorage.setItem(ROT_CAT_KEY, rotCategorySelect.value); } catch {}
+    if (categorySelect && ['limit', 'market'].includes(rotCategorySelect.value)) {
+      categorySelect.value = rotCategorySelect.value;
+      try { localStorage.setItem(CATEGORY_KEY, categorySelect.value); } catch {}
+    }
+    renderAll();
+  });
   scope.addEventListener('change', renderAll);
   rrSelect?.addEventListener('change', renderAll);
   sizingSelect?.addEventListener('change', renderAll);

@@ -8,11 +8,11 @@
   <link rel="stylesheet" href="./style.css?v=20261203winbox">
   <script defer src="./instruments.js?v=20261203xng"></script>
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261203pro1"></script>
+  <script defer src="./range-scan.js?v=20261203mkt1"></script>
   <script defer src="./macro-calendar.js?v=20261202pairs"></script>
-  <script defer src="./app.js?v=20261203pro1"></script>
-  <script defer src="./daily-rotation.js?v=20261203unifiedorb"></script>
-  <script defer src="./strategy-dashboard.js?v=20261203pro1"></script>
+  <script defer src="./app.js?v=20261203mkt1"></script>
+  <script defer src="./daily-rotation.js?v=20261203mkt1"></script>
+  <script defer src="./strategy-dashboard.js?v=20261203mkt1"></script>
 </head>
 <body>
   <header class="site-header">
@@ -123,6 +123,13 @@
       <div class="range-scan-head">
         <h2 id="smart-rot-heading"><span class="scan-badge scan-badge-smart">24h 智慧輪動</span>今日最優配對 ＆ 自動掃描</h2>
         <div class="smart-rot-head-controls">
+          <label class="smart-rot-style-label">策略類別
+            <select id="smart-rot-category" aria-label="選擇掛單進出或市價進出策略群">
+              <option value="limit" selected>📌 掛單進出（方案 1～6）</option>
+              <option value="market">⚡ 市價進出（方案 7～12）</option>
+              <option value="all">🔀 全部（掛單＋市價 1～12）</option>
+            </select>
+          </label>
           <label class="smart-rot-style-label">同分偏好
             <select id="smart-rot-style" aria-label="勝率與績效同分時的倍率偏好">
               <option value="steady" selected>🛡️ 穩健型（偏好 1R／1.3R／1.5R）</option>
@@ -167,7 +174,7 @@
           </div>
         </div>
         <p class="range-scan-status">各方案比較所有倍率，保留 72 小時勝率最高且達 70% 的倍率。勝率相同時先比 72 小時淨 R。24／48 小時淨 R 須非負，72 小時須為正。</p>
-        <p id="smart-rot-status" class="range-scan-status" role="status">掃描每套入選方案的掛單訊號。</p>
+        <p id="smart-rot-status" class="range-scan-status" role="status">掃描每套入選方案的掛單／市價訊號。</p>
         <ul id="smart-rot-results" class="range-scan-results" aria-label="今日智慧輪動掃描結果" hidden></ul>
       </div>
     </section>
@@ -179,6 +186,12 @@
       <p class="range-scan-status" id="strategy-status" role="status">正在讀取回測結果…</p>
       <div id="strategy-winners" class="strategy-winners"></div>
       <div class="strategy-filters">
+        <label>策略類別
+          <select id="strategy-category">
+            <option value="limit" selected>📌 掛單進出（方案一～六）</option>
+            <option value="market">⚡ 市價進出（方案七～十二）</option>
+          </select>
+        </label>
         <label>商品範圍
           <select id="strategy-scope"><option value="all">39 個商品</option><option value="scanner">按現行掃描分組</option><option value="fx">外匯</option><option value="metal">黃金／白銀</option><option value="energy">能源</option></select>
         </label>
@@ -199,7 +212,7 @@
       </div>
       <div class="strategy-filters">
         <fieldset id="strategy-window" class="threshold-toggle">
-          <legend>六套方案明細</legend>
+          <legend id="strategy-window-legend">六套方案明細（掛單進出）</legend>
           <label><input type="radio" name="leaderboard-hours" value="24"><span>24 小時</span></label>
           <label><input type="radio" name="leaderboard-hours" value="48"><span>48 小時</span></label>
           <label><input type="radio" name="leaderboard-hours" value="72" checked><span>72 小時</span></label>
@@ -209,7 +222,7 @@
       <p class="range-scan-status">成交筆數包含未平倉。勝率與淨損益只計區間內進場且已平倉的交易。</p>
       <div class="strategy-scroll" tabindex="0" role="region" aria-label="回測成交、勝率與淨損益">
         <table id="strategy-table" class="strategy-table">
-          <thead><tr><th scope="col">商品</th><th scope="col">一 · SMC</th><th scope="col">二 · ORB</th><th scope="col">三 · 三重 ST</th><th scope="col">四 · SMT</th><th scope="col">五 · 長影線</th><th scope="col">六 · 唐奇安</th></tr></thead>
+          <thead><tr id="strategy-table-head-row"><th scope="col">商品</th><th scope="col">一 · SMC</th><th scope="col">二 · ORB</th><th scope="col">三 · 三重 ST</th><th scope="col">四 · SMT</th><th scope="col">五 · 長影線</th><th scope="col">六 · 唐奇安</th></tr></thead>
           <tbody></tbody><tfoot></tfoot>
         </table>
       </div>
@@ -217,7 +230,7 @@
         <summary>回測設定</summary>
         <p id="strategy-settings"></p>
         <p id="strategy-spreads"></p>
-        <p>使用原策略的回踩掛單、歐美時段濾網與超時平倉。採 Pro 帳戶成本（零點差＋來回固定手續費 0.60 pip，含 XAU／XAG），每筆模擬在損益扣一次，未計滑價、隔夜費或券商最小手數。各商品與方案各自模擬，排名按已平倉淨損益排序。</p>
+        <p>掛單進出（方案一～六）使用回踩掛單、歐美時段濾網與超時平倉；市價進出（方案七～十二）於訊號 K 收盤後下一根開盤市價進場，附 ATR 保護停損與固定停利比。全部採 Pro 帳戶成本（零點差＋來回固定手續費 0.60 pip，含 XAU／XAG），每筆模擬在損益扣一次，未計滑價、隔夜費或券商最小手數。</p>
       </details>
     </section>
     <details class="legacy-scans"><summary>其他策略掃描（手動選用）</summary>

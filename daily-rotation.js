@@ -1,6 +1,15 @@
 'use strict';
 
-const rotationStrategyLabels = ['', '一 · SMC', '二 · 亞盤 ORB', '三 · 三重 ST', '四 · SMT', '五 · 長影線', '六 · 唐奇安'];
+const rotationStrategyLabels = [
+  '',
+  '一 · SMC', '二 · 亞盤 ORB', '三 · 三重 ST', '四 · SMT', '五 · 長影線', '六 · 唐奇安',
+  '七 · 回踩突破', '八 · EMA21 回踩', '九 · 三均線交叉', '十 · RSI2 回歸', '十一 · 反轉 RSI', '十二 · 布林盤整',
+];
+const strategyGroups = Object.freeze({
+  limit: [1, 2, 3, 4, 5, 6],
+  market: [7, 8, 9, 10, 11, 12],
+  all: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+});
 const stratKindsById = {
   1: ['smc-bull', 'smc-bear'],
   2: ['orb-bull', 'orb-bear'],
@@ -8,11 +17,19 @@ const stratKindsById = {
   4: ['smt-bull', 'smt-bear'],
   5: ['zwr-bull', 'zwr-bear'],
   6: ['don-bull', 'don-bear'],
+  7: ['mpb-bull', 'mpb-bear'],
+  8: ['mtp-bull', 'mtp-bear'],
+  9: ['mec-bull', 'mec-bear'],
+  10: ['mr2-bull', 'mr2-bear'],
+  11: ['mrr-bull', 'mrr-bear'],
+  12: ['mbb-bull', 'mbb-bear'],
 };
 function computeDailyRotation(snap, listedPairs, style = 'steady', {
   maxPerPair = 1, minWinRate = 0, rankByWinRate = false, rejectNegativeWindows = false,
+  strategyIds = strategyGroups.limit,
 } = {}) {
   if (!snap) return null;
+  const activeStrategyIds = Array.isArray(strategyIds) && strategyIds.length ? strategyIds : strategyGroups.limit;
   const primary = [];
   const watch = [];
   const avoid = [];
@@ -70,6 +87,7 @@ function computeDailyRotation(snap, listedPairs, style = 'steady', {
     return {
       pair,
       isMetal: pair.startsWith('XA'),
+      orderType: stratId >= 7 ? 'market' : 'limit',
       stratId,
       stratLabel: '方案' + rotationStrategyLabels[stratId],
       bullKind: stratKindsById[stratId][0],
@@ -95,7 +113,7 @@ function computeDailyRotation(snap, listedPairs, style = 'steady', {
     const regular = [];
     const fallback = [];
 
-    for (let stratId = 1; stratId <= 6; stratId++) {
+    for (const stratId of activeStrategyIds) {
       for (const rrKey of primaryPool) {
         const cand = evalCandidate(pair, stratId, rrKey, false);
         if (cand) regular.push(cand);

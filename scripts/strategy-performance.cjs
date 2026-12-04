@@ -28,6 +28,12 @@ const strategies = {
   4: 'backtestSmtDivergenceStrategy',
   5: 'backtestZoneRejectionStrategy',
   6: 'backtestDonchianCompressionStrategy',
+  7: 'backtestMarketPullbackWindowStrategy',
+  8: 'backtestMarketTrendPullStrategy',
+  9: 'backtestMarketEmaCrossStrategy',
+  10: 'backtestMarketRsi2Strategy',
+  11: 'backtestMarketReverseRsiStrategy',
+  12: 'backtestMarketBbReversionStrategy',
 };
 const intervals = [24, 48, 72];
 const rrTargets = [1, 1.3, 1.5, 1.7, 2, 3];
@@ -136,7 +142,12 @@ const snapshot = {
   cutoff,
   provider: input.provider,
   latestBars,
-  settings: { balance: 100, margin, leverage, notional, rr, rrTargets, step, spreadProfile: 'pro-0.6pip', commissionPips: 0.6, spreads, estimatedSpreadPairs: [] },
+  settings: {
+    balance: 100, margin, leverage, notional, rr, rrTargets, step,
+    spreadProfile: 'pro-0.6pip-v2', commissionPips: 0.6,
+    strategyGroups: { limit: [1, 2, 3, 4, 5, 6], market: [7, 8, 9, 10, 11, 12] },
+    spreads, estimatedSpreadPairs: [],
+  },
   windows: byRr[String(rr)],
   byRr,
 };
