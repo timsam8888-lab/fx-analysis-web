@@ -15,7 +15,7 @@
   <script defer src="./macro-calendar.js?v=20261202pairs"></script>
   <script defer src="./app.js?v=phone-20261204btc"></script>
   <script defer src="./daily-rotation.js?v=20261203mkt1"></script>
-  <script defer src="./strategy-dashboard.js?v=20261204btc"></script>
+  <script defer src="./strategy-dashboard.js?v=20261204wr75"></script>
   <link rel="canonical" href="https://timsam8888-lab.github.io/fx-analysis-web/FX-analysis-phone/">
 </head>
 <body class="phone-view">
@@ -70,7 +70,7 @@
       <h1>FX-analysis 手機版</h1>
       <p id="refresh-note">每 1 秒自動更新（即時串流）</p>
     </div>
-    <section id="smart-rotation-panel" class="range-scan smart-rotation-panel" aria-labelledby="smart-rot-heading">
+    <section id="smart-rotation-panel" data-min-win-rate="70" class="range-scan smart-rotation-panel" aria-labelledby="smart-rot-heading">
       <div class="range-scan-head">
         <h2 id="smart-rot-heading"><span class="scan-badge scan-badge-smart">24h 智慧輪動</span>今日最優配對 ＆ 自動掃描</h2>
         <div class="smart-rot-head-controls">
@@ -124,7 +124,7 @@
             <label class="indicator scan-popup-label" title="網頁在背景時彈出系統桌面通知，點擊立即跳回本頁並套用該商品專屬停利比"><input type="checkbox" id="smart-rot-popup" checked>背景跳出通知 <span class="scan-notif-badge" data-notif-badge></span></label>
           </div>
         </div>
-        <p class="range-scan-status">各方案比較所有倍率，保留 72 小時勝率最高且達 70% 的倍率。勝率相同時先比 72 小時淨 R。24／48 小時淨 R 須非負，72 小時須為正。</p>
+        <p class="range-scan-status">各方案比較所有倍率，保留 72 小時勝率最高且達 <span id="smart-rot-min-win-rate"></span> 的倍率。勝率相同時先比 72 小時淨 R。24／48 小時淨 R 須非負，72 小時須為正。</p>
         <p id="smart-rot-status" class="range-scan-status" role="status">掃描每套入選方案的掛單／市價訊號。</p>
         <ul id="smart-rot-results" class="range-scan-results" aria-label="今日智慧輪動掃描結果" hidden></ul>
       </div>

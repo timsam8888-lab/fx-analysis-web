@@ -304,6 +304,10 @@
     }
   }
 
+  const minWinRate = Number($('smart-rotation-panel')?.dataset.minWinRate ?? 70);
+  const minWinRateLabel = `${minWinRate}%`;
+  const rotWinRateEl = $('smart-rot-min-win-rate');
+  if (rotWinRateEl) rotWinRateEl.textContent = minWinRateLabel;
   const rotCategorySelect = $('smart-rot-category');
   const rotStyleSelect = $('smart-rot-style');
   const rotSummaryEl = $('smart-rot-summary');
@@ -341,7 +345,6 @@
     const style = rotStyleSelect?.value || 'steady';
     const rotCat = rotCategorySelect?.value || 'limit';
     const strategyIds = strategyGroups[rotCat] || strategyGroups.limit;
-    const minWinRate = 70;
     const plan = computeDailyRotation(snapshot, listedPairs, style, {
       maxPerPair: Infinity, minWinRate, rankByWinRate: true, rejectNegativeWindows: true, strategyIds,
     });
@@ -353,13 +356,13 @@
     const rotationDelayed = Date.now() / 1000 - snapshot.generatedAt > rotationIntervalSeconds * 3;
     const dataStatus = plan.cutoff == null ? '等待輪動績效資料'
       : `數據截止 ${when(plan.cutoff)}（約每 3 分鐘自動輪動${rotationDelayed ? ' · 更新延遲' : ''}）`;
-    rotSummaryEl.textContent = `${catName} · 同分偏好：${styleName} · 🟢 主力（≥70%）${plan.primary.length} 套 · 🟡 觀察 ${plan.watch.length} 套 · ⛔ 避開 ${plan.avoid.length} 個商品 · ${dataStatus}`;
+    rotSummaryEl.textContent = `${catName} · 同分偏好：${styleName} · 🟢 主力（≥${minWinRateLabel}）${plan.primary.length} 套 · 🟡 觀察 ${plan.watch.length} 套 · ⛔ 避開 ${plan.avoid.length} 個商品 · ${dataStatus}`;
 
     rotPrimaryEl.replaceChildren();
     const formatR = value => Number.isFinite(value) ? `${value > 0 ? '+' : ''}${value.toFixed(2)}R` : '—';
     const displayed = plan.primary;
     if (!displayed.length) {
-      const emptyMsg = make('p', '目前沒有符合 ≥70% 勝率與淨 R 門檻的方案。');
+      const emptyMsg = make('p', `目前沒有符合 ≥${minWinRateLabel} 勝率與淨 R 門檻的方案。`);
       emptyMsg.className = 'range-scan-status';
       rotPrimaryEl.append(emptyMsg);
     } else {

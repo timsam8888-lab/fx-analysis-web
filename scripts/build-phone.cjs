@@ -58,7 +58,8 @@ phone = replace(phone.slice(0, workspaceStart) + phone.slice(workspaceEnd),
 const rotationStart = phone.indexOf('    <section id="smart-rotation-panel"');
 const rotationEnd = phone.indexOf('    <section id="strategy-leaderboard"', rotationStart);
 if (rotationStart < 0 || rotationEnd < 0) throw new Error('Phone rotation section markers missing');
-const rotation = phone.slice(rotationStart, rotationEnd);
+const rotation = replace(phone.slice(rotationStart, rotationEnd),
+  'data-min-win-rate="75"', 'data-min-win-rate="70"');
 phone = replace(phone.slice(0, rotationStart) + phone.slice(rotationEnd),
   '    <section class="workspace"', rotation + '    <section class="workspace"');
 
