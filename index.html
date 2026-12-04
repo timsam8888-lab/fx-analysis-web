@@ -10,7 +10,7 @@
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261203fx36"></script>
   <script defer src="./macro-calendar.js?v=20261202pairs"></script>
-  <script defer src="./app.js?v=20261203scan30"></script>
+  <script defer src="./app.js?v=20261204formation"></script>
   <script defer src="./daily-rotation.js?v=20261203unifiedorb"></script>
   <script defer src="./strategy-dashboard.js?v=20261203unifiedorb"></script>
 </head>
@@ -161,7 +161,7 @@
             <button type="button" class="button button-teal-solid" id="smart-rot-run">🎯 立即掃描今日配對</button>
             <button type="button" class="button" id="smart-rot-auto" aria-pressed="false" title="每 30 秒自動掃描">自動持續輪動掃描</button>
             <label class="indicator" title="勾選後連同主力一併掃描輕倉觀察組"><input type="checkbox" id="smart-rot-include-watch">含輕倉觀察組</label>
-            <label class="indicator" title="對「未觸價新掛單」與「剛觸價仍在進場區」之今日最優配對訊號響鈴提醒"><input type="checkbox" id="smart-rot-sound" checked>有效進場提示音</label>
+            <label class="indicator" title="掃描到剛成形、尚未觸價的策略時響鈴"><input type="checkbox" id="smart-rot-sound" checked>策略成形提示音</label>
             <button type="button" class="scan-sound-test" id="smart-rot-sound-test" title="試聽提示音並測試背景跳出通知">🔊 試聽</button>
             <label class="indicator scan-popup-label" title="網頁在背景時彈出系統桌面通知，點擊立即跳回本頁並套用該商品專屬停利比"><input type="checkbox" id="smart-rot-popup" checked>背景跳出通知 <span class="scan-notif-badge" data-notif-badge></span></label>
           </div>

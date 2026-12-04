@@ -4181,6 +4181,7 @@ function triggerScanPopupNotification({
   popupCheckbox = null,
   isTest = false,
   skipToast = false,
+  formation = false,
 } = {}) {
   const badgeText = profile === 'metal' ? '金銀貴金屬' : (profile === 'fx' ? 'FX 外匯' : '基礎型態');
   const first = newMatches[0] || null;
@@ -4189,7 +4190,13 @@ function triggerScanPopupNotification({
 
   if (isTest) {
     title = `🔔 [${badgeText}] 提示音＆背景通知測試`;
-    body = '當有「未觸價新掛單」且網頁在背景時，系統會彈出此通知；點擊通知即可立刻跳回本頁並開啟該商品圖表。';
+    body = formation
+      ? '掃描到剛成形、尚未觸價的策略時會提醒。'
+      : '當有「未觸價新掛單」且網頁在背景時，系統會彈出此通知；點擊通知即可立刻跳回本頁並開啟該商品圖表。';
+  } else if (first && formation) {
+    const extraCount = newMatches.length > 1 ? `（共 ${newMatches.length} 筆）` : '';
+    title = `🔔 策略剛成形 · ${first.pair} · ${intervalMeta[first.interval].label}${extraCount}`;
+    body = `${scanPatternLabels[first.kind] || first.kind} · ${first.rr}R`;
   } else if (first) {
     const digits = digitsForPair(first.pair);
     const kindLabel = scanPatternLabels[first.kind] || first.kind;
@@ -4212,8 +4219,8 @@ function triggerScanPopupNotification({
   // 2. If page is in background, flash tab title & try to focus window
   if (document.hidden && !isTest) {
     startTitleAlertFlash(
-      `🔔【新掛單】${first.pair} (${badgeText})`,
-      `⚡ ${newMatches.length} 筆未觸價新掛單！`,
+      formation ? title : `🔔【新掛單】${first.pair} (${badgeText})`,
+      formation ? `⚡ ${newMatches.length} 筆策略剛成形` : `⚡ ${newMatches.length} 筆未觸價新掛單！`,
     );
     if (!popupCheckbox || popupCheckbox.checked) {
       try { window.focus(); } catch {}
@@ -5090,7 +5097,13 @@ function initSmartRotationScanner() {
       if (state.active) {
         for (const result of pendingNow) {
           const key = rangeMatchKey(result);
-          if (state.hasBaseline && !state.seenKeys.has(key)) newKeys.add(key);
+          const formedAt = result.setupFormedAt ?? result.formedAt;
+          const formedThisCycle = formedAt >= asOf - scanIntervalMs / 1_000 && formedAt <= asOf;
+          if (resolveEffectiveSignalStatus(result, asOf) === 'pending'
+            && (state.hasBaseline || formedThisCycle)
+            && !state.seenKeys.has(key)) {
+            newKeys.add(key);
+          }
           state.seenKeys.add(key);
         }
         if (state.seenKeys.size > 400) state.seenKeys = new Set(pendingNow.map(rangeMatchKey));
@@ -5108,14 +5121,15 @@ function initSmartRotationScanner() {
           profile: hasMetal ? 'metal' : 'fx',
           newMatches: newPendingMatches,
           popupCheckbox: popupInputEl,
+          formation: true,
         });
       }
 
       let matchText;
       if (pendingNow.length > 0) {
         matchText = newKeys.size
-          ? `找到 ${pendingNow.length} 筆輪動有效進場（🔔 新增 ${newKeys.size} 筆）`
-          : `找到 ${pendingNow.length} 筆輪動有效進場`;
+          ? `找到 ${pendingNow.length} 筆輪動有效訊號（🔔 剛成形 ${newKeys.size} 筆）`
+          : `找到 ${pendingNow.length} 筆輪動有效訊號`;
         if (archiveNowCount > 0) matchText += ` · 追蹤/已失效 ${archiveNowCount} 筆`;
       } else if (archiveNowCount > 0) {
         matchText = `0 筆新進場 · 已收合 ${archiveNowCount} 筆追蹤/失效紀錄`;
@@ -5155,11 +5169,11 @@ function initSmartRotationScanner() {
     unlockScanAudio();
     playScanAlert(soundInputEl, { profile: 'fx', force: true });
     const wantPopup = !popupInputEl || popupInputEl.checked;
-    triggerScanPopupNotification({ profile: 'fx', popupCheckbox: popupInputEl, isTest: true });
+    triggerScanPopupNotification({ profile: 'fx', popupCheckbox: popupInputEl, isTest: true, formation: true });
     if (wantPopup && typeof window.Notification === 'function' && Notification.permission === 'default') {
       void ensureNotificationPermission().then((perm) => {
         if (perm === 'granted') {
-          triggerScanPopupNotification({ profile: 'fx', popupCheckbox: popupInputEl, isTest: true, skipToast: true });
+          triggerScanPopupNotification({ profile: 'fx', popupCheckbox: popupInputEl, isTest: true, skipToast: true, formation: true });
         }
       });
     }
