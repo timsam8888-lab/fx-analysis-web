@@ -775,7 +775,7 @@ function computeTechnicalAnalysis(data) {
   const isMetal = metalPairs.has(pair);
   const isSilver = pair === 'XAG/USD';
   const pipSize = pipSizes[pair] ?? 0.0001;
-  const spread = backtestSpreads[pair] ?? pipSize;
+  const spread = proTradeCost(pipSize);
   const killzoneOnly = (smcKzInputs.find((i) => i.checked)?.value ?? 'kz') === 'kz';
   const targetRr = getSelectedTargetRr();
   const lastTime = data.at(-1)?.time;
@@ -1965,7 +1965,7 @@ function updateReplayUi() {
   replayMoreBtn.textContent = replay.loadingOlder ? '抓取中…' : (replay.noMoreOlder ? '已達最早資料' : '＋抓更早 K 棒');
 
   const pipSize = pipSizes[selection.pair] ?? 0.0001;
-  const spread = backtestSpreads[selection.pair] ?? pipSize;
+  const spread = proTradeCost(pipSize);
   const posEl = $('replay-pos');
   let floatUsd = 0;
   let usedMargin = 0;
@@ -2023,7 +2023,7 @@ function settleReplayPosition(exitPrice, exitTime, reason) {
   if (!replay.position) return;
   const pos = replay.position;
   const pipSize = pipSizes[selection.pair] ?? 0.0001;
-  const spread = backtestSpreads[selection.pair] ?? pipSize;
+  const spread = proTradeCost(pipSize);
   const raw = pos.dir === 1 ? exitPrice - pos.entry : pos.entry - exitPrice;
   const pips = (raw - spread) / pipSize;
   const pnlUsd = pips * pipValuePerLotUsd(selection.pair, exitPrice) * pos.lots;
@@ -2061,7 +2061,7 @@ function evaluateReplayBarPosition(bar) {
   if (!replay.position || !bar) return false;
   const pos = replay.position;
   const pipSize = pipSizes[selection.pair] ?? 0.0001;
-  const spread = backtestSpreads[selection.pair] ?? pipSize;
+  const spread = proTradeCost(pipSize);
   const pipVal = pipValuePerLotUsd(selection.pair, bar.close);
 
   // 1:500 Stop-out check at 20% margin level
@@ -2754,7 +2754,7 @@ function detectReplayPatterns({ fromStepForward = false } = {}) {
     isMetal,
     peerData,
     pipSize: pipSizes[selection.pair] ?? 0.0001,
-    spread: backtestSpreads[selection.pair] ?? (pipSizes[selection.pair] ?? 0.0001),
+    spread: proTradeCost(pipSizes[selection.pair] ?? 0.0001),
   };
 
   const activeKinds = [
@@ -4647,7 +4647,7 @@ function createPatternScanner({
             isMetal: metalPairs.has(pair),
             peerData,
             pipSize,
-            spread: backtestSpreads[pair] ?? pipSize,
+            spread: proTradeCost(pipSize),
             includeArchive: true,
             rr: getSelectedTargetRr(),
           };
@@ -5022,7 +5022,7 @@ function initSmartRotationScanner() {
             isMetal: metalPairs.has(pair),
             peerData,
             pipSize,
-            spread: backtestSpreads[pair] ?? pipSize,
+            spread: proTradeCost(pipSize),
             includeArchive: true,
             rr: job.rr,
           };
@@ -5961,7 +5961,7 @@ function renderSignalSideCard() {
   const tp = sig.tp;
   const slDist = Math.max(pip * 0.5, Math.abs(entry - sl));
   const tpDist = Math.max(pip * 0.5, Math.abs(tp - entry));
-  const spread = backtestSpreads[pair] ?? pip;
+  const spread = proTradeCost(pip);
   const netSlDist = slDist + spread;
   const netTpDist = tpDist - spread;
   const netRr = netTpDist / netSlDist;
@@ -6018,9 +6018,9 @@ function renderSignalSideCard() {
   }
 
   const spreadSummary = $('ssc-spread-summary');
-  const spreadLabel = backtestSpreads[pair] == null ? '預設點差' : 'STD 固定點差';
+  const spreadLabel = 'Pro 手續費';
   const spreadCost = !isLockedOrder && entry > 0 ? ` · 約 ${(notionalU * spread / entry).toFixed(2)} u／筆` : '';
-  spreadSummary.textContent = `${spreadLabel} ${spread.toFixed(digits)}（${(spread / pip).toFixed(1)} 點）${spreadCost}`;
+  spreadSummary.textContent = `${spreadLabel} ${spread.toFixed(digits)}（${(spread / pip).toFixed(2)} 點）${spreadCost}`;
 
   if (isLockedOrder) {
     const trackLabelEl = $('ssc-track-label');
@@ -6067,7 +6067,7 @@ function renderSignalSideCard() {
   const rrDisp = Number.isFinite(sig.rr) ? `${sig.rr}R` : `${(tpDist / slDist).toFixed(1)}R`;
   $('ssc-rr-tag').textContent = `目標 ${rrDisp}`;
   const netRrEl = $('ssc-net-rr');
-  netRrEl.textContent = netRr > 0 ? `含點差風報比 1:${netRr.toFixed(2)}` : '目標價差不足以覆蓋點差';
+  netRrEl.textContent = netRr > 0 ? `含手續費風報比 1:${netRr.toFixed(2)}` : '目標價差不足以覆蓋手續費';
   netRrEl.classList.toggle('ssc-sub-good', netRr > 0);
   netRrEl.classList.toggle('ssc-sub-bad', netRr <= 0);
   document.querySelectorAll('.ssc-rr-chip').forEach((chip) => {
@@ -6086,8 +6086,8 @@ function renderSignalSideCard() {
 
   $('ssc-sl-val').textContent = sl.toFixed(digits);
   $('ssc-sl-sub').textContent = isLockedOrder
-    ? `含點差停損 −${netSlPips.toFixed(1)} 點（−1R 參考）`
-    : `含點差停損 −${actualRiskU.toFixed(2)} u（−${actualRiskPct.toFixed(1)}% · −${netSlPips.toFixed(1)} 點）`;
+    ? `含手續費停損 −${netSlPips.toFixed(1)} 點（−1R 參考）`
+    : `含手續費停損 −${actualRiskU.toFixed(2)} u（−${actualRiskPct.toFixed(1)}% · −${netSlPips.toFixed(1)} 點）`;
 
   const newsWarnEl = $('ssc-news-warn');
   if (newsWarnEl) {

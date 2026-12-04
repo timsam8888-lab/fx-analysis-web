@@ -301,7 +301,7 @@
 
   function calcPnlUsd(pair, dir, entry, exit, lots) {
     const pip = pipOf(pair);
-    const spread = backtestSpreads[pair] ?? pip;
+    const spread = proTradeCost(pip);
     const pips = ((exit - entry) * (dir === 'buy' ? 1 : -1) - spread) / pip;
     return pips * pipValuePerLotUsd(pair, exit || entry) * lots;
   }
@@ -954,7 +954,7 @@
       isMetal,
       peerData: peerCut,
       pipSize: pipOf(),
-      spread: backtestSpreads[state.pair] ?? pipOf(),
+      spread: proTradeCost(pipOf()),
       includeArchive: false,
       rr: state.rrRatio,
     };
@@ -1358,7 +1358,7 @@
     const tpDist = Number.isFinite(tp) ? Math.abs(tp - entry) : slDist * state.rrRatio;
     const slPips = slDist / pip;
     const tpPips = tpDist / pip;
-    const spreadPips = (backtestSpreads[state.pair] ?? pip) / pip;
+    const spreadPips = PRO_COMMISSION_PIPS;
     const pipVal = pipValuePerLotUsd(state.pair, entry);
     const targetRiskU = equity * (riskPct / 100);
     let lots = Math.max(0.01, Math.round((targetRiskU / Math.max(0.01, (slPips + spreadPips) * pipVal)) * 100) / 100);

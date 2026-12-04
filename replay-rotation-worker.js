@@ -50,7 +50,7 @@ function closedWindow(bars, cutoff, step, maxBars, startTime) {
 
 function optionsFor(pair, rr) {
   const pipSize = pipSizes[pair] ?? (pair.endsWith('/JPY') ? 0.01 : 0.0001);
-  return { rr, pipSize, spread: backtestSpreads[pair] ?? pipSize, isMetal: pair.startsWith('XA'), killzoneOnly: true };
+  return { rr, pipSize, spread: proTradeCost(pipSize), isMetal: pair.startsWith('XA'), killzoneOnly: true };
 }
 
 async function buildSnapshot(pairs, cutoff) {
