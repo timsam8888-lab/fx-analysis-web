@@ -4933,7 +4933,8 @@ createPatternScanner({
 });
 
 function initSmartRotationScanner() {
-  const scanIntervalMs = 30_000;
+  const scanIntervalMs = 10_000;
+  const initialFormationLookbackSec = 30;
   const intervalInputsEl = [...document.querySelectorAll('[name="smart-rot-interval"]')];
   const runBtnEl = $('smart-rot-run');
   const autoBtnEl = $('smart-rot-auto');
@@ -5134,9 +5135,9 @@ function initSmartRotationScanner() {
         for (const result of pendingNow) {
           const key = rangeMatchKey(result);
           const formedAt = result.setupFormedAt ?? result.formedAt;
-          const formedThisCycle = formedAt >= asOf - scanIntervalMs / 1_000 && formedAt <= asOf;
+          const recentlyFormed = formedAt >= asOf - initialFormationLookbackSec && formedAt <= asOf;
           if (resolveEffectiveSignalStatus(result, asOf) === 'pending'
-            && (state.hasBaseline || formedThisCycle)
+            && (state.hasBaseline || recentlyFormed)
             && !state.seenKeys.has(key)) {
             newKeys.add(key);
           }
