@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-04T07:42:59.786Z",
+  "updatedAt": "2026-12-04T13:36:13.789Z",
   "rangeFrom": "2026-11-27T00:00:00.000Z",
   "rangeTo": "2026-12-29T23:59:59.999Z",
   "count": 69,
@@ -241,7 +241,7 @@
       "titleZh": "歐元區零售銷售月增率",
       "previous": "-0.7%",
       "forecast": "0.4%",
-      "actual": null,
+      "actual": "0.4%",
       "affectsMetals": false
     },
     {
@@ -256,7 +256,7 @@
       "titleZh": "加拿大失業率",
       "previous": "6.7%",
       "forecast": "6.6%",
-      "actual": null,
+      "actual": "6.4%",
       "affectsMetals": false
     },
     {
@@ -271,7 +271,7 @@
       "titleZh": "美國失業率",
       "previous": "4.1%",
       "forecast": "4.1%",
-      "actual": null,
+      "actual": "4%",
       "affectsMetals": true
     },
     {
@@ -284,9 +284,9 @@
       "category": "nfp",
       "titleEn": "Non Farm Payrolls",
       "titleZh": "美國非農就業人數變化 (NFP)",
-      "previous": "165K",
+      "previous": "144K",
       "forecast": "90K",
-      "actual": null,
+      "actual": "-6K",
       "affectsMetals": true
     },
     {
@@ -420,7 +420,7 @@
       "titleEn": "Existing Home Sales",
       "titleZh": "美國成屋銷售總數",
       "previous": "3.75M",
-      "forecast": null,
+      "forecast": "3.67M",
       "actual": null,
       "affectsMetals": false
     },
@@ -465,7 +465,7 @@
       "titleEn": "Inflation Rate YoY",
       "titleZh": "美國 CPI 通膨年增率",
       "previous": "3.7%",
-      "forecast": "3.9%",
+      "forecast": "3.7%",
       "actual": null,
       "affectsMetals": true
     },
@@ -480,7 +480,7 @@
       "titleEn": "Inflation Rate MoM",
       "titleZh": "美國 CPI 通膨月增率",
       "previous": "0.4%",
-      "forecast": "0%",
+      "forecast": "-0.1%",
       "actual": null,
       "affectsMetals": true
     },
@@ -495,7 +495,7 @@
       "titleEn": "Core Inflation Rate YoY",
       "titleZh": "美國核心 CPI 通膨年增率",
       "previous": "2.6%",
-      "forecast": "2.7%",
+      "forecast": "2.9%",
       "actual": null,
       "affectsMetals": true
     },
@@ -525,7 +525,7 @@
       "titleEn": "Initial Jobless Claims",
       "titleZh": "美國初領失業救濟金人數",
       "previous": "181K",
-      "forecast": null,
+      "forecast": "190K",
       "actual": null,
       "affectsMetals": false
     },
@@ -540,7 +540,7 @@
       "titleEn": "GDP MoM",
       "titleZh": "英國 GDP 月增率",
       "previous": "0.2%",
-      "forecast": null,
+      "forecast": "0.1%",
       "actual": null,
       "affectsMetals": false
     },
