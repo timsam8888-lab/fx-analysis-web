@@ -6,13 +6,14 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Scan without sending, send one test notification, or scan and notify'
+        description: 'Choose a dry run, test notification, single scan, or five scans one minute apart'
         type: choice
         default: dry-run
         options:
           - dry-run
           - test
           - scan
+          - minute-scan
 
 permissions:
   contents: read
@@ -24,9 +25,9 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 6
     env:
-      MODE: ${{ inputs.mode || 'scan' }}
+      MODE: ${{ inputs.mode || 'minute-scan' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,7 +41,7 @@ jobs:
           git show FETCH_HEAD:strategy-performance.json > "$RUNNER_TEMP/strategy-performance.json"
 
       - name: Restore notification history
-        if: env.MODE == 'scan'
+        if: env.MODE == 'scan' || env.MODE == 'minute-scan'
         uses: actions/cache/restore@v4
         with:
           path: .telegram-sent.json
@@ -53,13 +54,28 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          if [[ "$MODE" == "scan" ]]; then
+          if [[ "$MODE" == "scan" || "$MODE" == "minute-scan" ]]; then
             [[ -n "$TELEGRAM_BOT_TOKEN" && -n "$TELEGRAM_CHAT_ID" ]] || {
               echo "::error::Telegram repository secrets are missing."
               exit 1
             }
           fi
-          node scripts/telegram-rotation.cjs "$MODE" "$RUNNER_TEMP/strategy-performance.json" .telegram-sent.json
+          if [[ "$MODE" != "minute-scan" ]]; then
+            node scripts/telegram-rotation.cjs "$MODE" "$RUNNER_TEMP/strategy-performance.json" .telegram-sent.json
+            exit $?
+          fi
+
+          started=$SECONDS
+          result=0
+          for round in {1..5}; do
+            remaining=$((started + (round - 1) * 60 - SECONDS))
+            if (( remaining > 0 )); then
+              sleep "$remaining"
+            fi
+            echo "Starting scan $round/5 at $(date -u +%T) UTC"
+            node scripts/telegram-rotation.cjs scan "$RUNNER_TEMP/strategy-performance.json" .telegram-sent.json || result=1
+          done
+          exit "$result"
 
       - name: Save updated notification history
         if: always() && steps.scan.outputs.history_changed == 'true'
