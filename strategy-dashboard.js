@@ -21,6 +21,7 @@
   const labels = rotationStrategyLabels;
   const TARGET_SPREAD_PROFILE = 'pro-0.6pip-v2';
   const CATEGORY_KEY = 'fx_strategy_category_v1';
+  const rotationIntervalSeconds = 180;
   const intervals = [24, 48, 72];
   const clock = new Intl.DateTimeFormat('zh-TW', {
     timeZone: 'Asia/Taipei', month: '2-digit', day: '2-digit', hour: '2-digit',
@@ -256,9 +257,9 @@
     const notes = [];
     if (updateFailed) notes.push('暫時無法取得新結果，顯示上次資料');
     if (!hasSelectedRr && rrKey !== activeRr) notes.push(`排程更新中，暫顯示 1:${activeRr}`);
-    if (age > 50 * 60) notes.push('更新延遲');
+    if (age > rotationIntervalSeconds * 3) notes.push('更新延遲');
     if (covered < listedPairs.size) notes.push(`${covered}/${listedPairs.size} 個商品已有資料`);
-    status.textContent = [...notes, `計算截止 ${when(snapshot.cutoff)}`, `最近行情 ${when(lastBar)}`, '每 30 分鐘排程更新'].join(' · ');
+    status.textContent = [...notes, `計算截止 ${when(snapshot.cutoff)}`, `最近行情 ${when(lastBar)}`, '約每 3 分鐘排程更新'].join(' · ');
   }
 
   function coverage(data) {
@@ -348,7 +349,9 @@
 
     const catName = rotCat === 'market' ? '⚡市價進出' : (rotCat === 'all' ? '🔀全部（掛單＋市價）' : '📌掛單進出');
     const styleName = style === 'steady' ? '高勝率穩健型' : (style === 'balanced' ? '平衡型' : '大波段進攻型');
-    const dataStatus = plan.cutoff == null ? '等待輪動績效資料' : `數據截止 ${when(plan.cutoff)}（每 30 分鐘自動輪動）`;
+    const rotationDelayed = Date.now() / 1000 - snapshot.generatedAt > rotationIntervalSeconds * 3;
+    const dataStatus = plan.cutoff == null ? '等待輪動績效資料'
+      : `數據截止 ${when(plan.cutoff)}（約每 3 分鐘自動輪動${rotationDelayed ? ' · 更新延遲' : ''}）`;
     rotSummaryEl.textContent = `${catName} · 同分偏好：${styleName} · 🟢 主力（≥70%）${plan.primary.length} 套 · 🟡 觀察 ${plan.watch.length} 套 · ⛔ 避開 ${plan.avoid.length} 個商品 · ${dataStatus}`;
 
     rotPrimaryEl.replaceChildren();
@@ -457,7 +460,7 @@
       useSnapshot(raw);
       renderAll();
       let alternate = null;
-      if (!raw || !raw.byRr || raw.settings?.spreadProfile !== TARGET_SPREAD_PROFILE || coverage(raw) < listedPairs.size || (force && Date.now() / 1000 - raw.generatedAt > 35 * 60)) {
+      if (!raw || !raw.byRr || raw.settings?.spreadProfile !== TARGET_SPREAD_PROFILE || coverage(raw) < listedPairs.size || (force && Date.now() / 1000 - raw.generatedAt > rotationIntervalSeconds * 3)) {
         alternate = await readSnapshot(apiEndpoint + '?ref=strategy-data&v=' + token,
           { Accept: 'application/vnd.github.raw+json' });
         useSnapshot(alternate);
