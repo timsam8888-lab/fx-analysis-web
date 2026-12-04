@@ -6,10 +6,11 @@
   <meta name="description" content="FX-analysis TradingView 風格歷史 K 線覆盤室：剪刀點圖選起點、畫線與多空部位尺工具、市價／限價模擬下單、移至保本、部分平倉與資金曲線績效分析。">
   <title>歷史覆盤室 · FX-analysis Replay Studio</title>
   <link rel="stylesheet" href="./replay.css?v=20261203rotation">
-  <script defer src="./instruments.js?v=20261203xng"></script>
+  <script defer src="./instruments.js?v=20261204btc"></script>
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261203pro1"></script>
-  <script defer src="./replay.js?v=20261203pro1"></script>
+  <script defer src="./range-scan.js?v=20261204btc"></script>
+  <script defer src="./daily-rotation.js?v=20261204btc"></script>
+  <script defer src="./replay.js?v=20261204btc"></script>
 </head>
 <body>
   <div class="tv-app" id="tv-app">
@@ -285,7 +286,7 @@
       <aside class="tv-right-panel" id="rp-right-panel" aria-label="模擬下單與倉位計算面板">
         <div class="tv-panel-section">
           <div class="tv-panel-head">
-            <span title="模擬盈虧按 Pro 帳戶零點差＋來回固定手續費 0.60 pip 計算">模擬帳戶設定（Pro 0.60 pip）</span>
+            <span title="模擬盈虧按 Pro 零點差計算。外匯、金銀、能源來回 0.60 pip，BTC/USD 每 0.1 手來回 0.60 u">模擬帳戶設定（Pro）</span>
             <button type="button" id="rp-reset-acc" class="tv-link-btn" title="重置帳戶餘額與紀錄">重置帳戶</button>
           </div>
           <div class="tv-grid-2">

@@ -233,7 +233,7 @@ const pipSizes = {
   'USD/JPY': 0.01, 'AUD/JPY': 0.01,
   'XAU/USD': 0.01, 'XAG/USD': 0.001,
 };
-for (const [pair, config] of Object.entries(energyInstruments)) {
+for (const [pair, config] of Object.entries(specialInstruments)) {
   quoteDigits[pair] = config.digits;
   pipSizes[pair] = config.pip;
 }
@@ -356,7 +356,8 @@ function isNyWeekendClosed(seconds) {
   return false;
 }
 
-function isFxBarClosed(time, interval) {
+function isFxBarClosed(time, interval, pair) {
+  if (cryptoInstruments[pair]) return false;
   if (interval === '1d') {
     const day = new Date(`${time}T00:00:00Z`).getUTCDay();
     return day === 0 || day === 6;
@@ -466,6 +467,7 @@ let fullPeerBars = [];
 let bars = [];
 
 function getSmtPeerPair(pair) {
+  if (cryptoInstruments[pair]) return cryptoInstruments[pair].peer ?? null;
   if (pair === 'XAU/USD') return 'XAG/USD';
   if (pair === 'XAG/USD') return 'XAU/USD';
   if (pair === 'EUR/USD') return 'GBP/USD';
@@ -799,7 +801,7 @@ function computeTechnicalAnalysis(data) {
   const isMetal = metalPairs.has(pair);
   const isSilver = pair === 'XAG/USD';
   const pipSize = pipSizes[pair] ?? 0.0001;
-  const spread = proTradeCost(pipSize);
+  const spread = proTradeCost(pipSize, pair);
   const killzoneOnly = (smcKzInputs.find((i) => i.checked)?.value ?? 'kz') === 'kz';
   const targetRr = getSelectedTargetRr();
   const lastTime = data.at(-1)?.time;
@@ -895,7 +897,7 @@ function getStrategyMode() {
 
 function syncAssetStrategyTabs(pair = selection?.pair ?? pairInput.value) {
   const isMetal = metalPairs.has(pair);
-  const showAll = Boolean(smcShowAllToggle?.checked);
+  const showAll = Boolean(smcShowAllToggle?.checked || cryptoInstruments[pair]);
   if (smcBar) smcBar.dataset.asset = isMetal ? 'metal' : 'fx';
   if (autoModeLabelEl) {
     autoModeLabelEl.textContent = isMetal ? '★ 金銀智慧篩選（二／四／五）' : '★ FX 智慧篩選（一／三／六）';
@@ -968,7 +970,7 @@ function getStrategyDisplayName(mode) {
   }
   if (mode === 'orb') return '方案二（亞盤箱型 ORB · 3R）';
   if (mode === 'st3') return '方案三（三重 SuperTrend 共振 · 3R）';
-  if (mode === 'smt') return '方案四（金銀雙生 SMT 背離＋CISD · 3.5R）';
+  if (mode === 'smt') return cryptoInstruments[selection?.pair] ? '方案四（BTC／ETH SMT 背離＋CISD · 3.5R）' : '方案四（金銀雙生 SMT 背離＋CISD · 3.5R）';
   if (mode === 'zwr') return '方案五（關鍵區長影線拒絕 001B · 3.5R）';
   if (mode === 'don') return '方案六（唐奇安窄幅壓縮回踩 · 3.5R）';
   return '方案一（SMC 流動性獵殺＋FVG · 3R）';
@@ -1299,7 +1301,7 @@ function getAvailableSmcCandidate() {
         ...pat.smcPlan,
         method: pat.routedKey ?? pat.kind,
         label: `覆盤 ${prefix} ${pat.stage ?? ''}`.trim(),
-        signalStatus: 'pending',
+        signalStatus: pat.signalStatus ?? 'pending',
       };
     }
   }
@@ -1330,7 +1332,7 @@ function getAvailableSmcCandidate() {
     const stepSec = selection ? (intervalMeta[selection.interval]?.stepSec ?? 300) : 300;
     const expBars = active.expireBars ?? getStrategyExpireBarsByKey(active.engineKey ?? mode);
     const formedSec = typeof active.formedTime === 'number' ? active.formedTime : null;
-    const isClosedFn = selection ? (t) => isFxBarClosed(t, selection.interval) : null;
+    const isClosedFn = selection ? (t) => isFxBarClosed(t, selection.interval, selection.pair) : null;
     const expiresAt = (!isFilled && formedSec != null && typeof computePendingExpiresAt === 'function')
       ? computePendingExpiresAt(formedSec, expBars, stepSec, isClosedFn)
       : null;
@@ -1475,7 +1477,7 @@ function updateSmcPanel() {
       const expBars = liveSetup.expireBars ?? getStrategyExpireBarsByKey(liveSetup.engineKey ?? mode);
       const formedSec = typeof liveSetup.formedTime === 'number' ? liveSetup.formedTime : null;
       const expSec = (formedSec != null && typeof computePendingExpiresAt === 'function')
-        ? computePendingExpiresAt(formedSec, expBars, stepSec, selection ? (t) => isFxBarClosed(t, selection.interval) : null)
+        ? computePendingExpiresAt(formedSec, expBars, stepSec, selection ? (t) => isFxBarClosed(t, selection.interval, selection.pair) : null)
         : null;
       const expTag = expSec
         ? ` · 有效至 ${new Intl.DateTimeFormat('zh-TW', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(expSec * 1_000)}`
@@ -1607,7 +1609,7 @@ let lastOrderPlanLineSig = '';
 
 function pipValuePerLotUsd(pair, price) {
   const pip = pipSizes[pair] ?? 0.0001;
-  if (energyInstruments[pair]) return energyInstruments[pair].units * pip;
+  if (specialInstruments[pair]) return specialInstruments[pair].units * pip;
   if (pair === 'XAU/USD') return 100 * pip;
   if (pair === 'XAG/USD') return 5_000 * pip;
   if (pair.endsWith('/USD')) return 100_000 * pip;
@@ -1617,7 +1619,7 @@ function pipValuePerLotUsd(pair, price) {
 }
 
 function marginPerLotUsd(pair, price, leverage) {
-  if (energyInstruments[pair]) return (energyInstruments[pair].units * price) / leverage;
+  if (specialInstruments[pair]) return (specialInstruments[pair].units * price) / leverage;
   if (pair === 'XAU/USD') return (100 * price) / leverage;
   if (pair === 'XAG/USD') return (5_000 * price) / leverage;
   if (pair.endsWith('/USD')) return (100_000 * price) / leverage;
@@ -1995,7 +1997,7 @@ function updateReplayUi() {
   replayMoreBtn.textContent = replay.loadingOlder ? '抓取中…' : (replay.noMoreOlder ? '已達最早資料' : '＋抓更早 K 棒');
 
   const pipSize = pipSizes[selection.pair] ?? 0.0001;
-  const spread = proTradeCost(pipSize);
+  const spread = proTradeCost(pipSize, selection.pair);
   const posEl = $('replay-pos');
   let floatUsd = 0;
   let usedMargin = 0;
@@ -2053,7 +2055,7 @@ function settleReplayPosition(exitPrice, exitTime, reason) {
   if (!replay.position) return;
   const pos = replay.position;
   const pipSize = pipSizes[selection.pair] ?? 0.0001;
-  const spread = proTradeCost(pipSize);
+  const spread = proTradeCost(pipSize, selection.pair);
   const raw = pos.dir === 1 ? exitPrice - pos.entry : pos.entry - exitPrice;
   const pips = (raw - spread) / pipSize;
   const pnlUsd = pips * pipValuePerLotUsd(selection.pair, exitPrice) * pos.lots;
@@ -2091,7 +2093,7 @@ function evaluateReplayBarPosition(bar) {
   if (!replay.position || !bar) return false;
   const pos = replay.position;
   const pipSize = pipSizes[selection.pair] ?? 0.0001;
-  const spread = proTradeCost(pipSize);
+  const spread = proTradeCost(pipSize, selection.pair);
   const pipVal = pipValuePerLotUsd(selection.pair, bar.close);
 
   // 1:500 Stop-out check at 20% margin level
@@ -2135,7 +2137,7 @@ function generateEarlierDemoBars(pair, interval, oldestBar, count = 200) {
     const scale = Math.sqrt(step / 86_400);
     let cursor = oldestBar.time - step;
     while (older.length < count) {
-      if (!isFxBarClosed(cursor, interval)) {
+      if (!isFxBarClosed(cursor, interval, pair)) {
         const barClose = close;
         const barOpen = barClose / (1 + (next() - 0.5) * 0.018 * scale);
         const high = Math.max(barOpen, barClose) * (1 + next() * 0.003 * scale);
@@ -2150,7 +2152,7 @@ function generateEarlierDemoBars(pair, interval, oldestBar, count = 200) {
     const cursor = new Date(`${oldestBar.time}T00:00:00Z`);
     while (older.length < count) {
       cursor.setUTCDate(cursor.getUTCDate() - 1);
-      if (cursor.getUTCDay() !== 0 && cursor.getUTCDay() !== 6) {
+      if (cryptoInstruments[pair] || (cursor.getUTCDay() !== 0 && cursor.getUTCDay() !== 6)) {
         const time = cursor.toISOString().slice(0, 10);
         const barClose = close;
         const barOpen = barClose / (1 + (next() - 0.5) * 0.018);
@@ -2532,8 +2534,16 @@ async function fetchGateMetalOlderBars(pair, interval, oldestBar, { targetBars =
   return candles.filter((b) => compareTime(b.time, oldestBar.time) < 0);
 }
 
+async function fetchBitstamp(pair, interval, options) {
+  const { fetchCryptoCandles } = await import('./crypto-candles.mjs?v=20261204btc');
+  return { candles: await fetchCryptoCandles(pair, interval, options), providerLabel: 'Bitstamp 現貨' };
+}
+
 async function fetchUniversalOlderBars(pair, interval, oldestBar, { maxCalls = 5, targetBars = 750, signal } = {}) {
   if (!oldestBar) return [];
+  if (cryptoInstruments[pair]) {
+    return (await fetchBitstamp(pair, interval, { limit: targetBars, before: oldestBar.time, signal })).candles;
+  }
   const isMetal = metalPairs.has(pair);
   const providers = isMetal
     ? [
@@ -2778,8 +2788,8 @@ function detectReplayPatterns({ fromStepForward = false } = {}) {
   const latestSec = scanData.at(-1)?.time;
   if (!Number.isFinite(latestSec)) return;
   const asOf = latestSec + step;
-  const isClosed = meta.intraday
-    ? (slot) => isFxBarClosed(slot, selection.interval)
+  const isClosed = cryptoInstruments[selection.pair] ? () => false : meta.intraday
+    ? (slot) => isFxBarClosed(slot, selection.interval, selection.pair)
     : (slot) => { const d = new Date(slot * 1_000).getUTCDay(); return d === 0 || d === 6; };
 
   const isMetal = metalPairs.has(selection.pair);
@@ -2796,11 +2806,13 @@ function detectReplayPatterns({ fromStepForward = false } = {}) {
     isMetal,
     peerData,
     pipSize: pipSizes[selection.pair] ?? 0.0001,
-    spread: proTradeCost(pipSizes[selection.pair] ?? 0.0001),
+    spread: proTradeCost(pipSizes[selection.pair] ?? 0.0001, selection.pair),
   };
 
   const activeKinds = [
-    ...(isMetal ? metalStrategyPatternKinds : fxStrategyPatternKinds),
+    ...(cryptoInstruments[selection.pair]
+      ? strategyGroups.all.flatMap(id => stratKindsById[id])
+      : isMetal ? metalStrategyPatternKinds : fxStrategyPatternKinds),
     ...basicPatternKinds,
   ];
   for (const kind of activeKinds) {
@@ -2808,7 +2820,7 @@ function detectReplayPatterns({ fromStepForward = false } = {}) {
       const res = patternScanners[kind](scanData, step, asOf, isClosed, scanOpts);
       if (!res?.match) continue;
       const m = res.match;
-      if (m.signalStatus && m.signalStatus !== 'pending') continue;
+      if (m.signalStatus && m.signalStatus !== 'pending' && !(m.signalStatus === 'fresh-entry' && m.smcPlan?.orderType === 'market')) continue;
       const channel = m.channel
         ? (meta.intraday ? m.channel : { ...m.channel, startTime: toDayStr(m.channel.startTime), endTime: toDayStr(m.channel.endTime) })
         : undefined;
@@ -3090,7 +3102,7 @@ function status(state, text) {
 
 function demoBars(pair, interval) {
   const meta = intervalMeta[interval];
-  let close = energyInstruments[pair]?.demo ?? demoPrices[pair];
+  let close = specialInstruments[pair]?.demo ?? demoPrices[pair];
   let seed = Math.round(close * 1_000) + (meta.stepSec ?? 86400);
   const next = () => {
     seed = (seed * 16_807) % 2_147_483_647;
@@ -3104,7 +3116,7 @@ function demoBars(pair, interval) {
     const times = [];
     const demoCount = interval === '3m' ? 515 : 500;
     while (times.length < demoCount) {
-      if (!isFxBarClosed(cursor, interval)) times.push(cursor);
+      if (!isFxBarClosed(cursor, interval, pair)) times.push(cursor);
       cursor -= step;
     }
     return times.reverse().map((time) => {
@@ -3120,11 +3132,11 @@ function demoBars(pair, interval) {
   const end = new Date();
   end.setUTCHours(0, 0, 0, 0);
   const currentDay = end.getUTCDay();
-  if (currentDay === 0 || currentDay === 6) end.setUTCDate(end.getUTCDate() - (currentDay === 0 ? 2 : 1));
+  if (!cryptoInstruments[pair] && (currentDay === 0 || currentDay === 6)) end.setUTCDate(end.getUTCDate() - (currentDay === 0 ? 2 : 1));
   const dates = [];
   const cursor = new Date(end);
   while (dates.length < 500) {
-    if (cursor.getUTCDay() !== 0 && cursor.getUTCDay() !== 6) dates.push(cursor.toISOString().slice(0, 10));
+    if (cryptoInstruments[pair] || (cursor.getUTCDay() !== 0 && cursor.getUTCDay() !== 6)) dates.push(cursor.toISOString().slice(0, 10));
     cursor.setUTCDate(cursor.getUTCDate() - 1);
   }
   return dates.reverse().map((time) => {
@@ -3394,7 +3406,7 @@ function startKrakenStream(pair, interval) {
   krakenTickTimer = setInterval(flushKrakenTick, krakenUiTickMs);
 }
 
-function normalizeTwelveData(payload, interval) {
+function normalizeTwelveData(payload, interval, pair) {
   if (!Array.isArray(payload?.values) || !payload.values.length) {
     throw new Error(payload?.message || 'Twelve Data 無回傳 K 線資料');
   }
@@ -3412,11 +3424,11 @@ function normalizeTwelveData(payload, interval) {
       const volume = Number.isFinite(rawVol) && rawVol > 0 ? rawVol : 0;
       if (!Number.isFinite(ms) || ![open, high, low, close].every(Number.isFinite)) continue;
       const time = Math.floor(ms / 1_000);
-      if (isFxBarClosed(time, interval)) continue;
+      if (isFxBarClosed(time, interval, pair)) continue;
       map.set(time, { time, open, high, low, close, volume });
     }
     if (!map.size) {
-      if (isNyWeekendClosed(Math.floor(Date.now() / 1_000))) {
+      if (!cryptoInstruments[pair] && isNyWeekendClosed(Math.floor(Date.now() / 1_000))) {
         const error = new Error('目前為外匯週末休市時段');
         error.weekendClosed = true;
         throw error;
@@ -3436,7 +3448,7 @@ function normalizeTwelveData(payload, interval) {
     const rawVol = Number(row?.volume);
     const volume = Number.isFinite(rawVol) && rawVol > 0 ? rawVol : 0;
     if (!/^\d{4}-\d{2}-\d{2}$/.test(time) || ![open, high, low, close].every(Number.isFinite)) continue;
-    if (isFxBarClosed(time, interval)) continue;
+    if (isFxBarClosed(time, interval, pair)) continue;
     map.set(time, { time, open, high, low, close, volume });
   }
   if (!map.size) throw new Error('Twelve Data 無法解析日線資料');
@@ -3463,11 +3475,11 @@ async function fetchTwelveData(pair, interval, apiKey, signal, endDate) {
     error.code = code;
     throw error;
   }
-  return { candles: normalizeTwelveData(payload, interval), providerLabel: 'Twelve Data' };
+  return { candles: normalizeTwelveData(payload, interval, pair), providerLabel: 'Twelve Data' };
 }
 
 async function fetchOanda(pair, interval, token, env, signal, countOverride, toUnix) {
-  const instrument = energyInstruments[pair]?.oanda ?? oandaInstruments[pair];
+  const instrument = specialInstruments[pair]?.oanda ?? oandaInstruments[pair];
   if (!instrument) {
     const error = new Error(`${pair} 無對應的 OANDA 商品代碼`);
     error.unavailableOandaInstrument = true;
@@ -3573,7 +3585,7 @@ async function fetchBiquote(pair, interval, signal, { closedOnly = false, scanWi
     const volume = Number.isFinite(rawVol) && rawVol > 0 ? rawVol : (Number.isFinite(rawTickVol) && rawTickVol > 0 ? rawTickVol : 0);
     if (!Number.isFinite(timestamp) || ![open, high, low, close].every((value) => Number.isFinite(value) && value > 0) || high < low) continue;
     const time = intraday ? Math.floor(timestamp / 1_000) : new Date(timestamp).toISOString().slice(0, 10);
-    if (isFxBarClosed(time, providerInterval) || byTime.has(time)) continue;
+    if (isFxBarClosed(time, providerInterval, pair) || byTime.has(time)) continue;
     byTime.set(time, { time, open, high, low, close, volume });
   }
   if (!byTime.size) throw new Error('biquote 無可用的 K 線資料');
@@ -3616,6 +3628,12 @@ async function loadCandles(pair, interval, source, signal, fullReload) {
     '1m': 1000, '3m': 515, '5m': 1500, '15m': 1000, '30m': 800, '1h': 800, '4h': 600, '1d': 500,
   };
   const targetBackfill = targetBackfillByInterval[interval] ?? 0;
+  if (cryptoInstruments[pair] && source === 'live') {
+    const incremental = !fullReload && bars.length > 0;
+    const result = await fetchBitstamp(pair, interval, { limit: incremental ? 5 : targetBackfill || 500, signal, closedOnly: false });
+    if (!result.candles.length) throw new Error('Bitstamp 無可用的 K 線資料');
+    return { ...result, incremental };
+  }
 
   if (source === 'biquote') {
     let result = await fetchBiquote(pair, interval, signal, { limitOverride: biquoteLimit });
@@ -3732,7 +3750,7 @@ async function refresh(fullReload = true) {
   activeRequest = request;
   const { pair, interval, source } = selection;
   const defaultMs = refreshBySource[source] ?? 10_000;
-  const peerPair = (metalPairs.has(pair) || smcShowAllToggle?.checked) ? getSmtPeerPair(pair) : null;
+  const peerPair = (metalPairs.has(pair) || cryptoInstruments[pair] || smcShowAllToggle?.checked) ? getSmtPeerPair(pair) : null;
   const needFullPeer = Boolean(peerPair && (fullReload || !fullPeerBars.length));
   try {
     const peerSource = source === 'oanda' ? 'live' : source;
@@ -4306,7 +4324,9 @@ async function fetchScanCandlesCached(pair, interval, callerSignal) {
   if (!inflight) {
     const netCtrl = new AbortController();
     const timeout = setTimeout(() => netCtrl.abort(), 8_000);
-    inflight = fetchBiquote(pair, interval, netCtrl.signal, { closedOnly: false, scanWindow: true })
+    inflight = (cryptoInstruments[pair]
+      ? fetchBitstamp(pair, interval, { limit: 300, signal: netCtrl.signal, closedOnly: false })
+      : fetchBiquote(pair, interval, netCtrl.signal, { closedOnly: false, scanWindow: true }))
       .then(({ candles }) => {
         scanCandleCache.set(key, { ts: Date.now(), candles, inflight: null });
         return candles;
@@ -4361,6 +4381,7 @@ function buildRangeMatchRow(result, { isNew = false, nowSec = Math.floor(Date.no
   const isPending = effStatus === 'pending';
   const isFreshEntry = effStatus === 'fresh-entry';
   const isActionable = isPending || isFreshEntry;
+  const isMarket = result.smcPlan?.orderType === 'market';
   const isTracking = effStatus === 'tracking';
   const stepSec = intervalMeta[result.interval]?.stepSec ?? 300;
   const digits = quoteDigits[result.pair];
@@ -4374,7 +4395,9 @@ function buildRangeMatchRow(result, { isNew = false, nowSec = Math.floor(Date.no
 
   const pill = document.createElement('span');
   pill.className = `range-status-pill ${isPending ? 'is-pending' : (isFreshEntry ? 'is-fresh-entry' : (isTracking ? 'is-tracking' : 'is-expired'))}`;
-  pill.textContent = isPending ? '🟢 待掛單' : (isFreshEntry ? '🟠 剛觸價·可進場' : (isTracking ? '🟡 已觸價追蹤' : '⚪ 已失效'));
+  pill.textContent = isMarket
+    ? (isFreshEntry ? '⚡ 市價進場' : (isTracking ? '🟡 市價追蹤' : '⚪ 已失效'))
+    : isPending ? '🟢 待掛單' : (isFreshEntry ? '🟠 剛觸價·可進場' : (isTracking ? '🟡 已觸價追蹤' : '⚪ 已失效'));
 
   const instrument = document.createElement('strong');
   const stageSuffix = result.stageLabel ? `（${result.stageLabel}）` : '';
@@ -4382,7 +4405,9 @@ function buildRangeMatchRow(result, { isNew = false, nowSec = Math.floor(Date.no
 
   const bounds = document.createElement('span');
   const entryWord = isPending ? '限價掛單' : (isFreshEntry ? '剛觸價·進場位' : '原進場(勿重掛)');
-  if (result.kind === 'auto-signal') {
+  if (isMarket) {
+    bounds.textContent = `市價參考 ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · TP ${rrVal}R ${result.target.toFixed(digits)}`;
+  } else if (result.kind === 'auto-signal') {
     bounds.textContent = `區間 ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${entryWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · TP ${rrVal}R ${result.target.toFixed(digits)}`;
   } else if (result.kind === 'smc-bull' || result.kind === 'smc-bear') {
     bounds.textContent = `FVG ${result.lower.toFixed(digits)}–${result.upper.toFixed(digits)} · ${isPending ? '50%掛單' : entryWord} ${result.entry.toFixed(digits)} · SL ${result.sl.toFixed(digits)} · TP ${rrVal}R ${result.target.toFixed(digits)}`;
@@ -4425,7 +4450,7 @@ function buildRangeMatchRow(result, { isNew = false, nowSec = Math.floor(Date.no
         floatText = ` · 現價 ${rNow >= 0 ? '+' : ''}${rNow.toFixed(2)}R`;
       }
     }
-    tail.textContent = `⚡ ${tStr ? `${tStr} 剛觸價` : '剛觸價'}${floatText} · 仍在進場區`;
+    tail.textContent = `⚡ ${tStr ? `${tStr} ` : ''}${isMarket ? '市價訊號' : '剛觸價'}${floatText} · 仍在進場區`;
   } else if (isPending) {
     tail.className = 'range-archive-note';
     tail.textContent = `成形 ${formatter.format(result.formedAt * 1_000)}`;
@@ -4682,14 +4707,14 @@ function createPatternScanner({
             peerPair ? fetchScanCandlesCached(peerPair, targetInterval, runAbort.signal).catch(() => null) : Promise.resolve(null),
           ]);
           const step = intervalMeta[targetInterval].stepSec;
-          const isClosed = (time) => isFxBarClosed(time, targetInterval);
+          const isClosed = (time) => isFxBarClosed(time, targetInterval, pair);
           const pipSize = pipSizes[pair] ?? 0.0001;
           const scanOpts = {
             pair,
             isMetal: metalPairs.has(pair),
             peerData,
             pipSize,
-            spread: proTradeCost(pipSize),
+            spread: proTradeCost(pipSize, pair),
             includeArchive: true,
             rr: getSelectedTargetRr(),
           };
@@ -4897,7 +4922,7 @@ createPatternScanner({
   alertProfile: 'fx',
   statusEl: stratScanStatusEl,
   resultsEl: stratScanResultsEl,
-  filterPair: (pair) => !metalPairs.has(pair) && !energyInstruments[pair],
+  filterPair: (pair) => !metalPairs.has(pair) && !specialInstruments[pair],
   needsPeer: false,
   resolveKinds: (pattern) => (pattern === 'all-fx-strat' ? fxStrategyPatternKinds : [pattern]),
   nounLabel: '外匯策略訊號',
@@ -5031,7 +5056,6 @@ function initSmartRotationScanner() {
 
     const interval = getSelectedInterval();
     const step = intervalMeta[interval].stepSec;
-    const isClosed = (time) => isFxBarClosed(time, interval);
     const asOf = Math.floor(Date.now() / 1_000);
     const matches = [];
     const currentJobKeys = new Set(jobs.map(jobKey));
@@ -5065,7 +5089,7 @@ function initSmartRotationScanner() {
             isMetal: metalPairs.has(pair),
             peerData,
             pipSize,
-            spread: proTradeCost(pipSize),
+            spread: proTradeCost(pipSize, pair),
             includeArchive: true,
             rr: job.rr,
           };
@@ -5073,7 +5097,7 @@ function initSmartRotationScanner() {
           let ready = false;
           const pairFound = [];
           for (const kind of kinds) {
-            const res = patternScanners[kind]?.(data, step, asOf, isClosed, scanOpts);
+            const res = patternScanners[kind]?.(data, step, asOf, (time) => isFxBarClosed(time, interval, pair), scanOpts);
             if (!res) continue;
             ready ||= res.ready;
             if (res.match) {
@@ -5128,7 +5152,7 @@ function initSmartRotationScanner() {
           continue;
         }
         if (!byKey.has(k) && rec.item.interval === interval) {
-          byKey.set(k, { ...rec.item, signalStatus: 'expired', invalidReason: rec.item.invalidReason || '已逾掛單有效時間' });
+          byKey.set(k, { ...rec.item, signalStatus: 'expired', invalidReason: rec.item.invalidReason || (rec.item.smcPlan?.orderType === 'market' ? '已逾市價訊號有效時間' : '已逾掛單有效時間') });
         }
       }
 
@@ -5142,7 +5166,7 @@ function initSmartRotationScanner() {
           const key = rangeMatchKey(result);
           const formedAt = result.setupFormedAt ?? result.formedAt;
           const recentlyFormed = formedAt >= asOf - initialFormationLookbackSec && formedAt <= asOf;
-          if (resolveEffectiveSignalStatus(result, asOf) === 'pending'
+          if ((resolveEffectiveSignalStatus(result, asOf) === 'pending' || result.smcPlan?.orderType === 'market')
             && (state.hasBaseline || recentlyFormed)
             && !state.seenKeys.has(key)) {
             newKeys.add(key);
@@ -6010,7 +6034,7 @@ function renderSignalSideCard() {
   const tp = sig.tp;
   const slDist = Math.max(pip * 0.5, Math.abs(entry - sl));
   const tpDist = Math.max(pip * 0.5, Math.abs(tp - entry));
-  const spread = proTradeCost(pip);
+  const spread = proTradeCost(pip, pair);
   const netSlDist = slDist + spread;
   const netTpDist = tpDist - spread;
   const netRr = netTpDist / netSlDist;

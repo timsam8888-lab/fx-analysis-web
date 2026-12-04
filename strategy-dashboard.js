@@ -86,10 +86,11 @@
     const metal = pair.startsWith('XA');
     const energy = Boolean(energyInstruments[pair]);
     if (scope.value === 'energy') return energy;
-    if (scope.value === 'fx') return !metal && !energy;
+    if (scope.value === 'crypto') return Boolean(cryptoInstruments[pair]);
+    if (scope.value === 'fx') return !metal && !specialInstruments[pair];
     if (scope.value === 'metal') return metal;
     if (scope.value === 'scanner') {
-      if (strategy >= 7) return true;
+      if (strategy >= 7 || cryptoInstruments[pair]) return true;
       return !energy && (metal ? [1, 2, 4, 5, 6] : [1, 3, 6]).includes(strategy);
     }
     return true;
@@ -248,7 +249,7 @@
     $('strategy-settings').textContent = `${sizingDesc} · 固定停利 1:${activeRr} · ${snapshot.provider} 五分 K`;
     const spreadList = $('strategy-spreads');
     spreadList.textContent = spreadProfile === TARGET_SPREAD_PROFILE
-      ? 'Pro 帳號成本 · 零點差＋來回固定手續費 0.60 pip（全商品含 XAU／XAG、能源，掛單與市價共 12 套）'
+      ? 'Pro 帳號成本 · 零點差 · 外匯、金銀、能源來回 0.60 pip · BTC/USD 每 0.1 手來回 0.60 u'
       : '這份報表使用舊版設定，Pro 0.60 pip（12 套）報表更新中。';
     $('strategy-window-caption').textContent = `${when(snapshot.cutoff - hours * 3600)} 至 ${when(snapshot.cutoff)}（台灣時間）`;
     const age = Date.now() / 1000 - snapshot.generatedAt;

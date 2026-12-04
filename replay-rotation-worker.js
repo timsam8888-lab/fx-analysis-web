@@ -1,8 +1,8 @@
 'use strict';
-importScripts('./range-scan.js?v=20261203fx36', './daily-rotation.js?v=20261203');
+importScripts('./instruments.js?v=20261204btc', './range-scan.js?v=20261204btc', './daily-rotation.js?v=20261204btc');
 
 const stepByInterval = { '1m': 60, '3m': 180, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400 };
-const peers = { 'GBP/USD': 'EUR/USD', 'XAU/USD': 'XAG/USD', 'XAG/USD': 'XAU/USD' };
+const peers = { 'BTC/USD': cryptoInstruments['BTC/USD'].peer, 'GBP/USD': 'EUR/USD', 'XAU/USD': 'XAG/USD', 'XAG/USD': 'XAU/USD' };
 const pipSizes = { 'USD/JPY': 0.01, 'AUD/JPY': 0.01, 'XAU/USD': 0.01, 'XAG/USD': 0.001 };
 const models = [
   null,
@@ -12,10 +12,32 @@ const models = [
   [backtestSmtDivergenceStrategy, scanFreshSmtBull, scanFreshSmtBear],
   [backtestZoneRejectionStrategy, scanFreshZoneRejectBull, scanFreshZoneRejectBear],
   [backtestDonchianCompressionStrategy, scanFreshDonchianBull, scanFreshDonchianBear],
+  [backtestMarketPullbackWindowStrategy, scanFreshMarketPullbackBull, scanFreshMarketPullbackBear],
+  [backtestMarketTrendPullStrategy, scanFreshMarketTrendPullBull, scanFreshMarketTrendPullBear],
+  [backtestMarketEmaCrossStrategy, scanFreshMarketEmaCrossBull, scanFreshMarketEmaCrossBear],
+  [backtestMarketRsi2Strategy, scanFreshMarketRsi2Bull, scanFreshMarketRsi2Bear],
+  [backtestMarketReverseRsiStrategy, scanFreshMarketReverseRsiBull, scanFreshMarketReverseRsiBear],
+  [backtestMarketBbReversionStrategy, scanFreshMarketBbReversionBull, scanFreshMarketBbReversionBear],
 ];
 const hoursList = [24, 48, 72];
 const archives = new Map();
 let snapshot;
+const cryptoWindows = new Map();
+
+async function cryptoWindow(pair, interval, cutoff, count) {
+  const key = `${pair}:${interval}`;
+  const step = stepByInterval[interval];
+  const cached = cryptoWindows.get(key);
+  if (cached && cached.cutoff >= cutoff && cached.bars[0]?.time <= cutoff - step * count) {
+    return cached.bars;
+  }
+  const { fetchCryptoCandles } = await import('./crypto-candles.mjs?v=20261204btc');
+  // Warm the cache with future bars already in history. closedWindow gates all calculations at cutoff.
+  const end = cutoff + 100 * step;
+  const bars = await fetchCryptoCandles(pair, interval, { limit: count + 100, before: end });
+  cryptoWindows.set(key, { cutoff: Math.min(end, (bars.at(-1)?.time ?? 0) + step), bars });
+  return bars;
+}
 
 function readArchive(pair, interval) {
   const key = interval + ':' + pair;
@@ -49,8 +71,8 @@ function closedWindow(bars, cutoff, step, maxBars, startTime) {
 }
 
 function optionsFor(pair, rr) {
-  const pipSize = pipSizes[pair] ?? (pair.endsWith('/JPY') ? 0.01 : 0.0001);
-  return { rr, pipSize, spread: proTradeCost(pipSize), isMetal: pair.startsWith('XA'), killzoneOnly: true };
+  const pipSize = specialInstruments[pair]?.pip ?? pipSizes[pair] ?? (pair.endsWith('/JPY') ? 0.01 : 0.0001);
+  return { rr, pipSize, spread: proTradeCost(pipSize, pair), isMetal: pair.startsWith('XA'), killzoneOnly: true };
 }
 
 async function buildSnapshot(pairs, cutoff) {
@@ -61,14 +83,14 @@ async function buildSnapshot(pairs, cutoff) {
   // Bound concurrent downloads and Parquet decodes.
   for (let i = 0; i < symbols.length; i += 3) {
     await Promise.all(symbols.slice(i, i + 3).map(async (pair) => {
-      const bars = await readArchive(pair, '5m');
+      const bars = cryptoInstruments[pair] ? await cryptoWindow(pair, '5m', cutoff, 1500) : await readArchive(pair, '5m');
       if (!bars.length || bars[0].time > start || cutoff > bars.at(-1).time + step + 3 * 3600) return;
       const closed = closedWindow(bars, cutoff, step, 450, start);
       if (closed.length >= 200) series.set(pair, closed);
     }));
   }
   const covered = pairs.filter(pair => series.has(pair));
-  const byRr = Object.fromEntries([1, 1.5, 2, 3].map(rr => [
+  const byRr = Object.fromEntries((pairs.some(pair => cryptoInstruments[pair]) ? [1, 1.3, 1.5, 1.7, 2, 3] : [1, 1.5, 2, 3]).map(rr => [
     rr,
     Object.fromEntries(hoursList.map(hours => [hours, {}])),
   ]));
@@ -77,7 +99,7 @@ async function buildSnapshot(pairs, cutoff) {
     const peerBars = series.get(peers[pair]);
     for (const [rr, windows] of Object.entries(byRr)) {
       for (const hours of hoursList) windows[hours][pair] = {};
-      for (let id = 1; id <= 6; id++) {
+      for (const id of (cryptoInstruments[pair] ? strategyGroups.all : strategyGroups.limit)) {
         if (id === 4 && !peerBars) continue;
         const [backtest] = models[id];
         const options = optionsFor(pair, Number(rr));
@@ -106,6 +128,7 @@ function scanWeekend(time) {
 
 async function scanWindow(pair, interval, cutoff) {
   const step = stepByInterval[interval];
+  if (cryptoInstruments[pair]) return closedWindow(await cryptoWindow(pair, interval, cutoff, 500), cutoff, step, 500);
   const rawInterval = interval === '3m' ? '1m' : interval;
   const bars = await readArchive(pair, rawInterval);
   if (interval !== '3m') return closedWindow(bars, cutoff, step, 500);
@@ -139,9 +162,9 @@ async function scanSelected(job, interval, cutoff) {
   let ready = false;
   const signals = [];
   for (const scan of models[job.stratId].slice(1)) {
-    const result = scan(bars, step, cutoff, scanWeekend, options);
+    const result = scan(bars, step, cutoff, cryptoInstruments[job.pair] ? () => false : scanWeekend, options);
     ready ||= result.ready;
-    if (result.match?.signalStatus === 'pending' && result.match.smcPlan) {
+    if (result.match?.smcPlan && (result.match.signalStatus === 'pending' || (result.match.signalStatus === 'fresh-entry' && result.match.smcPlan.orderType === 'market'))) {
       signals.push({ pair: job.pair, label: job.stratLabel, rr: job.rr, order: result.match.smcPlan });
     }
   }
@@ -160,7 +183,7 @@ self.onmessage = async ({ data: { id, cutoff, interval, pair, style, includeWatc
     if (snapshot?.cutoff !== rankCutoff || snapshot.pair !== pair) {
       snapshot = { ...await buildSnapshot([pair], rankCutoff), pair };
     }
-    const { primary, watch, avoid } = computeDailyRotation(snapshot, snapshot.covered, style);
+    const { primary, watch, avoid } = computeDailyRotation(snapshot, snapshot.covered, style, cryptoInstruments[pair] ? { strategyIds: strategyGroups.all } : {});
     const jobs = includeWatch ? [...primary, ...watch] : primary;
     const signals = [];
     const scanned = [];

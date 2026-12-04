@@ -1,6 +1,8 @@
-// Pro account cost model: zero spread + fixed 0.60 pip round-trip commission across all instruments (including XAU/XAG).
+// Pro account cost model: zero spread + fixed 0.60 pip round-trip commission for FX, metals and energy.
 const PRO_COMMISSION_PIPS = 0.6;
-function proTradeCost(pipSize) {
+function proTradeCost(pipSize, pair) {
+  // BTC/USD: the modeled lot contains 1 BTC, and commission is 0.60 USD per 0.1 lot.
+  if (pair === 'BTC/USD') return 6;
   return Number((PRO_COMMISSION_PIPS * pipSize).toPrecision(6));
 }
 const backtestSpreads = Object.freeze({

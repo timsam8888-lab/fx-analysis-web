@@ -16,8 +16,10 @@ for (const name of ['pipSizes']) {
   vm.runInContext(declaration[0], config);
 }
 
-const pairs = require('../instruments.js').flatMap(([, instruments]) => instruments.map(([pair]) => pair));
-const peers = { 'GBP/USD': 'EUR/USD', 'XAU/USD': 'XAG/USD', 'XAG/USD': 'XAU/USD' };
+const instruments = require('../instruments.js');
+const { specialInstruments } = instruments;
+const pairs = instruments.flatMap(([, instruments]) => instruments.map(([pair]) => pair));
+const peers = { 'BTC/USD': specialInstruments['BTC/USD'].peer, 'GBP/USD': 'EUR/USD', 'XAU/USD': 'XAG/USD', 'XAG/USD': 'XAU/USD' };
 const conversionPairs = ['EUR/USD', 'GBP/USD', 'AUD/USD', 'NZD/USD', 'USD/JPY', 'USD/CAD', 'USD/CHF'];
 // Reference candles support SMT and cross-rate conversion without adding ranked instruments.
 const requiredPairs = new Set([...pairs, ...Object.values(peers), ...conversionPairs]);
@@ -61,9 +63,13 @@ for (const pair of requiredPairs) {
   series[pair] = bars;
 }
 const stdSpreads = vm.runInContext('backtestSpreads', engine);
-const newest = Math.max(...Object.values(series).map(bars => bars.at(-1).time));
+const group = pair => pair === 'BTC/USD' || pair === 'ETH/USD' ? 'crypto' : 'fx';
+const newest = { crypto: -Infinity, fx: -Infinity };
+for (const [pair, bars] of Object.entries(series)) {
+  newest[group(pair)] = Math.max(newest[group(pair)], bars.at(-1).time);
+}
 for (const pair of Object.keys(series)) {
-  if (newest - series[pair].at(-1).time > 6 * 3600) delete series[pair];
+  if (newest[group(pair)] - series[pair].at(-1).time > 6 * 3600) delete series[pair];
 }
 assert(Object.keys(stdSpreads).every(pair => series[pair]), 'Missing established instrument history');
 
@@ -94,7 +100,7 @@ function pnl(pair, trade) {
   return notional * move * quoteUsd / baseUsd;
 }
 
-const spreads = Object.fromEntries(pairs.map(pair => [pair, engine.proTradeCost(configPip(pair))]));
+const spreads = Object.fromEntries(pairs.map(pair => [pair, engine.proTradeCost(configPip(pair), pair)]));
 const byRr = {};
 for (const targetRr of rrTargets) {
   const rrWindows = Object.fromEntries(intervals.map(hours => [hours, {}]));
@@ -133,8 +139,7 @@ for (const targetRr of rrTargets) {
   byRr[String(targetRr)] = rrWindows;
 }
 function configPip(pair) {
-  const energyPips = { 'BR/USD': 0.01, 'XNG/USD': 0.001, 'XTI/USD': 0.01 };
-  return energyPips[pair] ?? vm.runInContext('pipSizes', config)[pair] ?? 0.0001;
+  return specialInstruments[pair]?.pip ?? vm.runInContext('pipSizes', config)[pair] ?? 0.0001;
 }
 const snapshot = {
   version: 1,

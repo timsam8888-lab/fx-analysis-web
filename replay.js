@@ -255,8 +255,8 @@
   const tabPanes = [...document.querySelectorAll('.tv-tab-pane')];
 
   // Helpers
-  const digitsOf = (pair = state.pair) => energyInstruments[pair]?.digits ?? QUOTE_DIGITS[pair] ?? 5;
-  const pipOf = (pair = state.pair) => energyInstruments[pair]?.pip ?? PIP_SIZES[pair] ?? 0.0001;
+  const digitsOf = (pair = state.pair) => specialInstruments[pair]?.digits ?? QUOTE_DIGITS[pair] ?? 5;
+  const pipOf = (pair = state.pair) => specialInstruments[pair]?.pip ?? PIP_SIZES[pair] ?? 0.0001;
   const pad2 = (n) => String(n).padStart(2, '0');
 
   function formatTime(t) {
@@ -280,7 +280,7 @@
   }
 
   function pipValuePerLotUsd(pair, price) {
-    if (energyInstruments[pair]) return contractUnits(pair) * pipOf(pair);
+    if (specialInstruments[pair]) return contractUnits(pair) * pipOf(pair);
     if (pair === 'XAU/USD') return 1;
     if (pair === 'XAG/USD') return 5;
     if (pair.endsWith('/USD')) return 10;
@@ -293,7 +293,7 @@
   }
 
   function contractUnits(pair) {
-    if (energyInstruments[pair]) return energyInstruments[pair].units;
+    if (specialInstruments[pair]) return specialInstruments[pair].units;
     if (pair === 'XAU/USD') return 100;
     if (pair === 'XAG/USD') return 5000;
     return 100000;
@@ -301,7 +301,7 @@
 
   function calcPnlUsd(pair, dir, entry, exit, lots) {
     const pip = pipOf(pair);
-    const spread = proTradeCost(pip);
+    const spread = proTradeCost(pip, pair);
     const pips = ((exit - entry) * (dir === 'buy' ? 1 : -1) - spread) / pip;
     return pips * pipValuePerLotUsd(pair, exit || entry) * lots;
   }
@@ -495,7 +495,7 @@
 
   // Data Fetching (biquote + demo fallback)
   function isFxWeekendClosed(timeSec, interval) {
-    if (!INTERVAL_META[interval]?.intraday || typeof timeSec !== 'number') return false;
+    if (cryptoInstruments[state.pair] || !INTERVAL_META[interval]?.intraday || typeof timeSec !== 'number') return false;
     const d = new Date(timeSec * 1000);
     const day = d.getUTCDay();
     const hour = d.getUTCHours();
@@ -562,7 +562,7 @@
     const host = localStorage.getItem('fx_oanda_env') === 'live' ? 'api-fxtrade.oanda.com' : 'api-fxpractice.oanda.com';
     const meta = INTERVAL_META[interval];
     const granularity = OANDA_INTERVALS[meta.aggregateFrom ?? interval];
-    const instrument = energyInstruments[pair]?.oanda ?? pair.replace('/', '_');
+    const instrument = specialInstruments[pair]?.oanda ?? pair.replace('/', '_');
     const url = new URL(`https://${host}/v3/instruments/${instrument}/candles`);
     const params = { granularity, count: String(meta.aggregateFrom ? 3 * HISTORY_PAGE_SIZE : HISTORY_PAGE_SIZE), price: 'M' };
     if (before != null) params.to = new Date((barSeconds(before) - 1) * 1000).toISOString();
@@ -603,8 +603,8 @@
   function generateDemoBars(pair, interval, count = 420, endSec = null) {
     const meta = INTERVAL_META[interval];
     const step = meta.stepSec;
-    const base = energyInstruments[pair]?.demo ?? DEMO_PRICES[pair] ?? 1.1;
-    const vol = pair === 'XAU/USD' ? 2.4 : (pair === 'XAG/USD' ? 0.08 : (pair === 'USD/JPY' ? 0.12 : 0.0007));
+    const base = specialInstruments[pair]?.demo ?? DEMO_PRICES[pair] ?? 1.1;
+    const vol = cryptoInstruments[pair] ? base * 0.0006 : pair === 'XAU/USD' ? 2.4 : (pair === 'XAG/USD' ? 0.08 : (pair === 'USD/JPY' ? 0.12 : 0.0007));
     let seed = pair.split('').reduce((a, c) => a * 31 + c.charCodeAt(0), 7) + step;
     const rand = () => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
@@ -638,6 +638,10 @@
   }
 
   function fetchHistoryPage(source, pair, interval, before, signal, archive) {
+    if (cryptoInstruments[pair] && (source === 'archive' || source === 'live')) {
+      return import('./crypto-candles.mjs?v=20261204btc').then(({ fetchCryptoCandles }) =>
+        fetchCryptoCandles(pair, interval, { before, limit: before == null ? 1000 : HISTORY_PAGE_SIZE, signal }));
+    }
     if (source === 'archive') {
       const bars = archive.get(pair) ?? [];
       const end = before == null ? bars.length : bars.findLastIndex((bar) => bar.time < before) + 1;
@@ -662,11 +666,11 @@
     historyRequest?.abort();
     const request = new AbortController();
     historyRequest = request;
-    archiveOption.disabled = !ARCHIVE_PAIRS.has(state.pair);
+    archiveOption.disabled = !ARCHIVE_PAIRS.has(state.pair) && !cryptoInstruments[state.pair];
     state.source = preferredSource === 'archive' && archiveOption.disabled ? 'live' : preferredSource;
     sourceEl.value = state.source;
     const { pair, interval, source } = state;
-    const peerPair = pair === 'XAU/USD' ? 'XAG/USD' : (pair === 'XAG/USD' ? 'XAU/USD' : null);
+    const peerPair = cryptoInstruments[pair]?.peer ?? (pair === 'XAU/USD' ? 'XAG/USD' : (pair === 'XAG/USD' ? 'XAU/USD' : null));
     const archive = new Map();
     const sourceName = sourceEl.selectedOptions[0].textContent;
     stopPlay();
@@ -679,9 +683,9 @@
     hudStatus.textContent = `正在載入 ${pair}（${INTERVAL_META[interval].label}）歷史 K 線…`;
     let loaded = [];
     let peer = [];
-    let notice = sourceName;
+    let notice = cryptoInstruments[pair] && (source === 'archive' || source === 'live') ? 'Bitstamp 歷史資料' : sourceName;
     async function initialPage(symbol) {
-      if (source === 'archive') archive.set(symbol, await loadArchiveBars(symbol, interval, request.signal));
+      if (source === 'archive' && !cryptoInstruments[symbol]) archive.set(symbol, await loadArchiveBars(symbol, interval, request.signal));
       if (request.signal.aborted) return [];
       return fetchHistoryPage(source, symbol, interval, null, request.signal, archive);
     }
@@ -726,7 +730,7 @@
     const request = historyRequest;
     const { pair, interval, source, archive } = state;
     const oldestTime = state.fullBars[0].time;
-    const peerPair = pair === 'XAU/USD' ? 'XAG/USD' : (pair === 'XAG/USD' ? 'XAU/USD' : null);
+    const peerPair = cryptoInstruments[pair]?.peer ?? (pair === 'XAU/USD' ? 'XAG/USD' : (pair === 'XAG/USD' ? 'XAU/USD' : null));
     const peerBefore = state.peerBars[0]?.time ?? oldestTime;
     state.loadingEarlier = true;
     syncHistoryControls();
@@ -755,7 +759,7 @@
       sliderEl.max = String(state.fullBars.length);
       renderReplayFrame();
       if (range) chart.timeScale().setVisibleLogicalRange({ from: range.from + addCount, to: range.to + addCount });
-      updateHistoryStatus(sourceEl.selectedOptions[0].textContent);
+      updateHistoryStatus(cryptoInstruments[pair] && (source === 'archive' || source === 'live') ? 'Bitstamp 歷史資料' : sourceEl.selectedOptions[0].textContent);
       showToast(`已往前補載 ${addCount} 根 K 棒`);
       return addCount;
     } catch {
@@ -954,12 +958,12 @@
       isMetal,
       peerData: peerCut,
       pipSize: pipOf(),
-      spread: proTradeCost(pipOf()),
+      spread: proTradeCost(pipOf(), state.pair),
       includeArchive: false,
       rr: state.rrRatio,
     };
 
-    const scanners = isMetal
+    let scanners = isMetal
       ? [
           ['方案二 ORB 多', scanFreshAsianOrbBull],
           ['方案二 ORB 空', scanFreshAsianOrbBear],
@@ -977,13 +981,17 @@
           ['方案六 唐奇安空', scanFreshDonchianBear],
         ];
 
+    if (cryptoInstruments[state.pair]) {
+      scanners = strategyGroups.all.flatMap(id => stratKindsById[id].map(kind =>
+        [rotationStrategyLabels[id], replayStrategyScanners[kind]]));
+    }
     const found = [];
     let hasBrandNew = false;
     for (const [label, fn] of scanners) {
       if (typeof fn !== 'function') continue;
       try {
         const res = fn(replayBars, step, asOf, isClosed, opts);
-        if (res?.match && res.match.signalStatus === 'pending' && res.match.smcPlan) {
+        if (res?.match && (res.match.signalStatus === 'pending' || (res.match.signalStatus === 'fresh-entry' && res.match.smcPlan?.orderType === 'market')) && res.match.smcPlan) {
           const m = res.match;
           const key = `${label}:${m.setupFormedAt ?? m.formedAt}`;
           const isNew = !state.seenSignalKeys.has(key);
@@ -999,14 +1007,14 @@
     renderSignalsPanel();
     if (hasBrandNew && pauseOnSignalEl.checked && state.playing) {
       stopPlay();
-      showToast(`🎯 偵測到新掛單訊號：${found[0].label}，已自動暫停`, 3200);
+      showToast(`🎯 偵測到新策略訊號：${found[0].label}，已自動暫停`, 3200);
     }
   }
 
   function renderSignalsPanel() {
     sigCountEl.textContent = `${state.detectedSignals.length} 筆`;
     if (!state.detectedSignals.length) {
-      signalsListEl.innerHTML = '<div class="tv-empty-sm">目前此根 K 線無尚未觸價的策略掛單訊號。繼續播放或按 → 步進。</div>';
+      signalsListEl.innerHTML = '<div class="tv-empty-sm">目前此根 K 線無可操作的策略訊號。繼續播放或按 → 步進。</div>';
       return;
     }
     const d = digitsOf();
@@ -1019,19 +1027,34 @@
       const title = document.createElement('strong');
       title.textContent = `${p.dir === 'buy' ? '🟢' : '🔴'} ${item.label}（${p.rr ?? 3}R）`;
       const detail = document.createElement('span');
-      detail.textContent = `掛單 ${p.entry.toFixed(d)} · SL ${p.sl.toFixed(d)} · TP ${p.tp.toFixed(d)}`;
+      detail.textContent = `${p.orderType === 'market' ? '市價' : '掛單'} ${p.entry.toFixed(d)} · SL ${p.sl.toFixed(d)} · TP ${p.tp.toFixed(d)}`;
       btn.append(title, detail);
       btn.addEventListener('click', () => {
-        applySetupToOrderTicket(p.dir, 'limit', p.entry, p.sl, p.tp);
-        showToast(`已帶入 ${item.label} 限價掛單參數`);
+        applySetupToOrderTicket(p.dir, p.orderType || 'limit', p.entry, p.sl, p.tp);
+        showToast(`已帶入 ${item.label} 下單參數`);
       });
       signalsListEl.append(btn);
     }
   }
 
+  const replayStrategyScanners = {
+    'smc-bull': scanFreshSmcBull, 'smc-bear': scanFreshSmcBear,
+    'orb-bull': scanFreshAsianOrbBull, 'orb-bear': scanFreshAsianOrbBear,
+    'st3-bull': scanFreshTripleStBull, 'st3-bear': scanFreshTripleStBear,
+    'smt-bull': scanFreshSmtBull, 'smt-bear': scanFreshSmtBear,
+    'zwr-bull': scanFreshZoneRejectBull, 'zwr-bear': scanFreshZoneRejectBear,
+    'don-bull': scanFreshDonchianBull, 'don-bear': scanFreshDonchianBear,
+    'mpb-bull': scanFreshMarketPullbackBull, 'mpb-bear': scanFreshMarketPullbackBear,
+    'mtp-bull': scanFreshMarketTrendPullBull, 'mtp-bear': scanFreshMarketTrendPullBear,
+    'mec-bull': scanFreshMarketEmaCrossBull, 'mec-bear': scanFreshMarketEmaCrossBear,
+    'mr2-bull': scanFreshMarketRsi2Bull, 'mr2-bear': scanFreshMarketRsi2Bear,
+    'mrr-bull': scanFreshMarketReverseRsiBull, 'mrr-bear': scanFreshMarketReverseRsiBear,
+    'mbb-bull': scanFreshMarketBbReversionBull, 'mbb-bear': scanFreshMarketBbReversionBear,
+  };
+
   function rotationInput() {
     const time = state.fullBars[state.replayIdx - 1]?.time;
-    if (state.loading || state.source !== 'archive' || time == null) return null;
+    if (state.loading || (state.source !== 'archive' && !(cryptoInstruments[state.pair] && state.source === 'live')) || time == null) return null;
     const cutoff = barSeconds(time) + INTERVAL_META[state.interval].stepSec;
     const style = rotationStyle.value;
     const includeWatch = rotationWatch.checked;
@@ -1066,7 +1089,7 @@
 
     try {
       if (!rotationWorker) {
-        rotationWorker = new Worker('./replay-rotation-worker.js?v=20261203fx36');
+        rotationWorker = new Worker('./replay-rotation-worker.js?v=20261204btc');
         rotationWorker.onmessage = ({ data }) => finishReplayRotation(data);
         rotationWorker.onerror = () => {
           rotationWorker.terminate();
@@ -1108,7 +1131,7 @@
     const asOf = formatTime(input.cutoff);
     const scanText = input.interval === '1d'
       ? '日線僅顯示排行，掛單掃描支援日內週期'
-      : `掃描 ${INTERVAL_META[input.interval].label} · ${scanned.length}/${jobs} 組 · ${signals.length} 筆掛單`;
+      : `掃描 ${INTERVAL_META[input.interval].label} · ${scanned.length}/${jobs} 組 · ${signals.length} 筆訊號`;
     rotationStatus.textContent = `${asOf} · 依 5 分 K 計算前 24／48／72 小時 · ${input.pair} · ${scanText}`;
     if (!covered) {
       rotationStatus.textContent += ' · 這個時間點沒有足夠歷史資料。';
@@ -1128,13 +1151,13 @@
       const signalCell = row.insertCell();
       const matches = signals.filter(signal => signal.pair === job.pair);
       if (!matches.length) {
-        signalCell.textContent = scanned.includes(job.pair) ? '無待觸價訊號'
+        signalCell.textContent = scanned.includes(job.pair) ? '無可操作訊號'
           : (scannedPairs.has(job.pair) && input.interval !== '1d' ? '掃描資料不足' : '—');
       }
       for (const { order } of matches) {
         const digits = digitsOf(job.pair);
         const { dir, entry, sl, tp } = order;
-        const label = `${dir === 'buy' ? '做多' : '做空'} ${entry.toFixed(digits)} · SL ${sl.toFixed(digits)} · TP ${tp.toFixed(digits)}`;
+        const label = `${order.orderType === 'market' ? '市價' : '掛單'} ${dir === 'buy' ? '做多' : '做空'} ${entry.toFixed(digits)} · SL ${sl.toFixed(digits)} · TP ${tp.toFixed(digits)}`;
         signalCell.append(rotationButton(label, () => applyRotationOrder(input, order)));
       }
       rows.push(row);
@@ -1156,8 +1179,8 @@
     if (rotationInput()?.key !== input.key) return;
     stopPlay();
     if (state.tool === 'scissors') setTool('cursor');
-    applySetupToOrderTicket(order.dir, 'limit', order.entry, order.sl, order.tp);
-    showToast('已帶入覆盤掛單參數');
+    applySetupToOrderTicket(order.dir, order.orderType || 'limit', order.entry, order.sl, order.tp);
+    showToast('已帶入覆盤下單參數');
   }
 
   // Paper Trading Simulation Engine
@@ -1358,7 +1381,7 @@
     const tpDist = Number.isFinite(tp) ? Math.abs(tp - entry) : slDist * state.rrRatio;
     const slPips = slDist / pip;
     const tpPips = tpDist / pip;
-    const spreadPips = PRO_COMMISSION_PIPS;
+    const spreadPips = proTradeCost(pip, state.pair) / pip;
     const pipVal = pipValuePerLotUsd(state.pair, entry);
     const targetRiskU = equity * (riskPct / 100);
     let lots = Math.max(0.01, Math.round((targetRiskU / Math.max(0.01, (slPips + spreadPips) * pipVal)) * 100) / 100);

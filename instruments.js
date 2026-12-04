@@ -6,6 +6,12 @@ const energyInstruments = Object.freeze({
   'XTI/USD': { biquote: 'USOIL', oanda: 'WTICO_USD', digits: 3, pip: 0.01, units: 1000, demo: 70 },
 });
 
+const cryptoInstruments = Object.freeze({
+  'BTC/USD': { digits: 2, pip: 0.01, units: 1, demo: 60000, oanda: 'BTC_USD', peer: 'ETH/USD' },
+  'ETH/USD': { digits: 2, pip: 0.01, units: 1, demo: 2000, oanda: 'ETH_USD' },
+});
+const specialInstruments = { ...energyInstruments, ...cryptoInstruments };
+
 (() => {
   const groups = [
     ['外匯', [
@@ -48,6 +54,7 @@ const energyInstruments = Object.freeze({
       ['XAU/USD', '黃金 / 美元'],
       ['XAG/USD', '白銀 / 美元'],
     ]],
+    ['加密貨幣', [['BTC/USD', '比特幣 / 美元']]],
     ['能源', [
       ['BR/USD', '布蘭特原油 / 美元'],
       ['XNG/USD', '天然氣 / 美元'],
@@ -57,9 +64,11 @@ const energyInstruments = Object.freeze({
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = groups;
+    module.exports.specialInstruments = specialInstruments;
     return;
   }
 
+  if (typeof document === 'undefined') return;
   for (const id of ['pair', 'rp-pair']) {
     const select = document.getElementById(id);
     if (!select) continue;

@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="瀏覽外匯、黃金與白銀的多週期 K 線、智慧自適應盤態分流（含冷盤熔斷）、方案一 SMC、方案二 亞盤箱型 ORB、方案三 三重 SuperTrend 回測與 1:3 下單試算。">
   <title>FX-analysis</title>
-  <link rel="stylesheet" href="./style.css?v=20261204entryside">
-  <script defer src="./instruments.js?v=20261203xng"></script>
+  <link rel="stylesheet" href="./style.css?v=20261204btc">
+  <script defer src="./instruments.js?v=20261204btc"></script>
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261204ordertype"></script>
+  <script defer src="./range-scan.js?v=20261204btc"></script>
   <script defer src="./macro-calendar.js?v=20261202pairs"></script>
-  <script defer src="./app.js?v=20261204entryside"></script>
+  <script defer src="./app.js?v=20261204btc"></script>
   <script defer src="./daily-rotation.js?v=20261203mkt1"></script>
-  <script defer src="./strategy-dashboard.js?v=20261204rotation3m"></script>
+  <script defer src="./strategy-dashboard.js?v=20261204btc"></script>
 </head>
 <body>
   <header class="site-header">
@@ -193,7 +193,7 @@
           </select>
         </label>
         <label>商品範圍
-          <select id="strategy-scope"><option value="all">39 個商品</option><option value="scanner">按現行掃描分組</option><option value="fx">外匯</option><option value="metal">黃金／白銀</option><option value="energy">能源</option></select>
+          <select id="strategy-scope"><option value="all">40 個商品</option><option value="scanner">按現行掃描分組</option><option value="fx">外匯</option><option value="metal">黃金／白銀</option><option value="energy">能源</option><option value="crypto">加密貨幣</option></select>
         </label>
         <label>停利盈虧比
           <select id="strategy-rr"><option value="1">1 : 1</option><option value="1.3">1 : 1.3</option><option value="1.5" selected>1 : 1.5</option><option value="1.7">1 : 1.7</option><option value="2">1 : 2</option><option value="3">1 : 3</option></select>
@@ -230,7 +230,7 @@
         <summary>回測設定</summary>
         <p id="strategy-settings"></p>
         <p id="strategy-spreads"></p>
-        <p>掛單進出（方案一～六）使用回踩掛單、歐美時段濾網與超時平倉；市價進出（方案七～十二）於訊號 K 收盤後下一根開盤市價進場，附 ATR 保護停損與固定停利比。全部採 Pro 帳戶成本（零點差＋來回固定手續費 0.60 pip，含 XAU／XAG），每筆模擬在損益扣一次，未計滑價、隔夜費或券商最小手數。</p>
+        <p>掛單進出（方案一～六）使用回踩掛單、歐美時段濾網與超時平倉；市價進出（方案七～十二）於訊號 K 收盤後下一根開盤市價進場，附 ATR 保護停損與固定停利比。全部採 Pro 帳戶成本（零點差，外匯、金銀、能源來回 0.60 pip，BTC/USD 每 0.1 手來回 0.60 u），每筆模擬在損益扣一次，未計滑價、隔夜費或券商最小手數。</p>
       </details>
     </section>
     <details class="legacy-scans"><summary>其他策略掃描（手動選用）</summary>
