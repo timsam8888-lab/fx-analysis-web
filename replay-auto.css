@@ -23,7 +23,7 @@ form, .clock, .paging, .section-heading { display: flex; flex-wrap: wrap; align-
 .section-heading::-webkit-details-marker { display: none; }
 .rotation-title { font-size: 1.05rem; }
 .rotation-title::before { content: '▸'; display: inline-block; width: 1em; }
-#rotation-panel[open] .rotation-title::before { content: '▾'; }
+details[open] > summary .rotation-title::before { content: '▾'; }
 label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--muted); }
 input, select, button { font: inherit; color: inherit; }
 input:not([type=range]), select, button { min-height: 36px; border: 1px solid #aac2c8; border-radius: 6px; background: #fff; padding: 4px 8px; }

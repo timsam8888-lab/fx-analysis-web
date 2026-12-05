@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>自動交易覆盤 · FX-analysis</title>
-  <link rel="stylesheet" href="./replay-auto.css?v=20261205ratios">
+  <link rel="stylesheet" href="./replay-auto.css?v=20261205periodfold">
   <script defer src="./instruments.js?v=20261205timeline"></script>
   <script defer src="./daily-rotation.js?v=20261205timeline"></script>
   <script defer src="./replay-auto.js?v=20261205ratios"></script>
@@ -55,12 +55,12 @@
         <div id="picks" class="smart-rot-grid"></div>
       </details>
 
-      <section class="panel">
-        <h2>區間成交統計</h2>
+      <details class="panel" open>
+        <summary class="section-heading"><span class="rotation-title">區間成交統計</span></summary>
         <p id="period-status" class="note"></p>
         <p class="note">依當時智慧輪動卡片逐方案、逐倍率獨立回測，只計入訊號形成時達標、且截至目前時間已平倉的交易。淨獲利已扣 Pro 手續費。</p>
         <div id="period-picks" class="smart-rot-grid"></div>
-      </section>
+      </details>
 
       <section class="panel">
         <h2>逐筆模擬成交</h2>
