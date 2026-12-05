@@ -16,7 +16,7 @@ on:
           - minute-scan
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: fx-telegram-rotation
@@ -48,32 +48,95 @@ jobs:
           key: telegram-rotation-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: telegram-rotation-v1-
 
-      - name: Check strategies and send Telegram notifications
+      - name: Check strategies, publish MT5 signal feed, and send Telegram notifications
         id: scan
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          if [[ "$MODE" == "scan" || "$MODE" == "minute-scan" ]]; then
-            [[ -n "$TELEGRAM_BOT_TOKEN" && -n "$TELEGRAM_CHAT_ID" ]] || {
-              echo "::error::Telegram repository secrets are missing."
-              exit 1
-            }
+          HAS_TELEGRAM=false
+          if [[ -n "$TELEGRAM_BOT_TOKEN" && -n "$TELEGRAM_CHAT_ID" ]]; then
+            HAS_TELEGRAM=true
           fi
-          if [[ "$MODE" != "minute-scan" ]]; then
-            node scripts/telegram-rotation.cjs "$MODE" "$RUNNER_TEMP/strategy-performance.json" .telegram-sent.json
+
+          if [[ "$MODE" == "test" ]]; then
+            node scripts/telegram-rotation.cjs test
             exit $?
+          fi
+
+          MT5_OUT="$RUNNER_TEMP/mt5-signals.json"
+          LAST_SIG_HASH=""
+
+          publish_mt5_feed() {
+            local force_heartbeat="$1"
+            [[ -f "$MT5_OUT" ]] || return 0
+            local sig_hash
+            sig_hash=$(node -e "const fs=require('fs');const d=JSON.parse(fs.readFileSync(process.argv[1],'utf8'));console.log(JSON.stringify(d.signals||[]));" "$MT5_OUT")
+            if [[ "$force_heartbeat" != "true" && "$sig_hash" == "$LAST_SIG_HASH" ]]; then
+              return 0
+            fi
+            LAST_SIG_HASH="$sig_hash"
+
+            for attempt in 1 2 3; do
+              rm -rf "$RUNNER_TEMP/strategy-data-mt5"
+              git fetch --depth=1 origin strategy-data
+              git worktree add --detach "$RUNNER_TEMP/strategy-data-mt5" FETCH_HEAD
+              cp "$MT5_OUT" "$RUNNER_TEMP/strategy-data-mt5/mt5-signals.json"
+              (
+                cd "$RUNNER_TEMP/strategy-data-mt5"
+                if git diff --quiet -- mt5-signals.json; then
+                  exit 0
+                fi
+                git config user.name "github-actions[bot]"
+                git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                git add mt5-signals.json
+                git commit -m "Update MT5 rotation signals"
+                git push origin HEAD:refs/heads/strategy-data
+              ) && {
+                git worktree remove --force "$RUNNER_TEMP/strategy-data-mt5" 2>/dev/null || true
+                return 0
+              }
+              git worktree remove --force "$RUNNER_TEMP/strategy-data-mt5" 2>/dev/null || true
+              sleep 2
+            done
+            echo "::warning::Failed to push mt5-signals.json after 3 attempts."
+            return 0
+          }
+
+          RUN_MODE="$MODE"
+          if [[ "$MODE" == "scan" || "$MODE" == "minute-scan" ]]; then
+            if [[ "$HAS_TELEGRAM" != "true" ]]; then
+              echo "::warning::Telegram secrets not configured; running in mt5-feed mode only."
+              RUN_MODE="mt5-feed"
+            fi
+          fi
+
+          if [[ "$MODE" != "minute-scan" ]]; then
+            node scripts/telegram-rotation.cjs "$RUN_MODE" "$RUNNER_TEMP/strategy-performance.json" .telegram-sent.json "$MT5_OUT"
+            status=$?
+            if [[ "$MODE" != "dry-run" ]]; then
+              publish_mt5_feed "true"
+            fi
+            exit "$status"
           fi
 
           started=$SECONDS
           result=0
+          ROUND_MODE="scan"
+          [[ "$HAS_TELEGRAM" != "true" ]] && ROUND_MODE="mt5-feed"
           for round in {1..5}; do
             remaining=$((started + (round - 1) * 60 - SECONDS))
             if (( remaining > 0 )); then
               sleep "$remaining"
             fi
             echo "Starting scan $round/5 at $(date -u +%T) UTC"
-            node scripts/telegram-rotation.cjs scan "$RUNNER_TEMP/strategy-performance.json" .telegram-sent.json || result=1
+            if node scripts/telegram-rotation.cjs "$ROUND_MODE" "$RUNNER_TEMP/strategy-performance.json" .telegram-sent.json "$MT5_OUT"; then
+              heartbeat="false"
+              [[ "$round" == "1" ]] && heartbeat="true"
+              publish_mt5_feed "$heartbeat"
+            else
+              result=1
+            fi
           done
           exit "$result"
 

@@ -29,7 +29,7 @@ async function sendMessage(text) {
   assert(response.ok && (await response.json()).ok, `Telegram rejected the message (HTTP ${response.status}).`);
 }
 
-async function scan(snapshotPath, statePath, dryRun) {
+async function scan(snapshotPath, statePath, dryRun, { mt5OutPath = '', mt5Only = false } = {}) {
   const instruments = require('../instruments.js');
   const { specialInstruments } = instruments;
   const { fetchCryptoCandles } = await import('../crypto-candles.mjs');
@@ -98,8 +98,11 @@ async function scan(snapshotPath, statePath, dryRun) {
   const asOf = Math.floor(Date.now() / 1000);
   const scanners = vm.runInContext('patternScanners', context);
   const pipSizes = vm.runInContext('pipSizes', context);
-  const sent = fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath, 'utf8')) : {};
+  const sent = statePath && fs.existsSync(statePath) ? JSON.parse(fs.readFileSync(statePath, 'utf8')) : {};
+  const newsEvents = loadMacroEvents();
   const pending = new Map();
+  const mt5Signals = [];
+  const seenMt5Ids = new Set();
   for (const job of plan.primary) {
     const { pair, rr } = job;
     const bars = candles.get(pair);
@@ -119,14 +122,55 @@ async function scan(snapshotPath, statePath, dryRun) {
       const eligibleStatus = isMarket ? 'fresh-entry' : 'pending';
       if (context.resolveEffectiveSignalStatus(match, asOf) !== eligibleStatus) continue;
       const id = context.rangeMatchKey({ ...match, pair, interval, kind, rr, rotationJobKey: true });
+      const entry = Number(match.entry ?? match.smcPlan?.entry);
+      const sl = Number(match.sl ?? match.smcPlan?.sl);
+      const tp = Number(match.target ?? match.smcPlan?.tp);
+      const side = kind.endsWith('-bull') ? 'buy' : 'sell';
+      const expiresAt = Number.isFinite(match.expiresAt)
+        ? Math.floor(match.expiresAt)
+        : Math.floor(formedAt + (isMarket ? 10 * 60 : 60 * 60));
+      if (!seenMt5Ids.has(id) && Number.isFinite(entry) && Number.isFinite(sl) && Number.isFinite(tp)) {
+        seenMt5Ids.add(id);
+        const newsPause = getNewsPause(newsEvents, pair, asOf);
+        mt5Signals.push({
+          id,
+          pair,
+          side,
+          orderType: isMarket ? 'market' : 'limit',
+          stratId: job.stratId,
+          stratLabel: job.stratLabel,
+          rr,
+          entry,
+          sl,
+          tp,
+          formedAt: Math.floor(formedAt),
+          expiresAt,
+          wr72: Number(job.wr72.toFixed(1)),
+          netR72: Number(job.netR72.toFixed(2)),
+          newsPaused: Boolean(newsPause),
+          newsReason: newsPause || '',
+        });
+      }
       if (Object.hasOwn(sent, id)) continue;
-      const direction = kind.endsWith('-bull') ? '做多' : '做空';
+      const direction = side === 'buy' ? '做多' : '做空';
       const order = isMarket ? '市價' : '掛單';
       pending.set(id, `${pair} · ${order}${direction} · ${job.stratLabel} · 1:${rr} · 72h ${job.wr72.toFixed(1)}%`);
     }
   }
-  console.log(`Fetched ${candles.size}/${required.size} candle series. New signals: ${pending.size}.`);
-  if (!dryRun) {
+  console.log(`Fetched ${candles.size}/${required.size} candle series. New Telegram signals: ${pending.size}. Active MT5 signals: ${mt5Signals.length}.`);
+  if (mt5OutPath) {
+    const feed = {
+      version: 1,
+      generatedAt: asOf,
+      snapshotCutoff: snapshot.cutoff ?? null,
+      minWinRate,
+      style: 'steady',
+      eligibleCount: plan.primary.length,
+      signals: mt5Signals,
+    };
+    fs.writeFileSync(mt5OutPath, JSON.stringify(feed, null, 2) + '\n');
+  }
+  if (!dryRun && !mt5Only) {
     const heading = 'FX-analysis · 5 分 K 新訊號';
     const entries = [...pending];
     for (let offset = 0; offset < entries.length; offset += 25) {
@@ -143,14 +187,50 @@ async function scan(snapshotPath, statePath, dryRun) {
   if (candles.size < required.size) throw new Error('Some candle series could not be loaded.');
 }
 
+function loadMacroEvents() {
+  try {
+    const raw = fs.readFileSync(path.join(root, 'economic-calendar.json'), 'utf8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed?.events) ? parsed.events : [];
+  } catch {
+    return [];
+  }
+}
+
+function eventAffectsPair(ev, pair) {
+  const p = String(pair || '').toUpperCase();
+  if (p === 'XAU/USD' || p === 'XAG/USD') {
+    return ev.currency === 'USD' || ev.category === 'rate';
+  }
+  const [base, quote] = p.split('/');
+  return Boolean(ev.currency && (ev.currency === base || ev.currency === quote));
+}
+
+function getNewsPause(events, pair, nowSec) {
+  const halfHour = 30 * 60;
+  let latest = null;
+  for (const ev of events) {
+    if (ev.impact !== 'high' || !Number.isFinite(ev.timestamp)) continue;
+    if (!eventAffectsPair(ev, pair)) continue;
+    if (nowSec >= ev.timestamp - halfHour && nowSec < ev.timestamp + halfHour) {
+      if (!latest || ev.timestamp > latest.timestamp) latest = ev;
+    }
+  }
+  if (!latest) return null;
+  return `${latest.currency} ${latest.titleZh || latest.title || 'High Impact News'}`;
+}
+
 async function main() {
-  const [mode, snapshotPath, statePath] = process.argv.slice(2);
+  const [mode, snapshotPath, statePath, mt5OutPath] = process.argv.slice(2);
   if (mode === 'test') {
     await sendMessage('FX-analysis GitHub Actions 鎖屏通知測試');
     console.log('Telegram accepted the test message.');
   } else {
-    assert(['scan', 'dry-run'].includes(mode), 'Expected scan, dry-run or test.');
-    await scan(snapshotPath, statePath, mode === 'dry-run');
+    assert(['scan', 'dry-run', 'mt5-feed'].includes(mode), 'Expected scan, dry-run, mt5-feed or test.');
+    await scan(snapshotPath, statePath, mode === 'dry-run', {
+      mt5OutPath: mt5OutPath || process.env.MT5_SIGNALS_PATH || '',
+      mt5Only: mode === 'mt5-feed',
+    });
   }
 }
 
