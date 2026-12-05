@@ -1,7 +1,7 @@
 {
   "version": 1,
-  "generatedAt": 1796448919,
-  "cutoff": 1796448600,
+  "generatedAt": 1796449099,
+  "cutoff": 1796448900,
   "provider": "OANDA（TradingView）／Bitstamp",
   "latestBars": {
     "USD/JPY": 1796421600,
@@ -40,7 +40,7 @@
     "USD/ZAR": 1796421600,
     "XAU/USD": 1796421600,
     "XAG/USD": 1796421600,
-    "BTC/USD": 1796448600,
+    "BTC/USD": 1796448900,
     "BR/USD": 1796421600,
     "XNG/USD": 1796421600,
     "XTI/USD": 1796421600
@@ -6182,12 +6182,12 @@
           "netR": -3.8176
         },
         "11": {
-          "filled": 9,
-          "closed": 8,
+          "filled": 8,
+          "closed": 7,
           "open": 1,
           "wins": 3,
-          "net": -0.012797,
-          "netR": -0.9176
+          "net": -0.004924,
+          "netR": 0.1431
         },
         "12": {
           "filled": 7,
@@ -10920,12 +10920,12 @@
           "netR": 2.8822
         },
         "11": {
-          "filled": 16,
-          "closed": 16,
+          "filled": 15,
+          "closed": 15,
           "open": 0,
-          "wins": 9,
-          "net": 1.818289,
-          "netR": 5.6132
+          "wins": 8,
+          "net": 1.671698,
+          "netR": 4.203
         },
         "12": {
           "filled": 10,
@@ -17087,12 +17087,12 @@
             "netR": -3.2989
           },
           "11": {
-            "filled": 10,
-            "closed": 10,
+            "filled": 9,
+            "closed": 9,
             "open": 0,
             "wins": 4,
-            "net": -0.034495,
-            "netR": -2.5866
+            "net": -0.026621,
+            "netR": -1.526
           },
           "12": {
             "filled": 7,
@@ -21825,12 +21825,12 @@
             "netR": -1.2103
           },
           "11": {
-            "filled": 19,
-            "closed": 19,
+            "filled": 18,
+            "closed": 18,
             "open": 0,
-            "wins": 12,
-            "net": 1.52503,
-            "netR": 3.9918
+            "wins": 11,
+            "net": 1.430411,
+            "netR": 3.0815
           },
           "12": {
             "filled": 10,
@@ -27991,12 +27991,12 @@
             "netR": -5.3212
           },
           "11": {
-            "filled": 9,
-            "closed": 8,
+            "filled": 8,
+            "closed": 7,
             "open": 1,
             "wins": 3,
-            "net": 0.001202,
-            "netR": 0.5824
+            "net": 0.009075,
+            "netR": 1.6431
           },
           "12": {
             "filled": 6,
@@ -38895,12 +38895,12 @@
             "netR": -8.5484
           },
           "11": {
-            "filled": 9,
-            "closed": 8,
+            "filled": 8,
+            "closed": 7,
             "open": 1,
             "wins": 2,
-            "net": 0.012538,
-            "netR": -0.4176
+            "net": 0.020411,
+            "netR": 0.6431
           },
           "12": {
             "filled": 6,
@@ -49799,12 +49799,12 @@
             "netR": -1.9971
           },
           "11": {
-            "filled": 10,
-            "closed": 9,
+            "filled": 9,
+            "closed": 8,
             "open": 1,
             "wins": 3,
-            "net": -0.029228,
-            "netR": -2.561
+            "net": -0.021355,
+            "netR": -1.5003
           },
           "12": {
             "filled": 7,
@@ -54537,12 +54537,12 @@
             "netR": 0.8822
           },
           "11": {
-            "filled": 17,
-            "closed": 17,
+            "filled": 16,
+            "closed": 16,
             "open": 0,
-            "wins": 10,
-            "net": 1.502713,
-            "netR": 5.0424
+            "wins": 9,
+            "net": 1.37691,
+            "netR": 3.8321
           },
           "12": {
             "filled": 10,
@@ -60703,12 +60703,12 @@
             "netR": -3.8176
           },
           "11": {
-            "filled": 9,
-            "closed": 8,
+            "filled": 8,
+            "closed": 7,
             "open": 1,
             "wins": 3,
-            "net": -0.012797,
-            "netR": -0.9176
+            "net": -0.004924,
+            "netR": 0.1431
           },
           "12": {
             "filled": 7,
@@ -65441,12 +65441,12 @@
             "netR": 2.8822
           },
           "11": {
-            "filled": 16,
-            "closed": 16,
+            "filled": 15,
+            "closed": 15,
             "open": 0,
-            "wins": 9,
-            "net": 1.818289,
-            "netR": 5.6132
+            "wins": 8,
+            "net": 1.671698,
+            "netR": 4.203
           },
           "12": {
             "filled": 10,
@@ -71607,12 +71607,12 @@
             "netR": -5.9212
           },
           "11": {
-            "filled": 9,
-            "closed": 8,
+            "filled": 8,
+            "closed": 7,
             "open": 1,
             "wins": 3,
-            "net": -0.007198,
-            "netR": -0.3176
+            "net": 0.000675,
+            "netR": 0.7431
           },
           "12": {
             "filled": 6,
@@ -76345,12 +76345,12 @@
             "netR": 0.752
           },
           "11": {
-            "filled": 15,
-            "closed": 15,
+            "filled": 14,
+            "closed": 14,
             "open": 0,
-            "wins": 7,
-            "net": 1.232723,
-            "netR": 3.0876
+            "wins": 6,
+            "net": 1.065342,
+            "netR": 1.4773
           },
           "12": {
             "filled": 10,
