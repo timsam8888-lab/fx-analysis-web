@@ -5,7 +5,11 @@ export async function readRecentReplayIndex() {
   const response = await fetch(base + 'index.json', { cache: 'no-cache', signal: AbortSignal.timeout(9000) });
   if (!response.ok) return { weeks: [] };
   const payload = await response.json();
-  return { weeks: Array.isArray(payload.weeks) ? payload.weeks.filter(key => /^\d{4}-\d{2}-\d{2}$/.test(key)) : [], latest: payload.latest };
+  return {
+    weeks: Array.isArray(payload.weeks) ? payload.weeks.filter(key => /^\d{4}-\d{2}-\d{2}$/.test(key)) : [],
+    latest: payload.latest,
+    coverage: payload.coverage,
+  };
 }
 
 async function loadWeek(key) {

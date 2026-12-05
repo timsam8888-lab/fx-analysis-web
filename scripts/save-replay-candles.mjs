@@ -55,6 +55,7 @@ for (const [key, symbols] of batches) {
   if (changed) replaceFile(file, gzipSync(JSON.stringify(saved)));
 }
 const weeks = [];
+const coverage = {};
 let latest = 0;
 for (const file of readdirSync(destination).sort()) {
   if (!/^\d{4}-\d{2}-\d{2}\.json\.gz$/.test(file)) continue;
@@ -65,6 +66,13 @@ for (const file of readdirSync(destination).sort()) {
   }
   weeks.push(key);
   const saved = JSON.parse(gunzipSync(readFileSync(join(destination, file))));
-  for (const rows of Object.values(saved)) latest = Math.max(latest, rows.at(-1)?.[0] ?? 0);
+  for (const [symbol, rows] of Object.entries(saved)) {
+    if (!rows.length) continue;
+    const first = rows[0][0];
+    const last = rows.at(-1)[0];
+    const previous = coverage[symbol] ?? [first, last];
+    coverage[symbol] = [Math.min(first, previous[0]), Math.max(last, previous[1])];
+    latest = Math.max(latest, last);
+  }
 }
-replaceFile(join(destination, 'index.json'), JSON.stringify({ weeks, latest }) + '\n');
+replaceFile(join(destination, 'index.json'), JSON.stringify({ weeks, latest, coverage }) + '\n');

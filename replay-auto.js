@@ -221,10 +221,26 @@
     $('end').value = endDate;
     $('start').value = new Date(Date.parse(endDate) - 6 * day * 1000).toISOString().slice(0, 10);
   }
+  function showArchiveCoverage(coverage) {
+    const names = { 外匯: '外匯', 貴金屬: '貴金屬', 能源: '能源', 加密貨幣: 'BTC' };
+    const groups = Object.entries(names).map(([label, name]) => {
+      const rows = instrumentGroups.find(([group]) => group === label)?.[1] ?? [];
+      const ranges = rows.map(([pair]) => coverage?.[pair.replace('/', '')]);
+      if (!ranges.length || !ranges.every(range => Array.isArray(range) && range.length === 2 && range.every(Number.isFinite))) {
+        return `${name} 資料不足`;
+      }
+      const from = Math.max(...ranges.map(range => range[0]));
+      const to = Math.min(...ranges.map(range => range[1]));
+      return from <= to ? `${name} ${clock(from).slice(0, 10)}～${clock(to).slice(0, 10)}` : `${name} 無共同區間`;
+    });
+    $('archive-coverage').textContent = `近期五分 K 各類商品共同涵蓋日期（台灣時間）｜${groups.join(' · ')}`;
+  }
+
   async function fillDefaultRange() {
     try {
-      const { readRecentReplayIndex } = await import('./replay-recent.mjs?v=20261205');
-      const { latest } = await readRecentReplayIndex();
+      const { readRecentReplayIndex } = await import('./replay-recent.mjs?v=20261205coverage');
+      const { latest, coverage } = await readRecentReplayIndex();
+      showArchiveCoverage(coverage);
       if (Number.isFinite(latest) && latest > 0) {
         defaultDates(clock(latest).slice(0, 10));
         return;
@@ -235,7 +251,11 @@
         defaultDates(bars.at(-1).time);
         return;
       }
-    } catch { /* Let the user choose a date even if the indexes are unavailable. */ }
+    } catch {
+      if ($('archive-coverage').textContent.endsWith('載入中…')) {
+        $('archive-coverage').textContent = '近期五分 K 日期範圍暫時無法取得。';
+      }
+    }
     defaultDates(clock(Date.now() / 1000).slice(0, 10));
   }
   void fillDefaultRange();
