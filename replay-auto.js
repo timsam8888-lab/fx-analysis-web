@@ -184,7 +184,7 @@
       token = localStorage.getItem('fx_oanda_token')?.trim();
       live = localStorage.getItem('fx_oanda_env') === 'live';
     } catch { /* Optional browser settings may be unavailable. */ }
-    worker = new Worker('./replay-rotation-worker.js?v=20261205ratios');
+    worker = new Worker('./replay-rotation-worker.js?v=20261205warmup');
     worker.onmessage = ({ data }) => {
       if (data.progress) {
         $('load-status').textContent = `已處理 ${data.progress.done}／${data.progress.total} 個商品…`;
@@ -244,6 +244,7 @@
   }
   function showArchiveCoverage(coverage) {
     const names = { 外匯: '外匯', 貴金屬: '貴金屬', 能源: '能源', 加密貨幣: 'BTC' };
+    const readyDates = [];
     const groups = Object.entries(names).map(([label, name]) => {
       const rows = instrumentGroups.find(([group]) => group === label)?.[1] ?? [];
       const ranges = rows.map(([pair]) => coverage?.[pair.replace('/', '')]);
@@ -252,9 +253,12 @@
       }
       const from = Math.max(...ranges.map(range => range[0]));
       const to = Math.min(...ranges.map(range => range[1]));
+      if (from + 3 * day <= to) readyDates.push(`${name} ${stamp(from + 3 * day)}`);
       return from <= to ? `${name} ${clock(from).slice(0, 10)}～${clock(to).slice(0, 10)}` : `${name} 無共同區間`;
     });
     $('archive-coverage').textContent = `近期五分 K 各類商品共同涵蓋日期（台灣時間）｜${groups.join(' · ')}`;
+    $('archive-warmup').textContent = `以近期資料庫計算，智慧輪動需要前 72 小時行情。各類共同可評估起點約為：${readyDates.join(' · ')}。實際仍依商品交易時段和行情完整度而定。`;
+    $('archive-warmup').hidden = !readyDates.length;
   }
 
   async function fillDefaultRange() {

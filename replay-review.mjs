@@ -136,7 +136,7 @@ async function reviewPair(pair, { start, end, style, timeline, targets }, tools)
   if (!periodBars.length) return { ...coverage, reason: source.reason || '區間內無五分 K' };
 
   const warmupEnd = Math.max(bars[0].time + 72 * 3600, (bars[205]?.time ?? Infinity) + step);
-  if (periodBars.at(-1).time < warmupEnd) return { ...coverage, reason: '資料不足以重建前 72 小時' };
+  if (periodBars.at(-1).time + step < warmupEnd) return { ...coverage, strategyStart: warmupEnd, reason: '有 K 線，但前 72 小時行情不足' };
   const peerBars = peerSource.bars.filter(bar => bar.time >= warmStart && bar.time + step <= end);
   const strategyIds = tools.strategyGroups.all.filter(id => id !== 4 || peerBars.length > 0);
   const books = strategyIds.flatMap(id => targets.map(rr => readTrades(id, rr, pair, bars, peerBars, tools)));
