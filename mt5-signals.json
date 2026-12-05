@@ -1,28 +1,9 @@
 {
   "version": 1,
-  "generatedAt": 1796490948,
-  "snapshotCutoff": 1796488500,
+  "generatedAt": 1796493550,
+  "snapshotCutoff": 1796491500,
   "minWinRate": 75,
   "style": "steady",
-  "eligibleCount": 24,
-  "signals": [
-    {
-      "id": "BTC/USD|5m|mbb-bear|1796490600|1",
-      "pair": "BTC/USD",
-      "side": "sell",
-      "orderType": "market",
-      "stratId": 12,
-      "stratLabel": "方案十二 · 布林盤整",
-      "rr": 1,
-      "entry": 43067.61,
-      "sl": 43656.35174748714,
-      "tp": 42478.86825251286,
-      "formedAt": 1796490600,
-      "expiresAt": 1796491200,
-      "wr72": 77.8,
-      "netR72": 4.82,
-      "newsPaused": false,
-      "newsReason": ""
-    }
-  ]
+  "eligibleCount": 18,
+  "signals": []
 }
