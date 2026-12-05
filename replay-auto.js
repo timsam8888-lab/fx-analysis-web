@@ -203,6 +203,13 @@
   });
   $('back').addEventListener('click', () => { pause(); setCursor(cursor - step); });
   $('next').addEventListener('click', () => { pause(); setCursor(cursor + step); });
+  document.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+      || $('clock-controls').hidden || event.target.isContentEditable || event.target.closest?.('input, select, textarea')) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    $(event.key === 'ArrowLeft' ? 'back' : 'next').click();
+  });
   $('play').addEventListener('click', () => {
     if (timer) { pause(); return; }
     $('play').textContent = '暫停';

@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="./replay-auto.css?v=20261205cards">
   <script defer src="./instruments.js?v=20261205timeline"></script>
   <script defer src="./daily-rotation.js?v=20261205timeline"></script>
-  <script defer src="./replay-auto.js?v=20261205cards"></script>
+  <script defer src="./replay-auto.js?v=20261205arrows"></script>
 </head>
 <body>
   <header class="top">
@@ -25,9 +25,9 @@
       <fieldset id="clock-controls" hidden>
         <legend>覆盤時間（台灣）</legend>
         <div class="clock">
-          <button id="back" type="button" aria-label="向前回推五分鐘">−5 分</button>
+          <button id="back" type="button" aria-label="往回五分鐘" aria-keyshortcuts="ArrowLeft" title="鍵盤左鍵">← 5 分</button>
           <button id="play" type="button">播放</button>
-          <button id="next" type="button" aria-label="往後前進五分鐘">＋5 分</button>
+          <button id="next" type="button" aria-label="往前五分鐘" aria-keyshortcuts="ArrowRight" title="鍵盤右鍵">5 分 →</button>
           <label>跳到 <input type="datetime-local" id="jump" step="300"></label>
           <label>播放步長
             <select id="speed"><option value="5">5 分</option><option value="15">15 分</option><option value="60">1 小時</option></select>
