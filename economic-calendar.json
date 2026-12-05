@@ -1,7 +1,7 @@
 {
-  "updatedAt": "2026-12-04T19:24:34.516Z",
-  "rangeFrom": "2026-11-27T00:00:00.000Z",
-  "rangeTo": "2026-12-29T23:59:59.999Z",
+  "updatedAt": "2026-12-05T01:43:46.943Z",
+  "rangeFrom": "2026-11-28T00:00:00.000Z",
+  "rangeTo": "2026-12-30T23:59:59.999Z",
   "count": 69,
   "events": [
     {
@@ -375,7 +375,7 @@
       "titleEn": "Core Inflation Rate MoM Final",
       "titleZh": "墨西哥核心 CPI 通膨月增率",
       "previous": "0.34%",
-      "forecast": null,
+      "forecast": "0.06%",
       "actual": null,
       "affectsMetals": false
     },
