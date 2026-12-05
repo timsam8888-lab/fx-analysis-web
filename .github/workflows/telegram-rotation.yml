@@ -84,7 +84,7 @@ jobs:
               cp "$MT5_OUT" "$RUNNER_TEMP/strategy-data-mt5/mt5-signals.json"
               (
                 cd "$RUNNER_TEMP/strategy-data-mt5"
-                if git diff --quiet -- mt5-signals.json; then
+                if [[ -z "$(git status --porcelain -- mt5-signals.json)" ]]; then
                   exit 0
                 fi
                 git config user.name "github-actions[bot]"
