@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="FX-analysis TradingView 風格歷史 K 線覆盤室：剪刀點圖選起點、畫線與多空部位尺工具、市價／限價模擬下單、移至保本、部分平倉與資金曲線績效分析。">
   <title>歷史覆盤室 · FX-analysis Replay Studio</title>
-  <link rel="stylesheet" href="./replay.css?v=20261203rotation">
+  <link rel="stylesheet" href="./replay.css?v=20261205date">
   <script defer src="./instruments.js?v=20261204btc"></script>
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261204btc"></script>
   <script defer src="./daily-rotation.js?v=20261204btc"></script>
-  <script defer src="./replay.js?v=20261204btc"></script>
+  <script defer src="./replay.js?v=20261205date"></script>
 </head>
 <body>
   <div class="tv-app" id="tv-app">
@@ -55,6 +55,7 @@
           </div>
         </div>
         <button type="button" id="rp-pick-top" class="tv-btn tv-btn-accent" title="在圖表上點擊任一根 K 線作為覆盤起點 (剪刀工具)">✂ 選起點</button>
+        <button type="button" id="rp-date-jump" class="tv-btn" aria-haspopup="dialog" disabled>跳到日期</button>
         <button type="button" id="rp-load-more" class="tv-btn" title="往前補載更早的歷史 K 棒">＋更早 K 棒</button>
       </div>
 
@@ -398,5 +399,21 @@
       </aside>
     </div>
   </div>
+  <dialog id="rp-date-dialog" class="tv-date-dialog" aria-labelledby="rp-date-title">
+    <form id="rp-date-form">
+      <h2 id="rp-date-title">跳到覆盤日期</h2>
+      <label class="tv-field" for="rp-date-input">
+        <span>日期（與圖表時區相同）</span>
+        <input id="rp-date-input" type="date" required>
+      </label>
+      <p id="rp-date-range"></p>
+      <p>從所選日期的第一根可用 K 棒開始。遇休市會順延，並重置本次模擬帳戶的持倉、掛單與交易紀錄。</p>
+      <p id="rp-date-error" role="status" hidden></p>
+      <div class="tv-date-actions">
+        <button type="button" id="rp-date-cancel" class="tv-btn">取消</button>
+        <button type="submit" class="tv-btn tv-btn-accent">跳到日期並開始覆盤</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

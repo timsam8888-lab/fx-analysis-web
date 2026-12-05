@@ -123,6 +123,7 @@
     loading: false,
     loadingEarlier: false,
     historyExhausted: false,
+    historyNote: '',
     archive: null,
 
     // Tools & Drawings
@@ -179,6 +180,10 @@
   const indMenu = $('rp-ind-menu');
   const pickTopBtn = $('rp-pick-top');
   const loadMoreBtn = $('rp-load-more');
+  const dateJumpBtn = $('rp-date-jump');
+  const dateDialog = $('rp-date-dialog');
+  const dateInput = $('rp-date-input');
+  const dateError = $('rp-date-error');
   const resetViewBtn = $('rp-reset-view');
   const toggleRightBtn = $('rp-toggle-right');
   const themeBtn = $('rp-theme-btn');
@@ -633,6 +638,7 @@
 
   function syncHistoryControls() {
     loadMoreBtn.disabled = state.loading || state.loadingEarlier || !state.fullBars.length || state.historyExhausted;
+    dateJumpBtn.disabled = state.loading || state.loadingEarlier || !state.fullBars.length;
     loadMoreBtn.textContent = state.loadingEarlier ? '載入中…' : (state.historyExhausted ? '已達來源上限' : '＋更早 K 棒');
     prevBtn.disabled = state.loading || !state.fullBars.length || (state.replayIdx <= 1 && (state.loadingEarlier || state.historyExhausted));
   }
@@ -658,7 +664,7 @@
   function updateHistoryStatus(note) {
     const earliest = state.fullBars[0];
     hudStatus.textContent = earliest
-      ? `${note} · 最早 ${formatTime(earliest.time)} · 共 ${state.fullBars.length} 根`
+      ? `${note} · 已載入 ${formatTime(earliest.time)} ～ ${formatTime(state.fullBars.at(-1).time)} · 共 ${state.fullBars.length} 根`
       : note;
   }
 
@@ -679,6 +685,7 @@
     state.loadingEarlier = false;
     state.historyExhausted = false;
     state.archive = null;
+    state.historyNote = sourceName;
     syncHistoryControls();
     hudStatus.textContent = `正在載入 ${pair}（${INTERVAL_META[interval].label}）歷史 K 線…`;
     let loaded = [];
@@ -720,6 +727,7 @@
     state.loading = false;
     resetAccount(false);
     renderReplayFrame({ fit: true });
+    state.historyNote = notice;
     updateHistoryStatus(notice);
     autoFillSlTpFromAtr();
     updateOrderCalc();
@@ -759,7 +767,7 @@
       sliderEl.max = String(state.fullBars.length);
       renderReplayFrame();
       if (range) chart.timeScale().setVisibleLogicalRange({ from: range.from + addCount, to: range.to + addCount });
-      updateHistoryStatus(cryptoInstruments[pair] && (source === 'archive' || source === 'live') ? 'Bitstamp 歷史資料' : sourceEl.selectedOptions[0].textContent);
+      updateHistoryStatus(state.historyNote);
       showToast(`已往前補載 ${addCount} 根 K 棒`);
       return addCount;
     } catch {
@@ -771,6 +779,73 @@
         syncHistoryControls();
       }
     }
+  }
+
+  function findBarOnOrAfter(bars, time) {
+    let low = 0;
+    let high = bars.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if (bars[mid].time < time) low = mid + 1;
+      else high = mid;
+    }
+    return low;
+  }
+
+  function dateJumpBars() {
+    return state.archive?.get(state.pair) ?? state.fullBars;
+  }
+
+  function openDateJump() {
+    const bars = dateJumpBars();
+    if (!bars.length || state.loading || state.loadingEarlier) return;
+    stopPlay();
+    dateInput.min = formatTime(bars[0].time).slice(0, 10);
+    dateInput.max = formatTime(bars.at(-1).time).slice(0, 10);
+    dateInput.value = formatTime(state.fullBars[state.replayIdx - 1]?.time).slice(0, 10);
+    $('rp-date-range').textContent = `可選日期 ${dateInput.min} ～ ${dateInput.max}`;
+    dateError.hidden = true;
+    dateDialog.showModal();
+  }
+
+  function jumpToDate(event) {
+    event.preventDefault();
+    if (state.loading || state.loadingEarlier || !dateInput.reportValidity()) return;
+    const date = dateInput.value;
+    const time = INTERVAL_META[state.interval].intraday ? Date.parse(`${date}T00:00:00`) / 1000 : date;
+    const bars = dateJumpBars();
+    const target = findBarOnOrAfter(bars, time);
+    if (target === bars.length) {
+      dateError.textContent = '所選日期之後沒有可用的 K 棒。';
+      dateError.hidden = false;
+      return;
+    }
+
+    const bar = bars[target];
+    if (bars !== state.fullBars) {
+      const first = Math.max(0, target - HISTORY_PAGE_SIZE);
+      state.fullBars = bars.slice(first);
+      state.historyExhausted = first === 0;
+      const peer = [...state.archive.entries()].find(([pair]) => pair !== state.pair)?.[1] ?? [];
+      const peerFirst = Math.max(0, findBarOnOrAfter(peer, state.fullBars[0].time) - 1);
+      state.peerBars = peer.slice(peerFirst);
+      sliderEl.max = String(state.fullBars.length);
+    }
+    const index = findBarOnOrAfter(state.fullBars, bar.time) + 1;
+    state.startIdx = index;
+    state.replayIdx = index;
+    state.seenSignalKeys.clear();
+    state.detectedSignals = [];
+    state.slTpManual = false;
+    ordEntryEl.value = '';
+    setTool('cursor');
+    resetAccount(false);
+    renderReplayFrame({ fit: true });
+    autoFillSlTpFromAtr();
+    updateOrderCalc();
+    updateHistoryStatus(state.historyNote);
+    dateDialog.close();
+    showToast(`已從 ${formatTime(bar.time)} 開始覆盤`);
   }
 
   // Rendering Chart & Indicators
@@ -2108,6 +2183,9 @@
   pickTopBtn.addEventListener('click', () => setTool(state.tool === 'scissors' ? 'cursor' : 'scissors'));
   pickBarBtn.addEventListener('click', () => setTool(state.tool === 'scissors' ? 'cursor' : 'scissors'));
   loadMoreBtn.addEventListener('click', () => void loadEarlierBars());
+  dateJumpBtn.addEventListener('click', openDateJump);
+  $('rp-date-form').addEventListener('submit', jumpToDate);
+  $('rp-date-cancel').addEventListener('click', () => dateDialog.close());
   resetViewBtn.addEventListener('click', () => chart.timeScale().fitContent());
   toggleRightBtn.addEventListener('click', () => {
     rightPanel.hidden = !rightPanel.hidden;
@@ -2245,9 +2323,11 @@
 
   // Keyboard Shortcuts
   document.addEventListener('keydown', (ev) => {
+    if (dateDialog.open) return;
     const tag = document.activeElement?.tagName;
     if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
     if (ev.code === 'Space') {
+      if (document.activeElement === dateJumpBtn) return;
       ev.preventDefault();
       togglePlay();
     } else if (ev.key === 'ArrowRight') {
