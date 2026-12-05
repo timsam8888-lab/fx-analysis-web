@@ -2,7 +2,7 @@
 .phone-view :is(
   .layout-menu-wrap,
   .desktop-phone-link,
-  .header-right :is(#guide-open, #header-replay-link, a[href="#strategy-leaderboard"]),
+  .header-right :is(#guide-open, #header-auto-replay-link, a[href="#strategy-leaderboard"]),
   #strategy-leaderboard,
   .legacy-scans,
   .basic-scan,

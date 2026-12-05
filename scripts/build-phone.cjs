@@ -15,7 +15,7 @@ function replace(html, search, replacement) {
 let phone = replace(source, '<title>FX-analysis</title>', [
   '<base href="../">',
   '  <title>FX-analysis 手機版</title>',
-  '  <link rel="stylesheet" href="./FX-analysis-phone/phone.css?v=2">',
+  '  <link rel="stylesheet" href="./FX-analysis-phone/phone.css?v=3">',
 ].join('\n'));
 phone = replace(phone, '</head>', [
   '  <link rel="canonical" href="https://timsam8888-lab.github.io/fx-analysis-web/FX-analysis-phone/">',
