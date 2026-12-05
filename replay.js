@@ -2318,11 +2318,13 @@
   });
   $('rp-review-close').addEventListener('click', () => reviewDialog.close());
 
-  function renderReplayReview(result, categoryLabel) {
+  function renderReplayReview(result) {
     const pct = value => `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
-    const timeLabel = slot => `${pad2(slot * 4)}:00–${pad2(slot * 4 + 4)}:00`;
+    const timeLabel = slot => `${pad2(slot)}:00–${pad2(slot + 1)}:00`;
     const bestOf = rows => rows.filter(row => row.closed).sort((a, b) => b.netR - a.netR || b.closed - a.closed)[0];
     const bestSession = bestOf(result.sessions);
+    const bestWinHour = result.sessions.filter(row => row.closed).sort((a, b) =>
+      b.wins / b.closed - a.wins / a.closed || b.closed - a.closed || b.netR - a.netR)[0];
     const bestRatio = bestOf(result.fixed);
     const metrics = row => [
       String(row.closed),
@@ -2345,7 +2347,7 @@
       hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
     });
     const covered = result.products.filter(product => !product.reason);
-    reviewStatus.textContent = `已納入 ${covered.length}／${result.products.length} 個商品 · 智慧輪動：${categoryLabel} · ${result.products.length - covered.length} 個商品缺資料或暖機不足`;
+    reviewStatus.textContent = `已納入 ${covered.length}／${result.products.length} 個商品 · 智慧輪動：全部 12 套 · ${result.products.length - covered.length} 個商品缺資料或暖機不足`;
     $('rp-review-coverage-title').textContent = `查看商品資料涵蓋範圍（${covered.length}／${result.products.length}）`;
     $('rp-review-products').replaceChildren(...result.products.map(product => {
       const dates = Number.isFinite(product.first) ? `${taipei.format(product.first * 1000)} ～ ${taipei.format(product.last * 1000)}` : '';
@@ -2356,10 +2358,22 @@
         product.closed ? `${(100 * product.wins / product.closed).toFixed(1)}%` : '—',
         product.closed ? pct(product.netR) : '—'], false);
     }));
+    $('rp-review-plans').replaceChildren(...result.products.map(product => {
+      const plan = product.closingPlan;
+      if (!plan) return makeRow(product.pair, [product.reason || (product.selectedDay ? '無合格方案' : '結束日無 K 棒'),
+        '—', '—', '—', '—', '—'], false);
+      const precision = digitsOf(product.pair);
+      const prices = key => plan.signals.map(signal => signal[key].toFixed(precision)).join('／') || '—';
+      const detail = plan.signals.map(signal => `${signal.type === 'market' ? '市價' : '掛單'}${signal.dir === 'buy' ? '做多' : '做空'}`).join('／') || '無有效訊號';
+      return makeRow(product.pair, [`方案${rotationStrategyLabels[plan.id]} · 1:${plan.rr} · ${detail} · ${taipei.format(plan.cutoff * 1000)}`,
+        `${(100 * plan.stats.wins / plan.stats.closed).toFixed(1)}%（${plan.stats.closed} 筆）`,
+        pct(plan.stats.netR), prices('entry'), prices('sl'), prices('tp')], false);
+    }));
     const auto = result.auto;
     const notes = [auto.closed ? `自動倍率 ${pct(auto.netR)}（${auto.wins} 勝／${auto.closed} 筆已平倉，合併勝率 ${(100 * auto.wins / auto.closed).toFixed(1)}%，最大回撤 ${auto.drawdownR.toFixed(2)}%）` : '自動倍率在此區間沒有已平倉交易'];
     if (auto.open) notes.push(`期末 ${auto.open} 筆未平倉`);
     if (bestSession) notes.push(`最高報酬時段 ${timeLabel(bestSession.slot)}（${pct(bestSession.netR)}）`);
+    if (bestWinHour) notes.push(`最高勝率時段 ${timeLabel(bestWinHour.slot)}（${(100 * bestWinHour.wins / bestWinHour.closed).toFixed(1)}%，${bestWinHour.closed} 筆）`);
     if (bestRatio) notes.push(`最高報酬固定倍率 1:${bestRatio.rr}（${pct(bestRatio.netR)}）`);
     $('rp-review-summary').textContent = notes.join(' · ');
     $('rp-review-sessions').replaceChildren(...result.sessions.map(row =>
@@ -2383,14 +2397,10 @@
       return;
     }
     const pairs = [...pairEl.options].map(option => option.value).filter(Boolean);
-    const categories = { all: '全部方案', limit: '掛單方案', market: '市價方案' };
-    let category = 'limit';
     let style = 'steady';
     let token;
     let live = false;
     try {
-      const savedCategory = localStorage.getItem('fx_rotation_category_v1');
-      if (Object.hasOwn(categories, savedCategory)) category = savedCategory;
       style = localStorage.getItem('fx_rotation_style_v1') || style;
       token = localStorage.getItem('fx_oanda_token')?.trim();
       live = localStorage.getItem('fx_oanda_env') === 'live';
@@ -2402,10 +2412,10 @@
       reviewWorker = null;
       reviewRun.disabled = reviewStart.disabled = reviewEnd.disabled = false;
       if (error) reviewStatus.textContent = error;
-      else renderReplayReview(result, categories[category]);
+      else renderReplayReview(result);
     }
     try {
-      reviewWorker = new Worker('./replay-rotation-worker.js?v=20261205portfolio');
+      reviewWorker = new Worker('./replay-rotation-worker.js?v=20261205hourly');
       reviewWorker.onmessage = ({ data }) => {
         if (data.progress) {
           reviewStatus.textContent = `已處理 ${data.progress.done}／${data.progress.total} 個商品…`;
@@ -2415,7 +2425,7 @@
       };
       reviewWorker.onerror = () => finish('回顧計算中斷，請再試一次。');
       reviewWorker.postMessage({ id: 'review', review: {
-        pairs, start, end, category, style, archivePairs: [...ARCHIVE_PAIRS], token, live,
+        pairs, start, end, style, archivePairs: [...ARCHIVE_PAIRS], token, live,
       } });
     } catch {
       finish('無法啟動回顧計算，請重新整理後再試。');

@@ -5,7 +5,7 @@ const ratios = [1, 1.3, 1.5, 1.7, 2, 3];
 const hoursList = [24, 48, 72];
 
 const localDayStart = time => Math.floor((time + taipeiOffset) / day) * day - taipeiOffset;
-const entrySlot = time => Math.floor(((time + taipeiOffset) % day) / (4 * 3600));
+const entrySlot = time => Math.floor(((time + taipeiOffset) % day) / 3600);
 
 function summarize(trades) {
   const closes = new Map();
@@ -29,7 +29,7 @@ function summarize(trades) {
 }
 
 function bySession(trades) {
-  return Array.from({ length: 6 }, (_, slot) => ({
+  return Array.from({ length: 24 }, (_, slot) => ({
     slot,
     ...summarize(trades.filter(trade => entrySlot(trade.entryTime) === slot)),
   }));
@@ -72,14 +72,14 @@ function rankSignal(books, cutoff, style) {
   const preferred = style === 'steady' ? [1, 1.3, 1.5] : style === 'aggressive' ? [2, 3] : ratios;
   return books.flatMap(book => {
     const stats = eligibleStats(book.closedTrades, cutoff);
-    return stats ? [{ rr: book.rr, stats, preferred: Number(preferred.includes(book.rr)) }] : [];
+    return stats ? [{ id: book.id, rr: book.rr, stats, preferred: Number(preferred.includes(book.rr)) }] : [];
   }).sort((a, b) => b.stats.wins / b.stats.closed - a.stats.wins / a.stats.closed
     || b.stats.netR - a.stats.netR || b.stats.closed - a.stats.closed || b.preferred - a.preferred
     || b.stats.weightedR - a.stats.weightedR
-    || Number(Number.isInteger(b.rr)) - Number(Number.isInteger(a.rr)) || a.rr - b.rr);
+    || Number(Number.isInteger(b.rr)) - Number(Number.isInteger(a.rr)) || a.rr - b.rr || a.id - b.id);
 }
 
-function firstPerStrategy(trades) {
+function onePositionAtATime(trades) {
   let availableFrom = -Infinity;
   return [...trades].sort((a, b) => a.entryTime - b.entryTime || a.formedTime - b.formedTime)
     .filter(trade => {
@@ -102,10 +102,24 @@ function readTrades(id, rr, pair, bars, peerBars, tools) {
       entryTime: openPosition.entryTime ?? openPosition.fillTime,
     });
   }
-  return { rr, trades, closedTrades };
+  return { id, rr, trades, closedTrades };
 }
 
-async function reviewPair(pair, { start, end, style, category }, tools) {
+function scanBestAtCutoff(pick, pair, bars, peerBars, cutoff, tools) {
+  const options = { ...tools.optionsFor(pair, pick.rr), peerData: peerBars.slice(-500) };
+  const isClosed = tools.cryptoInstruments?.[pair] ? () => false : tools.scanWeekend;
+  const window = bars.slice(-500);
+  const signals = tools.models[pick.id].slice(1).flatMap(scan => {
+    const match = scan(window, step, cutoff, isClosed, options).match;
+    const plan = match?.smcPlan;
+    if (!plan || !['pending', 'fresh-entry'].includes(match.signalStatus)
+      || ![plan.entry, plan.sl, plan.tp].every(Number.isFinite)) return [];
+    return [{ dir: plan.dir, type: plan.orderType, entry: plan.entry, sl: plan.sl, tp: plan.tp }];
+  });
+  return { ...pick, cutoff, signals };
+}
+
+async function reviewPair(pair, { start, end, style }, tools) {
   const warmStart = start - 7 * day;
   const peer = tools.peers[pair];
   const [source, peerSource] = await Promise.all([
@@ -120,33 +134,35 @@ async function reviewPair(pair, { start, end, style, category }, tools) {
   const warmupEnd = Math.max(bars[0].time + 72 * 3600, (bars[205]?.time ?? Infinity) + step);
   if (periodBars.at(-1).time < warmupEnd) return { ...coverage, reason: '資料不足以重建前 72 小時' };
   const peerBars = peerSource.bars.filter(bar => bar.time >= warmStart && bar.time + step <= end);
-  const strategyIds = (tools.strategyGroups[category] ?? tools.strategyGroups.limit)
-    .filter(id => id !== 4 || peerBars.length > 0);
-
+  const strategyIds = tools.strategyGroups.all.filter(id => id !== 4 || peerBars.length > 0);
+  const books = strategyIds.flatMap(id => ratios.map(rr => readTrades(id, rr, pair, bars, peerBars, tools)));
   const auto = [];
   const fixed = ratios.map(() => []);
-  for (const id of strategyIds) {
-    const books = ratios.map(rr => readTrades(id, rr, pair, bars, peerBars, tools));
-    const autoStrategy = [];
-    const rankings = new Map();
-    for (const [index, { rr, trades }] of books.entries()) {
-      for (const trade of trades) {
-        const signalAt = trade.formedTime + step;
-        if (!(signalAt >= Math.max(start, warmupEnd) && signalAt <= trade.entryTime && trade.entryTime + step <= end)) continue;
-        if (!rankings.has(signalAt)) rankings.set(signalAt, rankSignal(books, signalAt, style));
-        const eligible = rankings.get(signalAt);
-        if (!eligible.some(item => item.rr === rr)) continue;
-        fixed[index].push(trade);
-        if (eligible[0]?.rr === rr) autoStrategy.push(trade);
+  const rankings = new Map();
+  for (const book of books) {
+    for (const trade of book.trades) {
+      const signalAt = trade.formedTime + step;
+      if (!(signalAt >= Math.max(start, warmupEnd) && signalAt <= trade.entryTime && trade.entryTime + step <= end)) continue;
+      if (!rankings.has(signalAt)) {
+        const ranked = rankSignal(books, signalAt, style);
+        rankings.set(signalAt, { auto: ranked[0], fixed: ratios.map(rr => ranked.find(pick => pick.rr === rr)) });
       }
+      const ranked = rankings.get(signalAt);
+      const index = ratios.indexOf(book.rr);
+      if (ranked.fixed[index]?.id === book.id) fixed[index].push(trade);
+      if (ranked.auto?.id === book.id && ranked.auto.rr === book.rr) auto.push(trade);
     }
-    auto.push(...firstPerStrategy(autoStrategy));
   }
 
-  return { ...coverage, strategyStart: Math.max(start, warmupEnd), auto, fixed };
+  const cutoff = coverage.last + step;
+  const selectedDay = localDayStart(coverage.last) === end - day;
+  const pick = selectedDay && cutoff >= warmupEnd ? rankSignal(books, cutoff, style)[0] : null;
+  const closingPlan = pick ? scanBestAtCutoff(pick, pair, bars, peerBars, cutoff, tools) : null;
+  return { ...coverage, strategyStart: Math.max(start, warmupEnd), closingPlan, selectedDay,
+    auto: onePositionAtATime(auto), fixed: fixed.map(onePositionAtATime) };
 }
 
-export async function runReplayReview(pairs, { start, end, style, category }, tools, onProgress = () => {}) {
+export async function runReplayReview(pairs, { start, end, style }, tools, onProgress = () => {}) {
   if (!Number.isInteger(start) || !Number.isInteger(end) || end <= start || end - start > 90 * day
     || localDayStart(start) !== start || localDayStart(end) !== end) {
     throw new Error('請選擇 1 到 90 天的日期區間。');
@@ -162,7 +178,7 @@ export async function runReplayReview(pairs, { start, end, style, category }, to
       const pair = wanted[cursor++];
       let product;
       try {
-        product = await reviewPair(pair, { start, end, style, category }, tools);
+        product = await reviewPair(pair, { start, end, style }, tools);
       } catch (error) {
         product = { pair, reason: error.message || '資料暫時無法取得' };
       }

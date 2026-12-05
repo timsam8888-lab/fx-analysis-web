@@ -175,12 +175,12 @@ self.onmessage = async ({ data: { id, cutoff, interval, pair, style, includeWatc
   try {
     if (review) {
       const [{ runReplayReview }, { createReviewSeriesLoader }] = await Promise.all([
-        import('./replay-review.mjs?v=20261205portfolio'),
+        import('./replay-review.mjs?v=20261205hourly'),
         import('./replay-review-data.mjs?v=20261205portfolio'),
       ]);
       const loadSeries = createReviewSeriesLoader(review, { cryptoInstruments, specialInstruments, peers });
       const result = await runReplayReview(review.pairs, review, {
-        models, peers, optionsFor, loadSeries, strategyGroups,
+        models, peers, optionsFor, loadSeries, strategyGroups, cryptoInstruments, scanWeekend,
       }, (done, total) => self.postMessage({ id, progress: { done, total } }));
       self.postMessage({ id, result });
       return;

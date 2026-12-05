@@ -10,7 +10,7 @@
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261204btc"></script>
   <script defer src="./daily-rotation.js?v=20261204btc"></script>
-  <script defer src="./replay.js?v=20261205portfolio"></script>
+  <script defer src="./replay.js?v=20261205hourly"></script>
 </head>
 <body>
   <div class="tv-app" id="tv-app">
@@ -414,13 +414,13 @@
       <label>結束 <input id="rp-review-end" class="tv-pill-select" type="date" required></label>
       <button id="rp-review-run" type="submit" class="tv-btn tv-btn-accent">執行自動回顧</button>
     </form>
-    <p class="tv-rotation-status">日期採台灣時間（最多 90 天）。按訊號形成時的五分 K 重建智慧輪動。近 72 小時至少平倉 3 筆、勝率 ≥75%，24／48 小時淨 R 不低於 0，72 小時淨 R 為正。</p>
+    <p class="tv-rotation-status">日期採台灣時間（最多 90 天）。每個商品於訊號形成時比較全部 12 套方案，選出當時勝率最高的合格方案與倍率。近 72 小時至少平倉 3 筆、勝率 ≥75%，24／48 小時淨 R 不低於 0，72 小時淨 R 為正。</p>
     <p id="rp-review-status" class="tv-rotation-status" role="status"></p>
     <div id="rp-review-output" hidden>
       <p id="rp-review-summary" class="tv-review-summary"></p>
       <div class="tv-review-tables">
         <table class="tv-table">
-          <caption>自動倍率各進場時段（台灣時間）</caption>
+          <caption>自動倍率逐小時進場績效（台灣時間）</caption>
           <thead><tr><th scope="col">進場時段</th><th scope="col">已平倉</th><th scope="col">勝率</th><th scope="col">報酬率</th><th scope="col">平均 R</th></tr></thead>
           <tbody id="rp-review-sessions"></tbody>
         </table>
@@ -430,7 +430,15 @@
           <tbody id="rp-review-ratios"></tbody>
         </table>
       </div>
-      <p class="tv-rotation-status">勝率用合計勝筆除以合計平倉筆數。每筆 1R 固定為起始本金的 1%，可同時持有不同商品或策略。扣網站 Pro 手續費，未計滑價、強平及未平倉損益。</p>
+      <p class="tv-rotation-status">勝率用合計勝筆除以合計平倉筆數。每筆 1R 固定為起始本金的 1%，可同時持有不同商品，每個商品同時只持有一筆。扣網站 Pro 手續費，未計滑價、強平及未平倉損益。</p>
+      <details class="tv-review-coverage" open>
+        <summary>各商品結束日最優方案與有效訊號</summary>
+        <p class="tv-rotation-status">用結束日最後一根已收盤 K 棒評估。只在掃描有有效訊號時顯示實際價位；72 小時淨報酬按每筆 1R 為起始本金 1% 換算。</p>
+        <table class="tv-table">
+          <thead><tr><th scope="col">商品</th><th scope="col">方案與風報比</th><th scope="col">72h 勝率</th><th scope="col">72h 淨報酬</th><th scope="col">進場</th><th scope="col">停損</th><th scope="col">停利</th></tr></thead>
+          <tbody id="rp-review-plans"></tbody>
+        </table>
+      </details>
       <details class="tv-review-coverage">
         <summary id="rp-review-coverage-title">查看商品涵蓋範圍</summary>
         <table class="tv-table">
