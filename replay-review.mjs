@@ -100,6 +100,10 @@ function readTrades(id, rr, pair, bars, peerBars, tools) {
     trades.push({
       formedTime: openPosition.formedTime ?? bars[openPosition.formedIdx]?.time,
       entryTime: openPosition.entryTime ?? openPosition.fillTime,
+      dir: openPosition.dir,
+      entry: openPosition.entry,
+      slPrice: openPosition.initialSl ?? openPosition.slPrice ?? openPosition.sl,
+      tpPrice: openPosition.tpPrice ?? openPosition.tp,
     });
   }
   return { id, rr, trades, closedTrades };
@@ -119,7 +123,7 @@ function scanBestAtCutoff(pick, pair, bars, peerBars, cutoff, tools) {
   return { ...pick, cutoff, signals };
 }
 
-async function reviewPair(pair, { start, end, style }, tools) {
+async function reviewPair(pair, { start, end, style, timeline }, tools) {
   const warmStart = start - 7 * day;
   const peer = tools.peers[pair];
   const [source, peerSource] = await Promise.all([
@@ -150,7 +154,7 @@ async function reviewPair(pair, { start, end, style }, tools) {
       const ranked = rankings.get(signalAt);
       const index = ratios.indexOf(book.rr);
       if (ranked.fixed[index]?.id === book.id) fixed[index].push(trade);
-      if (ranked.auto?.id === book.id && ranked.auto.rr === book.rr) auto.push(trade);
+      if (ranked.auto?.id === book.id && ranked.auto.rr === book.rr) auto.push(timeline ? { ...trade, pair, strategy: book.id, rr: book.rr } : trade);
     }
   }
 
@@ -159,10 +163,11 @@ async function reviewPair(pair, { start, end, style }, tools) {
   const pick = selectedDay && cutoff >= warmupEnd ? rankSignal(books, cutoff, style)[0] : null;
   const closingPlan = pick ? scanBestAtCutoff(pick, pair, bars, peerBars, cutoff, tools) : null;
   return { ...coverage, strategyStart: Math.max(start, warmupEnd), closingPlan, selectedDay,
-    auto: onePositionAtATime(auto), fixed: fixed.map(onePositionAtATime) };
+    auto: onePositionAtATime(auto), fixed: fixed.map(onePositionAtATime),
+    timeline: timeline ? { pair, bars, peerBars, warmupEnd, books: books.map(({ id, rr, closedTrades }) => ({ id, rr, closedTrades })) } : null };
 }
 
-export async function runReplayReview(pairs, { start, end, style }, tools, onProgress = () => {}) {
+export async function runReplayReview(pairs, { start, end, style, timeline = false }, tools, onProgress = () => {}, onTimeline = () => {}) {
   if (!Number.isInteger(start) || !Number.isInteger(end) || end <= start || end - start > 90 * day
     || localDayStart(start) !== start || localDayStart(end) !== end) {
     throw new Error('請選擇 1 到 90 天的日期區間。');
@@ -178,13 +183,14 @@ export async function runReplayReview(pairs, { start, end, style }, tools, onPro
       const pair = wanted[cursor++];
       let product;
       try {
-        product = await reviewPair(pair, { start, end, style }, tools);
+        product = await reviewPair(pair, { start, end, style, timeline }, tools);
       } catch (error) {
         product = { pair, reason: error.message || '資料暫時無法取得' };
       }
-      const { auto: trades, fixed: byRatio, ...coverage } = product;
+      const { auto: trades, fixed: byRatio, timeline: series, ...coverage } = product;
       if (trades) {
         auto.push(...trades);
+        if (series) onTimeline(series);
         byRatio.forEach((rows, index) => fixed[index].push(...rows));
         Object.assign(coverage, summarize(trades));
       }
@@ -199,5 +205,33 @@ export async function runReplayReview(pairs, { start, end, style }, tools, onPro
     fixed: fixed.map((trades, index) => ({ rr: ratios[index], ...summarize(trades), sessions: bySession(trades) })),
     sessions: bySession(auto),
     products,
+    ...(timeline ? { trades: auto.map(trade => ({
+      pair: trade.pair, strategy: trade.strategy, rr: trade.rr, dir: trade.dir,
+      formedTime: trade.formedTime, entryTime: trade.entryTime, exitTime: trade.exitTime,
+      entry: trade.entry, exit: trade.exit, sl: trade.slPrice ?? trade.sl, tp: trade.tpPrice ?? trade.tp,
+      rMultiple: trade.rMultiple, reason: trade.reason,
+    })).sort((a, b) => a.entryTime - b.entryTime || a.pair.localeCompare(b.pair)) } : {}),
   };
+}
+
+export function getTimelinePicks(series, cutoff, style, tools) {
+  const jobs = [];
+  for (const { pair, bars, peerBars, warmupEnd, books } of series) {
+    if (cutoff < warmupEnd) continue;
+    let low = 0;
+    let high = bars.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (bars[middle].time + step <= cutoff) low = middle + 1;
+      else high = middle;
+    }
+    const latest = bars[low - 1];
+    if (!latest || cutoff - latest.time > 2 * step) continue;
+    const pick = rankSignal(books, cutoff, style)[0];
+    if (!pick) continue;
+    // A seek uses only bars that have closed by the visible clock.
+    const peerWindow = peerBars.filter(bar => bar.time + step <= cutoff).slice(-500);
+    jobs.push({ pair, ...scanBestAtCutoff(pick, pair, bars.slice(Math.max(0, low - 500), low), peerWindow, cutoff, tools) });
+  }
+  return jobs.sort((a, b) => b.stats.wins / b.stats.closed - a.stats.wins / a.stats.closed || b.stats.netR - a.stats.netR);
 }

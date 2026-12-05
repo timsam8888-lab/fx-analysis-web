@@ -1,0 +1,197 @@
+'use strict';
+
+(() => {
+  const $ = id => document.getElementById(id);
+  const step = 300;
+  const taipei = 8 * 3600;
+  const day = 86400;
+  const pageSize = 40;
+  const pairs = instrumentGroups.flatMap(([, rows]) => rows.map(([pair]) => pair));
+  const clock = time => new Date((time + taipei) * 1000).toISOString().slice(0, 16);
+  const stamp = time => Number.isFinite(time) ? clock(time).replace('T', ' ') : '—';
+  const pct = value => `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
+  const ratio = (wins, closed) => closed ? `${(100 * wins / closed).toFixed(1)}%` : '—';
+  const num = (value, pair) => Number.isFinite(value)
+    ? value.toFixed(specialInstruments[pair]?.digits ?? (pair === 'XAU/USD' ? 2 : pair === 'XAG/USD' || pair.endsWith('/JPY') ? 3 : 5)) : '—';
+  const title = id => `方案${rotationStrategyLabels[id]}`;
+  let worker;
+  let start;
+  let end;
+  let cursor;
+  let trades = [];
+  let page = 0;
+  let timer;
+  let seekId = 0;
+  let scheduledSeek;
+
+  function fillTable(id, rows, empty, columns) {
+    const body = $(id);
+    const frag = document.createDocumentFragment();
+    if (!rows.length) {
+      const row = document.createElement('tr');
+      const cell = row.insertCell();
+      cell.colSpan = columns;
+      cell.textContent = empty;
+      frag.append(row);
+    }
+    for (const values of rows) {
+      const row = document.createElement('tr');
+      for (const value of values) row.insertCell().textContent = value;
+      frag.append(row);
+    }
+    body.replaceChildren(frag);
+  }
+
+  function paintTrades() {
+    // A market fill is known at the open, while a limit touch needs the bar to close.
+    const all = trades.filter(trade => trade.entryTime + (trade.strategy >= 7 ? 0 : step) <= cursor).reverse();
+    const settled = trade => Number.isFinite(trade.rMultiple) && trade.exitTime + step <= cursor;
+    const closed = all.filter(settled);
+    const wins = closed.filter(trade => trade.rMultiple > 1e-12).length;
+    $('closed').textContent = closed.length;
+    $('winrate').textContent = ratio(wins, closed.length);
+    $('return').textContent = closed.length ? pct(closed.reduce((sum, trade) => sum + trade.rMultiple, 0)) : '—';
+    $('open').textContent = all.length - closed.length;
+
+    const pages = Math.ceil(all.length / pageSize);
+    page = Math.max(0, Math.min(page, pages - 1));
+    fillTable('trades', all.slice(page * pageSize, (page + 1) * pageSize).map(trade => [
+      stamp(trade.entryTime), trade.pair,
+      `${title(trade.strategy)} · 1:${trade.rr} · ${trade.dir === 1 || trade.dir === 'buy' ? '多' : '空'}`,
+      num(trade.entry, trade.pair), num(trade.sl, trade.pair), num(trade.tp, trade.pair),
+      settled(trade) ? `${stamp(trade.exitTime + step)} · ${trade.reason || '已平倉'}` : '持倉中',
+      settled(trade) ? pct(trade.rMultiple) : '—',
+    ]), '截至此時間尚無模擬成交。', 8);
+    $('paging').hidden = pages < 2;
+    $('page-number').textContent = `${page + 1}／${pages}`;
+    $('previous-page').disabled = page === 0;
+    $('next-page').disabled = page + 1 >= pages;
+
+    const hours = Array.from({ length: 24 }, () => ({ wins: 0, closed: 0, net: 0 }));
+    for (const trade of closed) {
+      const bucket = hours[Math.floor(((trade.entryTime + taipei) % day) / 3600)];
+      bucket.closed += 1;
+      bucket.wins += Number(trade.rMultiple > 1e-12);
+      bucket.net += trade.rMultiple;
+    }
+    fillTable('hours', hours.map((bucket, hour) => [
+      `${String(hour).padStart(2, '0')}:00`, `${bucket.wins}／${bucket.closed}`,
+      ratio(bucket.wins, bucket.closed), bucket.closed ? pct(bucket.net) : '—',
+    ]), '', 4);
+  }
+
+  function paintPicks(picks) {
+    $('pick-status').textContent = `${picks.length} 個商品符合輪動條件`;
+    fillTable('picks', picks.flatMap(pick => {
+      const signals = pick.signals.length ? pick.signals : [null];
+      return signals.map(signal => [
+        pick.pair, `${title(pick.id)} · 1:${pick.rr}`,
+        `${ratio(pick.stats.wins, pick.stats.closed)}（${pick.stats.closed} 筆）`,
+        `${pick.stats.netR.toFixed(2)}R`,
+        signal ? `${signal.type === 'market' ? '市價' : '掛單'}${signal.dir === 'buy' ? '多' : '空'}` : '等待訊號',
+        num(signal?.entry, pick.pair), num(signal?.sl, pick.pair), num(signal?.tp, pick.pair),
+      ]);
+    }), '此時無符合條件且有足夠行情的商品。', 8);
+  }
+
+  function setCursor(time) {
+    cursor = Math.max(start, Math.min(end, start + Math.floor((time - start) / step) * step));
+    $('clock').textContent = stamp(cursor);
+    $('jump').value = clock(cursor);
+    $('slider').value = (cursor - start) / step;
+    $('back').disabled = cursor <= start;
+    $('next').disabled = cursor >= end;
+    $('play').disabled = cursor >= end;
+    if (cursor >= end) pause();
+    page = 0;
+    paintTrades();
+    $('pick-status').textContent = '正在重建當時的智慧輪動…';
+    $('picks').replaceChildren();
+    const id = ++seekId;
+    clearTimeout(scheduledSeek);
+    scheduledSeek = setTimeout(() => worker?.postMessage({ id, seek: true, cutoff: cursor }), 85);
+  }
+
+  function pause() {
+    clearInterval(timer);
+    timer = null;
+    $('play').textContent = '播放';
+  }
+
+  $('range-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const rangeStart = Date.parse(`${$('start').value}T00:00:00+08:00`) / 1000;
+    const rangeEnd = Date.parse(`${$('end').value}T00:00:00+08:00`) / 1000 + day;
+    if (!(rangeEnd > rangeStart && rangeEnd - rangeStart <= 90 * day)) {
+      $('load-status').textContent = '請選擇 1 到 90 天的日期區間。';
+      return;
+    }
+    start = rangeStart;
+    end = rangeEnd;
+    pause();
+    clearTimeout(scheduledSeek);
+    worker?.terminate();
+    $('report').hidden = $('clock-controls').hidden = true;
+    $('load-status').textContent = `正在載入 ${pairs.length} 個商品…`;
+    $('run').textContent = '重新載入';
+    let style = 'steady', token, live;
+    try {
+      style = localStorage.getItem('fx_rotation_style_v1') || style;
+      token = localStorage.getItem('fx_oanda_token')?.trim();
+      live = localStorage.getItem('fx_oanda_env') === 'live';
+    } catch { /* Optional browser settings may be unavailable. */ }
+    worker = new Worker('./replay-rotation-worker.js?v=20261205timeline');
+    worker.onmessage = ({ data }) => {
+      if (data.progress) {
+        $('load-status').textContent = `已處理 ${data.progress.done}／${data.progress.total} 個商品…`;
+      } else if (data.result) {
+        trades = data.result.trades;
+        const products = data.result.products;
+        const available = products.filter(product => !product.reason).length;
+        $('load-status').textContent = `已納入 ${available}／${products.length} 個商品。覆盤區間為台灣時間。`;
+        $('coverage-title').textContent = `商品資料涵蓋範圍（${available}／${products.length}）`;
+        fillTable('coverage', products.map(product => [
+          product.pair, product.source || '—', stamp(product.first), stamp(product.last),
+          product.reason || '已納入',
+        ]), '', 5);
+        $('slider').max = (end - start) / step;
+        $('jump').min = clock(start);
+        $('jump').max = clock(end);
+        $('report').hidden = $('clock-controls').hidden = false;
+        setCursor(start);
+      } else if (data.id === seekId && data.cutoff === cursor) {
+        paintPicks(data.picks);
+      } else if (data.error) {
+        const status = data.id === 'load' ? $('load-status') : data.id === seekId ? $('pick-status') : null;
+        if (status) status.textContent = data.error;
+      }
+    };
+    worker.onerror = () => { $('load-status').textContent = '計算中斷，請重新載入覆盤。'; pause(); };
+    worker.postMessage({ id: 'load', review: { pairs, start, end, style, token, live, timeline: true, archivePairs: replayArchivePairs } });
+  });
+
+  $('slider').addEventListener('input', () => { pause(); setCursor(start + Number($('slider').value) * step); });
+  $('jump').addEventListener('change', () => {
+    const time = Date.parse(`${$('jump').value}+08:00`) / 1000;
+    if (Number.isFinite(time)) { pause(); setCursor(time); }
+  });
+  $('back').addEventListener('click', () => { pause(); setCursor(cursor - step); });
+  $('next').addEventListener('click', () => { pause(); setCursor(cursor + step); });
+  $('play').addEventListener('click', () => {
+    if (timer) { pause(); return; }
+    $('play').textContent = '暫停';
+    timer = setInterval(() => setCursor(cursor + Number($('speed').value) * 60), 700);
+  });
+  $('previous-page').addEventListener('click', () => { pause(); page -= 1; paintTrades(); });
+  $('next-page').addEventListener('click', () => { pause(); page += 1; paintTrades(); });
+
+  function defaultDates(endDate) {
+    if ($('start').value || $('end').value) return;
+    $('end').value = endDate;
+    $('start').value = new Date(Date.parse(endDate) - 6 * day * 1000).toISOString().slice(0, 10);
+  }
+  import('./replay-archive.mjs?v=20261203')
+    .then(({ readReplayArchive }) => readReplayArchive('USD/JPY', '1d', new AbortController().signal))
+    .then(bars => defaultDates(bars.at(-1)?.time || clock(Date.now() / 1000).slice(0, 10)))
+    .catch(() => defaultDates(clock(Date.now() / 1000).slice(0, 10)));
+})();

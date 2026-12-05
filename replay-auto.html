@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>自動交易覆盤 · FX-analysis</title>
+  <link rel="stylesheet" href="./replay-auto.css?v=20261205">
+  <script defer src="./instruments.js?v=20261205timeline"></script>
+  <script defer src="./daily-rotation.js?v=20261205timeline"></script>
+  <script defer src="./replay-auto.js?v=20261205"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="shell nav"><a href="./">FX-analysis</a><a href="./replay.html">K 線覆盤室</a></div>
+  </header>
+  <main class="shell">
+    <h1>自動交易覆盤</h1>
+    <section class="panel controls">
+      <form id="range-form">
+        <label>開始日期 <input id="start" type="date" required></label>
+        <label>結束日期 <input id="end" type="date" required></label>
+        <button id="run" class="primary" type="submit">載入覆盤</button>
+      </form>
+      <p id="load-status" role="status">選擇日期區間，載入全部商品的五分 K。日期與時間皆為台灣時間。</p>
+      <fieldset id="clock-controls" hidden>
+        <legend>覆盤時間（台灣）</legend>
+        <div class="clock">
+          <button id="back" type="button" aria-label="向前回推五分鐘">−5 分</button>
+          <button id="play" type="button">播放</button>
+          <button id="next" type="button" aria-label="往後前進五分鐘">＋5 分</button>
+          <label>跳到 <input type="datetime-local" id="jump" step="300"></label>
+          <label>播放步長
+            <select id="speed"><option value="5">5 分</option><option value="15">15 分</option><option value="60">1 小時</option></select>
+          </label>
+        </div>
+        <input id="slider" type="range" min="0" max="1" value="0" step="1" aria-label="覆盤時間軸">
+      </fieldset>
+    </section>
+
+    <div id="report" hidden>
+      <section class="panel">
+        <div class="section-heading"><h2>當時的智慧輪動</h2><output id="clock"></output></div>
+        <p class="note">全部 12 套方案 · 近 72 小時勝率 ≥75%、已平倉 ≥3 筆 · 符合原輪動淨 R 條件</p>
+        <p id="pick-status" class="note" role="status"></p>
+        <div class="scroll"><table>
+          <thead><tr><th>商品</th><th>最優方案／倍率</th><th>72h 勝率</th><th>72h 淨 R</th><th>有效訊號</th><th>進場</th><th>停損</th><th>停利</th></tr></thead>
+          <tbody id="picks"></tbody>
+        </table></div>
+      </section>
+
+      <section class="panel">
+        <h2>逐筆模擬成交</h2>
+        <dl class="metrics">
+          <div><dt>已平倉</dt><dd id="closed">—</dd></div>
+          <div><dt>合併勝率</dt><dd id="winrate">—</dd></div>
+          <div><dt>已實現報酬</dt><dd id="return">—</dd></div>
+          <div><dt>持倉中</dt><dd id="open">—</dd></div>
+        </dl>
+        <p class="note">每筆 1R 為起始本金的 1%，已扣 Pro 手續費。交易依歷史策略模型模擬成交。</p>
+        <div class="scroll"><table>
+          <thead><tr><th>進場時間</th><th>商品</th><th>方案／方向</th><th>進場</th><th>停損</th><th>停利</th><th>平倉時間／狀態</th><th>淨報酬</th></tr></thead>
+          <tbody id="trades"></tbody>
+        </table></div>
+        <div id="paging" class="paging" hidden><button id="previous-page" type="button">上一頁</button><span id="page-number"></span><button id="next-page" type="button">下一頁</button></div>
+      </section>
+
+      <section class="panel">
+        <details>
+          <summary>逐小時勝率（依進場時間）</summary>
+          <div class="scroll"><table>
+            <thead><tr><th>台灣時間</th><th>勝／平倉</th><th>勝率</th><th>淨報酬</th></tr></thead>
+            <tbody id="hours"></tbody>
+          </table></div>
+        </details>
+        <details>
+          <summary id="coverage-title">商品資料涵蓋範圍</summary>
+          <div class="scroll"><table>
+            <thead><tr><th>商品</th><th>來源</th><th>第一根 K 棒</th><th>最後一根 K 棒</th><th>資料狀態</th></tr></thead>
+            <tbody id="coverage"></tbody>
+          </table></div>
+        </details>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

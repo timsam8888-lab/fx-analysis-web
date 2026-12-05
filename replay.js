@@ -62,27 +62,7 @@
     '1d': { label: '1D', stepSec: 86400, intraday: false },
   };
   const OANDA_INTERVALS = { '1m': 'M1', '5m': 'M5', '15m': 'M15', '30m': 'M30', '1h': 'H1', '4h': 'H4', '1d': 'D' };
-  const ARCHIVE_PAIRS = new Set([
-    'USD/JPY', 'GBP/USD', 'USD/CAD', 'AUD/USD', 'USD/CHF', 'AUD/JPY',
-    'GBP/AUD', 'EUR/GBP', 'NZD/USD', 'XAU/USD', 'XAG/USD',
-    'EUR/USD',
-    'AUD/CAD',
-    'AUD/CHF',
-    'AUD/NZD',
-    'CAD/CHF',
-    'CAD/JPY',
-    'CHF/JPY',
-    'EUR/CAD',
-    'EUR/JPY',
-    'EUR/NZD',
-    'GBP/CAD',
-    'GBP/CHF',
-    'GBP/JPY',
-    'GBP/NZD',
-    'NZD/CAD',
-    'NZD/CHF',
-    'NZD/JPY',
-  ]);
+  const ARCHIVE_PAIRS = new Set(replayArchivePairs);
   const HISTORY_PAGE_SIZE = 500;
   let historyRequest;
   let previousRangeFrom;

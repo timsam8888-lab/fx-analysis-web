@@ -171,17 +171,27 @@ async function scanSelected(job, interval, cutoff) {
   return { ready, signals };
 }
 
-self.onmessage = async ({ data: { id, cutoff, interval, pair, style, includeWatch, review } }) => {
+let replayTimeline = null;
+self.onmessage = async ({ data: { id, cutoff, interval, pair, style, includeWatch, review, seek } }) => {
   try {
+    if (seek && replayTimeline) {
+      const { getTimelinePicks } = await import('./replay-review.mjs?v=20261205timeline');
+      const { series, style: timelineStyle, tools } = replayTimeline;
+      self.postMessage({ id, cutoff, picks: getTimelinePicks(series, cutoff, timelineStyle, tools) });
+      return;
+    }
     if (review) {
       const [{ runReplayReview }, { createReviewSeriesLoader }] = await Promise.all([
-        import('./replay-review.mjs?v=20261205hourly'),
+        import('./replay-review.mjs?v=20261205timeline'),
         import('./replay-review-data.mjs?v=20261205portfolio'),
       ]);
       const loadSeries = createReviewSeriesLoader(review, { cryptoInstruments, specialInstruments, peers });
-      const result = await runReplayReview(review.pairs, review, {
-        models, peers, optionsFor, loadSeries, strategyGroups, cryptoInstruments, scanWeekend,
-      }, (done, total) => self.postMessage({ id, progress: { done, total } }));
+      const tools = { models, peers, optionsFor, loadSeries, strategyGroups, cryptoInstruments, scanWeekend };
+      const series = [];
+      const result = await runReplayReview(review.pairs, review, tools,
+        (done, total) => self.postMessage({ id, progress: { done, total } }),
+        item => series.push(item));
+      if (review.timeline) replayTimeline = { series, style: review.style, tools };
       self.postMessage({ id, result });
       return;
     }
