@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "generatedAt": 1796467072,
-  "snapshotCutoff": 1796466600,
+  "generatedAt": 1796470547,
+  "snapshotCutoff": 1796469900,
   "minWinRate": 75,
   "style": "steady",
-  "eligibleCount": 27,
+  "eligibleCount": 26,
   "signals": []
 }
