@@ -146,9 +146,9 @@ function scanBestAtCutoff(pick, pair, bars, peerBars, cutoff, step, tools) {
   return { ...pick, cutoff, signals };
 }
 
-async function reviewPair(pair, { start, end, style, timeline, targets, step }, tools) {
+async function reviewPair(pair, { start, end, style, timeline, targets, step, strategyIds }, tools) {
   const warmStart = start - Math.max(7 * day, Math.ceil(220 * step / day * 1.6) * day);
-  const peer = tools.peers[pair];
+  const peer = strategyIds.includes(4) ? tools.peers[pair] : null;
   const [source, peerSource] = await Promise.all([
     tools.loadSeries(pair, warmStart, end),
     peer ? tools.loadSeries(peer, warmStart, end).catch(() => ({ bars: [] })) : { bars: [] },
@@ -161,8 +161,8 @@ async function reviewPair(pair, { start, end, style, timeline, targets, step }, 
   const warmupEnd = Math.max(bars[0].time + 72 * 3600, (bars[205]?.time ?? Infinity) + step);
   if (periodBars.at(-1).time + step < warmupEnd) return { ...coverage, strategyStart: warmupEnd, reason: step === baseStep ? '有 K 線，但前 72 小時行情不足' : '此週期的歷史 K 棒不足，請試較短週期或其他日期' };
   const peerBars = aggregateReplayBars(peerSource.bars, step).filter(bar => bar.time >= warmStart && bar.time + step <= end);
-  const strategyIds = tools.strategyGroups.all.filter(id => id !== 4 || peerBars.length > 0);
-  const books = strategyIds.flatMap(id => targets.map(rr => readTrades(id, rr, pair, bars, peerBars, step, tools)));
+  const availableIds = strategyIds.filter(id => id !== 4 || peerBars.length > 0);
+  const books = availableIds.flatMap(id => targets.map(rr => readTrades(id, rr, pair, bars, peerBars, step, tools)));
   const auto = [];
   const fixed = targets.map(() => []);
   const rankings = new Map();
@@ -196,13 +196,15 @@ async function reviewPair(pair, { start, end, style, timeline, targets, step }, 
     timeline: timeline ? { pair, bars, peerBars, warmupEnd, outcomes, step, books: books.map(({ id, rr, closedTrades }) => ({ id, rr, closedTrades })) } : null };
 }
 
-export async function runReplayReview(pairs, { start, end, style, timeline = false, selectedRatios = ratios, interval = '5m' }, tools, onProgress = () => {}, onTimeline = () => {}) {
+export async function runReplayReview(pairs, { start, end, style, timeline = false, selectedRatios = ratios, interval = '5m', strategyGroup = 'all' }, tools, onProgress = () => {}, onTimeline = () => {}) {
   if (!Number.isInteger(start) || !Number.isInteger(end) || end <= start || end - start > 90 * day
     || localDayStart(start) !== start || localDayStart(end) !== end) {
     throw new Error('請選擇 1 到 90 天的日期區間。');
   }
   const step = replaySteps[interval];
   if (!step) throw new Error('不支援的覆盤週期。');
+  const strategyIds = Object.hasOwn(tools.strategyGroups, strategyGroup) ? tools.strategyGroups[strategyGroup] : null;
+  if (!strategyIds) throw new Error('不支援的掃描方案。');
   const targets = ratios.filter(rr => selectedRatios.includes(rr));
   if (!targets.length) throw new Error('請至少勾選一種停損停利比。');
   const wanted = [...new Set(pairs)];
@@ -216,7 +218,7 @@ export async function runReplayReview(pairs, { start, end, style, timeline = fal
       const pair = wanted[cursor++];
       let product;
       try {
-        product = await reviewPair(pair, { start, end, style, timeline, targets, step }, tools);
+        product = await reviewPair(pair, { start, end, style, timeline, targets, step, strategyIds }, tools);
       } catch (error) {
         product = { pair, reason: error.message || '資料暫時無法取得' };
       }

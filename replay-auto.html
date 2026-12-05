@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="./replay-auto.css?v=20261205periodfold">
   <script defer src="./instruments.js?v=20261205timeline"></script>
   <script defer src="./daily-rotation.js?v=20261205timeline"></script>
-  <script defer src="./replay-auto.js?v=20261205periods"></script>
+  <script defer src="./replay-auto.js?v=20261205groups"></script>
 </head>
 <body>
   <header class="top">
@@ -27,6 +27,13 @@
             <option value="30m">30 分盤</option>
             <option value="1h">1 小時盤</option>
             <option value="4h">4 小時盤</option>
+          </select>
+        </label>
+        <label>掃描方案
+          <select id="strategy-group">
+            <option value="limit">方案 1～6（掛單）</option>
+            <option value="market">方案 7～12（市價）</option>
+            <option value="all" selected>全部 12 套方案</option>
           </select>
         </label>
         <fieldset class="ratio-options">
@@ -59,7 +66,7 @@
     <div id="report" hidden>
       <details id="rotation-panel" class="panel" open>
         <summary class="section-heading"><span class="rotation-title">當時的智慧輪動</span><output id="clock"></output></summary>
-        <p class="note">全部 12 套方案 · 近 72 小時勝率 ≥75%、已平倉 ≥3 筆 · 符合原輪動淨 R 條件</p>
+        <p class="note"><span id="active-strategy-group">全部 12 套方案</span> · 近 72 小時勝率 ≥75%、已平倉 ≥3 筆 · 符合原輪動淨 R 條件</p>
         <p id="pick-status" class="note" role="status"></p>
         <div id="picks" class="smart-rot-grid"></div>
       </details>

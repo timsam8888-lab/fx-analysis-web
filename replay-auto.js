@@ -171,6 +171,9 @@
       $('load-status').textContent = '請至少勾選一種停損停利比。';
       return;
     }
+    const group = $('strategy-group');
+    const strategyGroup = group.value;
+    const groupLabel = group.selectedOptions[0].textContent;
     const interval = $('interval').value;
     const [periodSeconds, periodLabel] = intervals[interval];
     step = periodSeconds;
@@ -195,15 +198,16 @@
       token = localStorage.getItem('fx_oanda_token')?.trim();
       live = localStorage.getItem('fx_oanda_env') === 'live';
     } catch { /* Optional browser settings may be unavailable. */ }
-    worker = new Worker('./replay-rotation-worker.js?v=20261205periods');
+    worker = new Worker('./replay-rotation-worker.js?v=20261205groups');
     worker.onmessage = ({ data }) => {
       if (data.progress) {
         $('load-status').textContent = `已處理 ${data.progress.done}／${data.progress.total} 個商品…`;
       } else if (data.result) {
         trades = data.result.trades;
+        $('active-strategy-group').textContent = groupLabel;
         const products = data.result.products;
         const available = products.filter(product => !product.reason).length;
-        $('load-status').textContent = `已納入 ${available}／${products.length} 個商品 · ${periodLabel}盤 · 本次倍率 ${selectedRatios.map(rr => `1:${rr}`).join('、')}。`;
+        $('load-status').textContent = `已納入 ${available}／${products.length} 個商品 · ${periodLabel}盤 · ${groupLabel} · 本次倍率 ${selectedRatios.map(rr => `1:${rr}`).join('、')}。`;
         $('coverage-title').textContent = `商品資料涵蓋範圍（${available}／${products.length}）`;
         fillTable('coverage', products.map(product => [
           product.pair, product.source || '—', stamp(product.first), stamp(product.last),
@@ -223,7 +227,7 @@
       }
     };
     worker.onerror = () => { $('load-status').textContent = '計算中斷，請重新載入覆盤。'; pause(); };
-    worker.postMessage({ id: 'load', review: { pairs, start, end, style, token, live, timeline: true, interval, selectedRatios, archivePairs: replayArchivePairs } });
+    worker.postMessage({ id: 'load', review: { pairs, start, end, style, token, live, timeline: true, interval, strategyGroup, selectedRatios, archivePairs: replayArchivePairs } });
   });
 
   $('slider').addEventListener('input', () => { pause(); setCursor(start + Number($('slider').value) * step); });
