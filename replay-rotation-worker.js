@@ -174,10 +174,14 @@ async function scanSelected(job, interval, cutoff) {
 self.onmessage = async ({ data: { id, cutoff, interval, pair, style, includeWatch, review } }) => {
   try {
     if (review) {
-      const { runReplayReview } = await import('./replay-review.mjs?v=20261205review');
-      const result = await runReplayReview(pair, review, {
-        models, peers, optionsFor, readArchive, cryptoInstruments, computeDailyRotation, strategyGroups,
-      });
+      const [{ runReplayReview }, { createReviewSeriesLoader }] = await Promise.all([
+        import('./replay-review.mjs?v=20261205portfolio'),
+        import('./replay-review-data.mjs?v=20261205portfolio'),
+      ]);
+      const loadSeries = createReviewSeriesLoader(review, { cryptoInstruments, specialInstruments, peers });
+      const result = await runReplayReview(review.pairs, review, {
+        models, peers, optionsFor, loadSeries, strategyGroups,
+      }, (done, total) => self.postMessage({ id, progress: { done, total } }));
       self.postMessage({ id, result });
       return;
     }
