@@ -1,4 +1,5 @@
 import { readReplayArchive } from './replay-archive.mjs?v=20261203';
+import { readRecentReplayRange } from './replay-recent.mjs?v=20261205';
 import { fetchCryptoCandles } from './crypto-candles.mjs?v=20261204btc';
 
 const step = 300;
@@ -45,6 +46,7 @@ export function createReviewSeriesLoader({ archivePairs, token, live }, { crypto
   const pairedSymbols = new Set(Object.values(peers));
   const shared = new Map();
   const availableArchives = new Set(archivePairs);
+  let recentRange;
 
   async function load(pair, from, end) {
     if (cryptoInstruments[pair]) {
@@ -53,20 +55,29 @@ export function createReviewSeriesLoader({ archivePairs, token, live }, { crypto
       return { name: 'Bitstamp', bars };
     }
 
-    let archive = [];
-    if (availableArchives.has(pair)) {
-      try {
-        archive = (await readReplayArchive(pair, '5m', new AbortController().signal))
-          .filter(bar => bar.time >= from && bar.time + step <= end);
-      } catch {
-        // Use another available source when the archive cannot be read.
-      }
-    }
+    recentRange ??= readRecentReplayRange(from, end).catch(() => []);
+    const symbol = pair.replace('/', '');
+    const recent = (await recentRange).flatMap(chunk => Array.isArray(chunk[symbol]) ? chunk[symbol] : [])
+      .filter(row => Array.isArray(row) && row[0] >= from && row[0] + step <= end)
+      .map(([time, open, high, low, close, volume]) => parseCandle(time, [open, high, low, close], volume))
+      .filter(Boolean);
     const minute = Math.floor(Date.now() / 1000 / step) * step;
     const usableEnd = Math.min(end, minute);
-    if (archive.length && archive[0].time <= from + 3 * day && archive.at(-1).time + step >= usableEnd - 3 * day) {
-      return { name: '歷史資料庫', bars: archive };
+    const covers = bars => bars.length && bars[0].time <= from + 3 * day && bars.at(-1).time + step >= usableEnd - 3 * day;
+    const recentName = '網站近期歷史（OANDA 行情）';
+    if (covers(recent)) return { name: recentName, bars: recent };
+
+    let historical = [];
+    if (availableArchives.has(pair)) {
+      try {
+        historical = (await readReplayArchive(pair, '5m', new AbortController().signal))
+          .filter(bar => bar.time >= from && bar.time + step <= end);
+      } catch { /* The recent archive may still cover this period. */ }
     }
+    const store = new Map([...historical, ...recent].map(bar => [bar.time, bar]));
+    const archive = [...store.values()].sort((a, b) => a.time - b.time);
+    const name = historical.length && recent.length ? '歷史資料庫＋網站近期歷史' : recent.length ? recentName : '歷史資料庫';
+    if (covers(archive)) return { name, bars: archive };
     if (token && from < usableEnd) {
       try {
         const bars = await readOanda(pair, from, usableEnd, token, live, specialInstruments);
@@ -79,7 +90,7 @@ export function createReviewSeriesLoader({ archivePairs, token, live }, { crypto
       }
     }
     return {
-      name: archive.length ? '歷史資料庫' : '',
+      name: archive.length ? name : '',
       bars: archive,
       reason: archive.length || token ? '區間內無五分 K' : '此區間缺歷史資料，可使用首頁已設定的 OANDA Token',
     };

@@ -10,6 +10,7 @@ on:
       - app.js
       - range-scan.js
       - scripts/fetch-strategy-candles.py
+      - scripts/save-replay-candles.mjs
       - scripts/strategy-performance.cjs
       - .github/workflows/strategy-performance.yml
   workflow_dispatch:
@@ -52,17 +53,21 @@ jobs:
           update_snapshot() {
             python scripts/fetch-strategy-candles.py "$RUNNER_TEMP/strategy-candles.json"
             node scripts/strategy-performance.cjs "$RUNNER_TEMP/strategy-candles.json" "$RUNNER_TEMP/strategy-performance.json"
+            node scripts/save-replay-candles.mjs "$RUNNER_TEMP/strategy-candles.json" "$RUNNER_TEMP/strategy-data/replay-m5"
             (
               cd "$RUNNER_TEMP/strategy-data"
               cp "$RUNNER_TEMP/strategy-performance.json" strategy-performance.json
-              if git diff --quiet -- strategy-performance.json; then
+              git add strategy-performance.json replay-m5
+              if git diff --cached --quiet; then
                 exit 0
               fi
               git config user.name "github-actions[bot]"
               git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-              git add strategy-performance.json
               git commit -m "Update strategy performance snapshot"
-              git push origin HEAD:refs/heads/strategy-data
+              if ! git push origin HEAD:refs/heads/strategy-data; then
+                git pull --rebase origin strategy-data
+                git push origin HEAD:refs/heads/strategy-data
+              fi
             )
           }
 

@@ -80,15 +80,13 @@
     ]), '', 4);
   }
 
-  function paintPicks(picks) {
+  function paintPicks(picks, covered) {
     const byPair = new Map();
     for (const pick of picks) {
       if (!byPair.has(pick.pair)) byPair.set(pick.pair, []);
       byPair.get(pick.pair).push(pick);
     }
-    $('pick-status').textContent = picks.length
-      ? `主力（≥75%）${picks.length} 套 · ${byPair.size} 個商品`
-      : '此時無符合條件且有足夠行情的商品。';
+    $('pick-status').textContent = `主力（≥75%）${picks.length} 套 · ${byPair.size} 個商品 · 當時可評估 ${covered}／${pairs.length} · 未達標 ${Math.max(0, covered - byPair.size)} · 資料不足 ${pairs.length - covered}`;
 
     const make = (tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text });
     const fmtR = value => `${value > 0 ? '+' : ''}${value.toFixed(2)}R`;
@@ -166,7 +164,7 @@
       token = localStorage.getItem('fx_oanda_token')?.trim();
       live = localStorage.getItem('fx_oanda_env') === 'live';
     } catch { /* Optional browser settings may be unavailable. */ }
-    worker = new Worker('./replay-rotation-worker.js?v=20261205cards');
+    worker = new Worker('./replay-rotation-worker.js?v=20261205history');
     worker.onmessage = ({ data }) => {
       if (data.progress) {
         $('load-status').textContent = `已處理 ${data.progress.done}／${data.progress.total} 個商品…`;
@@ -186,7 +184,7 @@
         $('report').hidden = $('clock-controls').hidden = false;
         setCursor(start);
       } else if (data.id === seekId && data.cutoff === cursor) {
-        paintPicks(data.picks);
+        paintPicks(data.picks, data.covered);
       } else if (data.error) {
         const status = data.id === 'load' ? $('load-status') : data.id === seekId ? $('pick-status') : null;
         if (status) status.textContent = data.error;
@@ -223,8 +221,22 @@
     $('end').value = endDate;
     $('start').value = new Date(Date.parse(endDate) - 6 * day * 1000).toISOString().slice(0, 10);
   }
-  import('./replay-archive.mjs?v=20261203')
-    .then(({ readReplayArchive }) => readReplayArchive('USD/JPY', '1d', new AbortController().signal))
-    .then(bars => defaultDates(bars.at(-1)?.time || clock(Date.now() / 1000).slice(0, 10)))
-    .catch(() => defaultDates(clock(Date.now() / 1000).slice(0, 10)));
+  async function fillDefaultRange() {
+    try {
+      const { readRecentReplayIndex } = await import('./replay-recent.mjs?v=20261205');
+      const { latest } = await readRecentReplayIndex();
+      if (Number.isFinite(latest) && latest > 0) {
+        defaultDates(clock(latest).slice(0, 10));
+        return;
+      }
+      const { readReplayArchive } = await import('./replay-archive.mjs?v=20261203');
+      const bars = await readReplayArchive('USD/JPY', '1d', new AbortController().signal);
+      if (bars.length) {
+        defaultDates(bars.at(-1).time);
+        return;
+      }
+    } catch { /* Let the user choose a date even if the indexes are unavailable. */ }
+    defaultDates(clock(Date.now() / 1000).slice(0, 10));
+  }
+  void fillDefaultRange();
 })();

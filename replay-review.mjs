@@ -214,8 +214,9 @@ export async function runReplayReview(pairs, { start, end, style, timeline = fal
   };
 }
 
-export function getTimelinePicks(series, cutoff, style, tools) {
+export function getTimelinePicks(series, cutoff, style, tools, onCoverage = () => {}) {
   const jobs = [];
+  let covered = 0;
   for (const { pair, bars, peerBars, warmupEnd, books } of series) {
     if (cutoff < warmupEnd) continue;
     let low = 0;
@@ -226,7 +227,12 @@ export function getTimelinePicks(series, cutoff, style, tools) {
       else high = middle;
     }
     const latest = bars[low - 1];
-    if (!latest || cutoff - latest.time > 2 * step) continue;
+    if (!latest) continue;
+    const isCrypto = Boolean(tools.cryptoInstruments?.[pair]);
+    const closure = !isCrypto && tools.scanWeekend?.(cutoff - 1);
+    const freshness = cutoff - (latest.time + step);
+    if (freshness > (closure ? 72 * 3600 : isCrypto ? step : 90 * 60)) continue;
+    covered += 1;
     const ranked = rankSignal(books, cutoff, style);
     if (!ranked.length) continue;
     // Like the live rotation, keep the highest-ranked qualifying target per strategy.
@@ -236,8 +242,12 @@ export function getTimelinePicks(series, cutoff, style, tools) {
     for (const pick of ranked) {
       if (seen.has(pick.id)) continue;
       seen.add(pick.id);
-      jobs.push({ pair, ...scanBestAtCutoff(pick, pair, window, peerWindow, cutoff, tools) });
+      const result = !closure && freshness <= step
+        ? scanBestAtCutoff(pick, pair, window, peerWindow, cutoff, tools)
+        : { ...pick, cutoff, signals: [] };
+      jobs.push({ pair, ...result });
     }
   }
+  onCoverage(covered);
   return jobs.sort((a, b) => b.stats.wins / b.stats.closed - a.stats.wins / a.stats.closed || b.stats.netR - a.stats.netR);
 }

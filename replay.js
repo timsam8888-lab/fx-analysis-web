@@ -2395,7 +2395,7 @@
       else renderReplayReview(result);
     }
     try {
-      reviewWorker = new Worker('./replay-rotation-worker.js?v=20261205hourly');
+      reviewWorker = new Worker('./replay-rotation-worker.js?v=20261205history');
       reviewWorker.onmessage = ({ data }) => {
         if (data.progress) {
           reviewStatus.textContent = `已處理 ${data.progress.done}／${data.progress.total} 個商品…`;
