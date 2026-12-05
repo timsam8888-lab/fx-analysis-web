@@ -2357,6 +2357,7 @@ function backtestAsianOrbStrategy(bars, {
       dir: activePos.dir,
       model: activePos.model,
       sessionZone: activePos.session.shortZone,
+      formedTime: activePos.formedTime,
       entryTime: activePos.entryTime,
       exitTime,
       entry: activePos.entry,
@@ -2617,6 +2618,7 @@ function runLimitRetestBacktest(bars, evaluateAt, {
       fvgStartTime: activePos.fvgStartTime,
       fvgTop: activePos.fvgTop,
       fvgBottom: activePos.fvgBottom,
+      formedTime: bars[activePos.formedIdx]?.time,
       entryTime: activePos.entryTime ?? activePos.fillTime,
       entry: activePos.entry,
       slPrice: activePos.slPrice,
@@ -4117,6 +4119,7 @@ function backtestMarketRuleStrategy(data, ruleKey, {
           sl,
           tp,
           riskDist,
+          formedTime: bars[i].time,
           entryTime: bars[e].time,
           fillTime: bars[e].time,
         };
@@ -4133,6 +4136,7 @@ function backtestMarketRuleStrategy(data, ruleKey, {
       tp,
       riskDist,
       rMultiple: netMove / riskDist,
+      formedTime: bars[i].time,
       entryTime: bars[e].time,
       exitTime: bars[exitBarIdx].time,
     });

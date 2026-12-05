@@ -798,3 +798,11 @@ button { cursor: pointer; }
 .tv-date-dialog #rp-date-error { color: var(--sell); }
 .tv-date-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .tv-date-actions .tv-btn { min-height: 36px; }
+
+.tv-review-summary { margin: 8px 10px; color: var(--text-strong); font-weight: 650; }
+.tv-review-tables { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(max-content, 1.5fr); gap: 12px; overflow: auto; padding: 0 10px; }
+.tv-review-tables caption { padding: 5px 0; text-align: left; color: var(--text-strong); font-weight: 650; }
+.tv-review-tables .is-best { background: var(--accent-soft); }
+@media (max-width: 1080px) {
+  .tv-review-tables { grid-template-columns: minmax(max-content, 1fr); }
+}

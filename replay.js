@@ -729,6 +729,7 @@
     renderReplayFrame({ fit: true });
     state.historyNote = notice;
     updateHistoryStatus(notice);
+    if (!reviewPane.hidden) populateReviewDates();
     autoFillSlTpFromAtr();
     updateOrderCalc();
   }
@@ -1164,7 +1165,7 @@
 
     try {
       if (!rotationWorker) {
-        rotationWorker = new Worker('./replay-rotation-worker.js?v=20261204btc');
+        rotationWorker = new Worker('./replay-rotation-worker.js?v=20261205review');
         rotationWorker.onmessage = ({ data }) => finishReplayRotation(data);
         rotationWorker.onerror = () => {
           rotationWorker.terminate();
@@ -2293,6 +2294,112 @@
   rotationStyle.addEventListener('change', () => refreshReplayRotation(true));
   rotationWatch.addEventListener('change', () => refreshReplayRotation(true));
 
+  const reviewPane = document.querySelector('[data-pane="review"]');
+  const reviewForm = $('rp-review-form');
+  const reviewStart = $('rp-review-start');
+  const reviewEnd = $('rp-review-end');
+  const reviewStatus = $('rp-review-status');
+  const reviewOutput = $('rp-review-output');
+  const reviewRun = $('rp-review-run');
+  let reviewWorker = null;
+  let reviewPair = null;
+
+  function populateReviewDates() {
+    if (reviewPair !== state.pair) {
+      reviewWorker?.terminate();
+      reviewWorker = null;
+      reviewPair = state.pair;
+      reviewOutput.hidden = true;
+      reviewStart.value = '';
+      reviewEnd.value = '';
+      const supported = ARCHIVE_PAIRS.has(reviewPair) || cryptoInstruments[reviewPair];
+      reviewRun.disabled = !supported;
+      reviewStatus.textContent = supported ? `本次回顧商品 ${reviewPair}` : `${reviewPair} 目前沒有歷史五分 K 資料可用於自動回顧。`;
+    }
+    const latest = state.fullBars.at(-1);
+    if (state.loading || !latest || reviewEnd.value) return;
+    const end = barSeconds(latest.time) + 8 * 3600;
+    reviewEnd.value = new Date(end * 1000).toISOString().slice(0, 10);
+    reviewStart.value = new Date((end - 13 * 86400) * 1000).toISOString().slice(0, 10);
+  }
+
+  function renderReplayReview(pair, result) {
+    const pct = value => `${value > 0 ? '+' : ''}${value.toFixed(2)}%`;
+    const timeLabel = slot => `${pad2(slot * 4)}:00–${pad2(slot * 4 + 4)}:00`;
+    const bestOf = rows => rows.filter(row => row.closed).sort((a, b) => b.netR - a.netR || b.closed - a.closed)[0];
+    const bestSession = bestOf(result.sessions);
+    const bestRatio = bestOf(result.fixed);
+    const metrics = row => [
+      String(row.closed),
+      row.closed ? `${(100 * row.wins / row.closed).toFixed(1)}%` : '—',
+      row.closed ? pct(row.netR) : '—',
+      row.closed ? `${(row.netR / row.closed).toFixed(2)}R` : '—',
+    ];
+    const makeRow = (label, values, best) => {
+      const row = document.createElement('tr');
+      row.classList.toggle('is-best', best);
+      const heading = document.createElement('th');
+      heading.scope = 'row';
+      heading.textContent = label;
+      row.append(heading);
+      for (const value of values) row.insertCell().textContent = value;
+      return row;
+    };
+    const taipei = new Intl.DateTimeFormat('zh-TW', {
+      timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    });
+    const coverage = `${taipei.format(result.first * 1000)} 至 ${taipei.format(result.last * 1000)}`;
+    reviewStatus.textContent = `${pair} · 五分 K 資料 ${coverage} · 已評估 ${result.scannedDays}／${result.tradingDays} 個有行情的日期${result.includedSmt ? '' : ' · 無配對行情，略過 SMT'}`;
+    const auto = result.auto;
+    const notes = [auto.closed ? `自動倍率 ${pct(auto.netR)}（${auto.closed} 筆已平倉，最大回撤 ${auto.drawdownR.toFixed(2)}%）` : '自動倍率在此區間沒有已平倉交易'];
+    if (auto.open) notes.push(`期末 ${auto.open} 筆未平倉`);
+    if (bestSession) notes.push(`最高報酬時段 ${timeLabel(bestSession.slot)}（${pct(bestSession.netR)}）`);
+    if (bestRatio) notes.push(`最高報酬固定倍率 1:${bestRatio.rr}（${pct(bestRatio.netR)}）`);
+    $('rp-review-summary').textContent = notes.join(' · ');
+    $('rp-review-sessions').replaceChildren(...result.sessions.map(row =>
+      makeRow(timeLabel(row.slot), metrics(row), row === bestSession)));
+    $('rp-review-ratios').replaceChildren(...result.fixed.map(row => {
+      const session = bestOf(row.sessions);
+      return makeRow(`1:${row.rr}`, [...metrics(row), row.closed ? `${row.drawdownR.toFixed(2)}%` : '—',
+        session ? `${timeLabel(session.slot)}（${pct(session.netR)}）` : '—'], row === bestRatio);
+    }));
+    reviewOutput.hidden = false;
+  }
+
+  reviewForm.addEventListener('submit', event => {
+    event.preventDefault();
+    if (reviewWorker || reviewRun.disabled || !reviewForm.reportValidity()) return;
+    const pair = state.pair;
+    const start = Date.parse(`${reviewStart.value}T00:00:00+08:00`) / 1000;
+    const end = Date.parse(`${reviewEnd.value}T00:00:00+08:00`) / 1000 + 86400;
+    reviewOutput.hidden = true;
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start >= end || end - start > 90 * 86400) {
+      reviewStatus.textContent = '請選擇 1 到 90 天的日期區間。';
+      return;
+    }
+    reviewStatus.textContent = `正在回顧 ${pair} 的五分 K，並比較各倍率…`;
+    reviewRun.disabled = true;
+    function finish(error, result) {
+      reviewWorker?.terminate();
+      reviewWorker = null;
+      reviewRun.disabled = false;
+      if (error) reviewStatus.textContent = error;
+      else renderReplayReview(pair, result);
+    }
+    try {
+      reviewWorker = new Worker('./replay-rotation-worker.js?v=20261205review');
+      reviewWorker.onmessage = ({ data }) => finish(data.error, data.result);
+      reviewWorker.onerror = () => finish('回顧計算中斷，請再試一次。');
+      reviewWorker.postMessage({ id: 'review', pair, review: { start, end } });
+    } catch {
+      finish('無法啟動回顧計算，請重新整理後再試。');
+    }
+  });
+  pairEl.addEventListener('change', () => {
+    if (reviewPair || !reviewPane.hidden) populateReviewDates();
+  });
+
   // Bottom Drawer Tabs
   for (const tab of tabBtns) {
     tab.addEventListener('click', () => {
@@ -2312,6 +2419,7 @@
         setTimeout(resizeOverlay, 180);
       }
       if (target === 'rotation') refreshReplayRotation();
+      if (target === 'review') populateReviewDates();
     });
   }
   drawerToggleBtn.addEventListener('click', () => {

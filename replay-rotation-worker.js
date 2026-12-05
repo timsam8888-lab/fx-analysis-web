@@ -1,5 +1,5 @@
 'use strict';
-importScripts('./instruments.js?v=20261204btc', './range-scan.js?v=20261204btc', './daily-rotation.js?v=20261204btc');
+importScripts('./instruments.js?v=20261204btc', './range-scan.js?v=20261205review', './daily-rotation.js?v=20261205review');
 
 const stepByInterval = { '1m': 60, '3m': 180, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400 };
 const peers = { 'BTC/USD': cryptoInstruments['BTC/USD'].peer, 'GBP/USD': 'EUR/USD', 'XAU/USD': 'XAG/USD', 'XAG/USD': 'XAU/USD' };
@@ -171,8 +171,16 @@ async function scanSelected(job, interval, cutoff) {
   return { ready, signals };
 }
 
-self.onmessage = async ({ data: { id, cutoff, interval, pair, style, includeWatch } }) => {
+self.onmessage = async ({ data: { id, cutoff, interval, pair, style, includeWatch, review } }) => {
   try {
+    if (review) {
+      const { runReplayReview } = await import('./replay-review.mjs?v=20261205review');
+      const result = await runReplayReview(pair, review, {
+        models, peers, optionsFor, readArchive, cryptoInstruments, computeDailyRotation, strategyGroups,
+      });
+      self.postMessage({ id, result });
+      return;
+    }
     const fileInterval = interval === '3m' ? '1m' : interval;
     for (const key of archives.keys()) {
       const [cachedInterval, cachedPair] = key.split(':');

@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="FX-analysis TradingView 風格歷史 K 線覆盤室：剪刀點圖選起點、畫線與多空部位尺工具、市價／限價模擬下單、移至保本、部分平倉與資金曲線績效分析。">
   <title>歷史覆盤室 · FX-analysis Replay Studio</title>
-  <link rel="stylesheet" href="./replay.css?v=20261205date">
+  <link rel="stylesheet" href="./replay.css?v=20261205review">
   <script defer src="./instruments.js?v=20261204btc"></script>
   <script defer src="./lightweight-charts.js"></script>
   <script defer src="./range-scan.js?v=20261204btc"></script>
   <script defer src="./daily-rotation.js?v=20261204btc"></script>
-  <script defer src="./replay.js?v=20261205date"></script>
+  <script defer src="./replay.js?v=20261205review"></script>
 </head>
 <body>
   <div class="tv-app" id="tv-app">
@@ -167,6 +167,7 @@
               <button type="button" class="tv-tab" data-tab="history" role="tab" aria-selected="false">歷史交易 <span id="tab-hist-count" class="tv-tab-cnt">0</span></button>
               <button type="button" class="tv-tab" data-tab="analytics" role="tab" aria-selected="false">績效分析 &amp; 資金曲線</button>
               <button type="button" class="tv-tab" data-tab="rotation" role="tab" aria-selected="false">本商品策略 ＆ 自動掃描</button>
+              <button type="button" class="tv-tab" data-tab="review" role="tab" aria-selected="false">自動回顧</button>
             </div>
             <div class="tv-drawer-metrics">
               <span>淨值 <b id="acc-equity">100.00 u</b> <em id="acc-ret" class="flat">(+0.0%)</em></span>
@@ -196,6 +197,31 @@
                 <thead><tr><th>商品</th><th>策略判定</th><th>策略與風報比</th><th>72h 勝率</th><th>淨 R（24h／72h）</th><th>當根掛單訊號</th></tr></thead>
                 <tbody id="rp-rotation-rows"></tbody>
               </table>
+            </div>
+            <div class="tv-tab-pane tv-review-pane" data-pane="review" hidden>
+              <form id="rp-review-form" class="tv-rotation-controls">
+                <label>開始 <input id="rp-review-start" class="tv-pill-select" type="date" required></label>
+                <label>結束 <input id="rp-review-end" class="tv-pill-select" type="date" required></label>
+                <button id="rp-review-run" type="submit" class="tv-btn tv-btn-accent">執行自動回顧</button>
+              </form>
+              <p class="tv-rotation-status">日期採台灣時間（最多 90 天）。用目前商品的歷史五分 K，每天依前 24／48／72 小時已平倉績效重新選方案。至少 3 筆、72h 勝率須達 75%，24／48h 淨 R 不低於 0，72h 為正。</p>
+              <p id="rp-review-status" class="tv-rotation-status" role="status"></p>
+              <div id="rp-review-output" hidden>
+                <p id="rp-review-summary" class="tv-review-summary"></p>
+                <div class="tv-review-tables">
+                  <table class="tv-table">
+                    <caption>自動倍率各進場時段（台灣時間）</caption>
+                    <thead><tr><th scope="col">進場時段</th><th scope="col">已平倉</th><th scope="col">勝率</th><th scope="col">報酬率</th><th scope="col">平均 R</th></tr></thead>
+                    <tbody id="rp-review-sessions"></tbody>
+                  </table>
+                  <table class="tv-table">
+                    <caption>固定停利倍率比較（每日仍自動選方案）</caption>
+                    <thead><tr><th scope="col">停損：停利</th><th scope="col">已平倉</th><th scope="col">勝率</th><th scope="col">報酬率</th><th scope="col">平均 R</th><th scope="col">最大回撤</th><th scope="col">最高報酬時段</th></tr></thead>
+                    <tbody id="rp-review-ratios"></tbody>
+                  </table>
+                </div>
+                <p class="tv-rotation-status">獨立比較各倍率，每次只持有一筆。每筆 1R 固定為起始本金的 1%，扣網站 Pro 手續費，再換算已平倉報酬與回撤。未平倉、滑價與強平未計入。</p>
+              </div>
             </div>
             <!-- Positions Tab -->
             <div class="tv-tab-pane is-active" data-pane="positions">
