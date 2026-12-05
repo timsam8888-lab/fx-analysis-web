@@ -83,7 +83,7 @@ function computeDailyRotation(snap, listedPairs, style = 'steady', {
     )) return null;
     const weightedR = 0.50 * netR24 + 0.30 * netR48 + 0.20 * netR72;
     const score = weightedR + (wr72 - 48) * cfg.wrWeight + Math.min(w72.closed, 5) * 0.12 - (isFallbackRr ? 0.4 : 0);
-    const isStrongPrimary = !isFallbackRr && w72.closed >= 2 && weightedR > 0;
+    const isStrongPrimary = !isFallbackRr && w72.closed >= 3 && weightedR > 0;
     return {
       pair,
       isMetal: pair.startsWith('XA'),
@@ -105,7 +105,7 @@ function computeDailyRotation(snap, listedPairs, style = 'steady', {
       tier: isStrongPrimary ? 'primary' : 'watch',
       reason: isStrongPrimary
         ? '72h正期望＋近期延續'
-        : (isFallbackRr ? '高盈虧比備選' : (w72.closed < 2 ? '樣本僅1筆' : '動能偏平')),
+        : (isFallbackRr ? '高盈虧比備選' : (w72.closed < 3 ? `樣本僅${w72.closed}筆` : '動能偏平')),
     };
   };
 
