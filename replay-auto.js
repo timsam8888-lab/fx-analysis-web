@@ -81,17 +81,43 @@
   }
 
   function paintPicks(picks) {
-    $('pick-status').textContent = `${picks.length} 個商品符合輪動條件`;
-    fillTable('picks', picks.flatMap(pick => {
-      const signals = pick.signals.length ? pick.signals : [null];
-      return signals.map(signal => [
-        pick.pair, `${title(pick.id)} · 1:${pick.rr}`,
-        `${ratio(pick.stats.wins, pick.stats.closed)}（${pick.stats.closed} 筆）`,
-        `${pick.stats.netR.toFixed(2)}R`,
-        signal ? `${signal.type === 'market' ? '市價' : '掛單'}${signal.dir === 'buy' ? '多' : '空'}` : '等待訊號',
-        num(signal?.entry, pick.pair), num(signal?.sl, pick.pair), num(signal?.tp, pick.pair),
-      ]);
-    }), '此時無符合條件且有足夠行情的商品。', 8);
+    const byPair = new Map();
+    for (const pick of picks) {
+      if (!byPair.has(pick.pair)) byPair.set(pick.pair, []);
+      byPair.get(pick.pair).push(pick);
+    }
+    $('pick-status').textContent = picks.length
+      ? `主力（≥75%）${picks.length} 套 · ${byPair.size} 個商品`
+      : '此時無符合條件且有足夠行情的商品。';
+
+    const make = (tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text });
+    const fmtR = value => `${value > 0 ? '+' : ''}${value.toFixed(2)}R`;
+    const cards = [];
+    for (const [pair, items] of byPair) {
+      const isMetal = pair === 'XAU/USD' || pair === 'XAG/USD';
+      const card = make('article', `smart-rot-card${isMetal ? ' is-metal' : ''}`, '');
+      card.append(make('h3', 'smart-rot-pair', `${isMetal ? '🥇 ' : ''}${pair}`));
+      for (const pick of items) {
+        const strategy = make('div', 'smart-rot-strategy', '');
+        const heading = make('div', 'smart-rot-card-top', '');
+        heading.append(make('span', 'smart-rot-strat', `${pick.id >= 7 ? '⚡ ' : ''}${title(pick.id)}`),
+          make('span', 'smart-rot-rr', `停利 1:${pick.rr}`));
+        const metrics = make('div', 'smart-rot-metrics', '72h ');
+        metrics.append(make('b', '', `勝率 ${ratio(pick.stats.wins, pick.stats.closed)}`),
+          `（${pick.stats.closed} 筆 · `, make('b', '', fmtR(pick.stats.netR)), '）');
+        if (pick.stats.closed24 > 0) metrics.append(` · 24h ${fmtR(pick.stats.netR24)}`);
+        strategy.append(heading, metrics);
+        for (const signal of pick.signals) {
+          const type = signal.type === 'market' ? '市價' : '掛單';
+          const dir = signal.dir === 'buy' ? '多' : '空';
+          strategy.append(make('div', 'smart-rot-signal',
+            `${type}${dir} ${num(signal.entry, pair)} · 停損 ${num(signal.sl, pair)} · 停利 ${num(signal.tp, pair)}`));
+        }
+        card.append(strategy);
+      }
+      cards.push(card);
+    }
+    $('picks').replaceChildren(...cards);
   }
 
   function setCursor(time) {
@@ -140,7 +166,7 @@
       token = localStorage.getItem('fx_oanda_token')?.trim();
       live = localStorage.getItem('fx_oanda_env') === 'live';
     } catch { /* Optional browser settings may be unavailable. */ }
-    worker = new Worker('./replay-rotation-worker.js?v=20261205timeline');
+    worker = new Worker('./replay-rotation-worker.js?v=20261205cards');
     worker.onmessage = ({ data }) => {
       if (data.progress) {
         $('load-status').textContent = `已處理 ${data.progress.done}／${data.progress.total} 個商品…`;

@@ -63,7 +63,7 @@ function eligibleStats(trades, cutoff) {
   const row72 = windows[72];
   return row72.closed >= 3 && 4 * row72.wins >= 3 * row72.closed
     && row72.netR > 0 && windows[48].netR >= 0 && windows[24].netR >= 0
-    ? { ...row72, weightedR: 0.5 * windows[24].netR + 0.3 * windows[48].netR + 0.2 * row72.netR }
+    ? { ...row72, closed24: windows[24].closed, netR24: windows[24].netR, weightedR: 0.5 * windows[24].netR + 0.3 * windows[48].netR + 0.2 * row72.netR }
     : null;
 }
 
@@ -227,11 +227,17 @@ export function getTimelinePicks(series, cutoff, style, tools) {
     }
     const latest = bars[low - 1];
     if (!latest || cutoff - latest.time > 2 * step) continue;
-    const pick = rankSignal(books, cutoff, style)[0];
-    if (!pick) continue;
-    // A seek uses only bars that have closed by the visible clock.
+    const ranked = rankSignal(books, cutoff, style);
+    if (!ranked.length) continue;
+    // Like the live rotation, keep the highest-ranked qualifying target per strategy.
+    const seen = new Set();
+    const window = bars.slice(Math.max(0, low - 500), low);
     const peerWindow = peerBars.filter(bar => bar.time + step <= cutoff).slice(-500);
-    jobs.push({ pair, ...scanBestAtCutoff(pick, pair, bars.slice(Math.max(0, low - 500), low), peerWindow, cutoff, tools) });
+    for (const pick of ranked) {
+      if (seen.has(pick.id)) continue;
+      seen.add(pick.id);
+      jobs.push({ pair, ...scanBestAtCutoff(pick, pair, window, peerWindow, cutoff, tools) });
+    }
   }
   return jobs.sort((a, b) => b.stats.wins / b.stats.closed - a.stats.wins / a.stats.closed || b.stats.netR - a.stats.netR);
 }
