@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>自動交易覆盤 · FX-analysis</title>
-  <link rel="stylesheet" href="./replay-auto.css?v=20261205cards">
+  <link rel="stylesheet" href="./replay-auto.css?v=20261205ratios">
   <script defer src="./instruments.js?v=20261205timeline"></script>
   <script defer src="./daily-rotation.js?v=20261205timeline"></script>
-  <script defer src="./replay-auto.js?v=20261205coverage"></script>
+  <script defer src="./replay-auto.js?v=20261205ratios"></script>
 </head>
 <body>
   <header class="top">
@@ -20,6 +20,15 @@
       <form id="range-form">
         <label>開始日期 <input id="start" type="date" required></label>
         <label>結束日期 <input id="end" type="date" required></label>
+        <fieldset class="ratio-options">
+          <legend>停損：停利</legend>
+          <label><input type="checkbox" name="rr" value="1" checked>1:1</label>
+          <label><input type="checkbox" name="rr" value="1.3" checked>1:1.3</label>
+          <label><input type="checkbox" name="rr" value="1.5" checked>1:1.5</label>
+          <label><input type="checkbox" name="rr" value="1.7" checked>1:1.7</label>
+          <label><input type="checkbox" name="rr" value="2" checked>1:2</label>
+          <label><input type="checkbox" name="rr" value="3" checked>1:3</label>
+        </fieldset>
         <button id="run" class="primary" type="submit">載入覆盤</button>
       </form>
       <p id="load-status" role="status">選擇日期區間，載入全部商品的五分 K。日期與時間皆為台灣時間。</p>
@@ -45,6 +54,13 @@
         <p id="pick-status" class="note" role="status"></p>
         <div id="picks" class="smart-rot-grid"></div>
       </details>
+
+      <section class="panel">
+        <h2>區間成交統計</h2>
+        <p id="period-status" class="note"></p>
+        <p class="note">依當時智慧輪動卡片逐方案、逐倍率獨立回測，只計入訊號形成時達標、且截至目前時間已平倉的交易。淨獲利已扣 Pro 手續費。</p>
+        <div id="period-picks" class="smart-rot-grid"></div>
+      </section>
 
       <section class="panel">
         <h2>逐筆模擬成交</h2>

@@ -123,7 +123,7 @@ function scanBestAtCutoff(pick, pair, bars, peerBars, cutoff, tools) {
   return { ...pick, cutoff, signals };
 }
 
-async function reviewPair(pair, { start, end, style, timeline }, tools) {
+async function reviewPair(pair, { start, end, style, timeline, targets }, tools) {
   const warmStart = start - 7 * day;
   const peer = tools.peers[pair];
   const [source, peerSource] = await Promise.all([
@@ -139,23 +139,29 @@ async function reviewPair(pair, { start, end, style, timeline }, tools) {
   if (periodBars.at(-1).time < warmupEnd) return { ...coverage, reason: '資料不足以重建前 72 小時' };
   const peerBars = peerSource.bars.filter(bar => bar.time >= warmStart && bar.time + step <= end);
   const strategyIds = tools.strategyGroups.all.filter(id => id !== 4 || peerBars.length > 0);
-  const books = strategyIds.flatMap(id => ratios.map(rr => readTrades(id, rr, pair, bars, peerBars, tools)));
+  const books = strategyIds.flatMap(id => targets.map(rr => readTrades(id, rr, pair, bars, peerBars, tools)));
   const auto = [];
-  const fixed = ratios.map(() => []);
+  const fixed = targets.map(() => []);
   const rankings = new Map();
+  const outcomes = new Map();
   for (const book of books) {
+    const eligibleTrades = [];
     for (const trade of book.trades) {
       const signalAt = trade.formedTime + step;
       if (!(signalAt >= Math.max(start, warmupEnd) && signalAt <= trade.entryTime && trade.entryTime + step <= end)) continue;
       if (!rankings.has(signalAt)) {
         const ranked = rankSignal(books, signalAt, style);
-        rankings.set(signalAt, { auto: ranked[0], fixed: ratios.map(rr => ranked.find(pick => pick.rr === rr)) });
+        rankings.set(signalAt, { eligible: ranked, auto: ranked[0], fixed: targets.map(rr => ranked.find(pick => pick.rr === rr)) });
       }
       const ranked = rankings.get(signalAt);
-      const index = ratios.indexOf(book.rr);
+      const index = targets.indexOf(book.rr);
+      if (timeline && Number.isFinite(trade.rMultiple) && ranked.eligible.some(candidate => candidate.id === book.id && candidate.rr === book.rr)) {
+        eligibleTrades.push({ exitTime: trade.exitTime, rMultiple: trade.rMultiple });
+      }
       if (ranked.fixed[index]?.id === book.id) fixed[index].push(trade);
       if (ranked.auto?.id === book.id && ranked.auto.rr === book.rr) auto.push(timeline ? { ...trade, pair, strategy: book.id, rr: book.rr } : trade);
     }
+    if (eligibleTrades.length) outcomes.set(`${book.id}:${book.rr}`, eligibleTrades);
   }
 
   const cutoff = coverage.last + step;
@@ -164,17 +170,19 @@ async function reviewPair(pair, { start, end, style, timeline }, tools) {
   const closingPlan = pick ? scanBestAtCutoff(pick, pair, bars, peerBars, cutoff, tools) : null;
   return { ...coverage, strategyStart: Math.max(start, warmupEnd), closingPlan, selectedDay,
     auto: onePositionAtATime(auto), fixed: fixed.map(onePositionAtATime),
-    timeline: timeline ? { pair, bars, peerBars, warmupEnd, books: books.map(({ id, rr, closedTrades }) => ({ id, rr, closedTrades })) } : null };
+    timeline: timeline ? { pair, bars, peerBars, warmupEnd, outcomes, books: books.map(({ id, rr, closedTrades }) => ({ id, rr, closedTrades })) } : null };
 }
 
-export async function runReplayReview(pairs, { start, end, style, timeline = false }, tools, onProgress = () => {}, onTimeline = () => {}) {
+export async function runReplayReview(pairs, { start, end, style, timeline = false, selectedRatios = ratios }, tools, onProgress = () => {}, onTimeline = () => {}) {
   if (!Number.isInteger(start) || !Number.isInteger(end) || end <= start || end - start > 90 * day
     || localDayStart(start) !== start || localDayStart(end) !== end) {
     throw new Error('請選擇 1 到 90 天的日期區間。');
   }
+  const targets = ratios.filter(rr => selectedRatios.includes(rr));
+  if (!targets.length) throw new Error('請至少勾選一種停損停利比。');
   const wanted = [...new Set(pairs)];
   const auto = [];
-  const fixed = ratios.map(() => []);
+  const fixed = targets.map(() => []);
   const products = [];
   let cursor = 0;
 
@@ -183,7 +191,7 @@ export async function runReplayReview(pairs, { start, end, style, timeline = fal
       const pair = wanted[cursor++];
       let product;
       try {
-        product = await reviewPair(pair, { start, end, style, timeline }, tools);
+        product = await reviewPair(pair, { start, end, style, timeline, targets }, tools);
       } catch (error) {
         product = { pair, reason: error.message || '資料暫時無法取得' };
       }
@@ -202,7 +210,7 @@ export async function runReplayReview(pairs, { start, end, style, timeline = fal
   products.sort((a, b) => a.pair.localeCompare(b.pair));
   return {
     auto: summarize(auto),
-    fixed: fixed.map((trades, index) => ({ rr: ratios[index], ...summarize(trades), sessions: bySession(trades) })),
+    fixed: fixed.map((trades, index) => ({ rr: targets[index], ...summarize(trades), sessions: bySession(trades) })),
     sessions: bySession(auto),
     products,
     ...(timeline ? { trades: auto.map(trade => ({
@@ -217,7 +225,7 @@ export async function runReplayReview(pairs, { start, end, style, timeline = fal
 export function getTimelinePicks(series, cutoff, style, tools, onCoverage = () => {}) {
   const jobs = [];
   let covered = 0;
-  for (const { pair, bars, peerBars, warmupEnd, books } of series) {
+  for (const { pair, bars, peerBars, warmupEnd, books, outcomes } of series) {
     if (cutoff < warmupEnd) continue;
     let low = 0;
     let high = bars.length;
@@ -245,7 +253,12 @@ export function getTimelinePicks(series, cutoff, style, tools, onCoverage = () =
       const result = !closure && freshness <= step
         ? scanBestAtCutoff(pick, pair, window, peerWindow, cutoff, tools)
         : { ...pick, cutoff, signals: [] };
-      jobs.push({ pair, ...result });
+      const settled = outcomes?.get(`${pick.id}:${pick.rr}`)?.filter(trade => trade.exitTime + step <= cutoff) ?? [];
+      jobs.push({ pair, ...result, period: {
+        closed: settled.length,
+        wins: settled.filter(trade => trade.rMultiple > 1e-12).length,
+        netR: settled.reduce((sum, trade) => sum + trade.rMultiple, 0),
+      } });
     }
   }
   onCoverage(covered);

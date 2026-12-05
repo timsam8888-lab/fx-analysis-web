@@ -90,32 +90,45 @@
 
     const make = (tag, className, text) => Object.assign(document.createElement(tag), { className, textContent: text });
     const fmtR = value => `${value > 0 ? '+' : ''}${value.toFixed(2)}R`;
-    const cards = [];
-    for (const [pair, items] of byPair) {
-      const isMetal = pair === 'XAU/USD' || pair === 'XAG/USD';
-      const card = make('article', `smart-rot-card${isMetal ? ' is-metal' : ''}`, '');
-      card.append(make('h3', 'smart-rot-pair', `${isMetal ? '🥇 ' : ''}${pair}`));
-      for (const pick of items) {
-        const strategy = make('div', 'smart-rot-strategy', '');
-        const heading = make('div', 'smart-rot-card-top', '');
-        heading.append(make('span', 'smart-rot-strat', `${pick.id >= 7 ? '⚡ ' : ''}${title(pick.id)}`),
-          make('span', 'smart-rot-rr', `停利 1:${pick.rr}`));
-        const metrics = make('div', 'smart-rot-metrics', '72h ');
-        metrics.append(make('b', '', `勝率 ${ratio(pick.stats.wins, pick.stats.closed)}`),
-          `（${pick.stats.closed} 筆 · `, make('b', '', fmtR(pick.stats.netR)), '）');
-        if (pick.stats.closed24 > 0) metrics.append(` · 24h ${fmtR(pick.stats.netR24)}`);
-        strategy.append(heading, metrics);
-        for (const signal of pick.signals) {
-          const type = signal.type === 'market' ? '市價' : '掛單';
-          const dir = signal.dir === 'buy' ? '多' : '空';
-          strategy.append(make('div', 'smart-rot-signal',
-            `${type}${dir} ${num(signal.entry, pair)} · 停損 ${num(signal.sl, pair)} · 停利 ${num(signal.tp, pair)}`));
+    const makeCards = showPeriod => {
+      const cards = [];
+      for (const [pair, items] of byPair) {
+        const isMetal = pair === 'XAU/USD' || pair === 'XAG/USD';
+        const card = make('article', `smart-rot-card${isMetal ? ' is-metal' : ''}`, '');
+        card.append(make('h3', 'smart-rot-pair', `${isMetal ? '🥇 ' : ''}${pair}`));
+        for (const pick of items) {
+          const strategy = make('div', 'smart-rot-strategy', '');
+          const heading = make('div', 'smart-rot-card-top', '');
+          heading.append(make('span', 'smart-rot-strat', `${pick.id >= 7 ? '⚡ ' : ''}${title(pick.id)}`),
+            make('span', 'smart-rot-rr', `停利 1:${pick.rr}`));
+          const metrics = make('div', 'smart-rot-metrics', '72h ');
+          metrics.append(make('b', '', `勝率 ${ratio(pick.stats.wins, pick.stats.closed)}`),
+            `（${pick.stats.closed} 筆 · `, make('b', '', fmtR(pick.stats.netR)), '）');
+          if (pick.stats.closed24 > 0) metrics.append(` · 24h ${fmtR(pick.stats.netR24)}`);
+          strategy.append(heading, metrics);
+          if (showPeriod) {
+            const period = pick.period;
+            strategy.append(make('div', 'smart-rot-metrics smart-rot-period', period?.closed
+              ? `區間勝率 ${ratio(period.wins, period.closed)}（${period.wins} 勝／${period.closed} 筆） · 淨損益 ${fmtR(period.netR)}（${pct(period.netR)}）`
+              : '區間尚無已平倉成交'));
+          }
+          for (const signal of showPeriod ? [] : pick.signals) {
+            const type = signal.type === 'market' ? '市價' : '掛單';
+            const dir = signal.dir === 'buy' ? '多' : '空';
+            strategy.append(make('div', 'smart-rot-signal',
+              `${type}${dir} ${num(signal.entry, pair)} · 停損 ${num(signal.sl, pair)} · 停利 ${num(signal.tp, pair)}`));
+          }
+          card.append(strategy);
         }
-        card.append(strategy);
+        cards.push(card);
       }
-      cards.push(card);
-    }
-    $('picks').replaceChildren(...cards);
+      return cards;
+    };
+    $('picks').replaceChildren(...makeCards(false));
+    $('period-picks').replaceChildren(...makeCards(true));
+    $('period-status').textContent = picks.length
+      ? `${stamp(start)} ～ ${stamp(cursor)}（台灣時間）`
+      : '目前沒有達標方案可列出區間統計。';
   }
 
   function setCursor(time) {
@@ -131,6 +144,8 @@
     paintTrades();
     $('pick-status').textContent = '正在重建當時的智慧輪動…';
     $('picks').replaceChildren();
+    $('period-picks').replaceChildren();
+    $('period-status').textContent = '正在更新區間統計…';
     const id = ++seekId;
     clearTimeout(scheduledSeek);
     scheduledSeek = setTimeout(() => worker?.postMessage({ id, seek: true, cutoff: cursor }), 85);
@@ -150,6 +165,11 @@
       $('load-status').textContent = '請選擇 1 到 90 天的日期區間。';
       return;
     }
+    const selectedRatios = new FormData(event.currentTarget).getAll('rr').map(Number);
+    if (!selectedRatios.length) {
+      $('load-status').textContent = '請至少勾選一種停損停利比。';
+      return;
+    }
     start = rangeStart;
     end = rangeEnd;
     pause();
@@ -164,7 +184,7 @@
       token = localStorage.getItem('fx_oanda_token')?.trim();
       live = localStorage.getItem('fx_oanda_env') === 'live';
     } catch { /* Optional browser settings may be unavailable. */ }
-    worker = new Worker('./replay-rotation-worker.js?v=20261205history');
+    worker = new Worker('./replay-rotation-worker.js?v=20261205ratios');
     worker.onmessage = ({ data }) => {
       if (data.progress) {
         $('load-status').textContent = `已處理 ${data.progress.done}／${data.progress.total} 個商品…`;
@@ -172,7 +192,7 @@
         trades = data.result.trades;
         const products = data.result.products;
         const available = products.filter(product => !product.reason).length;
-        $('load-status').textContent = `已納入 ${available}／${products.length} 個商品。覆盤區間為台灣時間。`;
+        $('load-status').textContent = `已納入 ${available}／${products.length} 個商品 · 本次倍率 ${selectedRatios.map(rr => `1:${rr}`).join('、')}。`;
         $('coverage-title').textContent = `商品資料涵蓋範圍（${available}／${products.length}）`;
         fillTable('coverage', products.map(product => [
           product.pair, product.source || '—', stamp(product.first), stamp(product.last),
@@ -188,10 +208,11 @@
       } else if (data.error) {
         const status = data.id === 'load' ? $('load-status') : data.id === seekId ? $('pick-status') : null;
         if (status) status.textContent = data.error;
+        if (status === $('pick-status')) $('period-status').textContent = '區間統計暫時無法更新。';
       }
     };
     worker.onerror = () => { $('load-status').textContent = '計算中斷，請重新載入覆盤。'; pause(); };
-    worker.postMessage({ id: 'load', review: { pairs, start, end, style, token, live, timeline: true, archivePairs: replayArchivePairs } });
+    worker.postMessage({ id: 'load', review: { pairs, start, end, style, token, live, timeline: true, selectedRatios, archivePairs: replayArchivePairs } });
   });
 
   $('slider').addEventListener('input', () => { pause(); setCursor(start + Number($('slider').value) * step); });

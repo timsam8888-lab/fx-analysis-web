@@ -175,7 +175,7 @@ let replayTimeline = null;
 self.onmessage = async ({ data: { id, cutoff, interval, pair, style, includeWatch, review, seek } }) => {
   try {
     if (seek && replayTimeline) {
-      const { getTimelinePicks } = await import('./replay-review.mjs?v=20261205history');
+      const { getTimelinePicks } = await import('./replay-review.mjs?v=20261205ratios');
       const { series, style: timelineStyle, tools } = replayTimeline;
       let covered = 0;
       const picks = getTimelinePicks(series, cutoff, timelineStyle, tools, count => { covered = count; });
@@ -184,7 +184,7 @@ self.onmessage = async ({ data: { id, cutoff, interval, pair, style, includeWatc
     }
     if (review) {
       const [{ runReplayReview }, { createReviewSeriesLoader }] = await Promise.all([
-        import('./replay-review.mjs?v=20261205history'),
+        import('./replay-review.mjs?v=20261205ratios'),
         import('./replay-review-data.mjs?v=20261205history'),
       ]);
       const loadSeries = createReviewSeriesLoader(review, { cryptoInstruments, specialInstruments, peers });

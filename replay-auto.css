@@ -114,3 +114,9 @@ summary { font-weight: 650; color: #224454; }
 .smart-rot-metrics b { color: #059669; }
 .smart-rot-grid:empty { display: none; }
 .smart-rot-signal { color: var(--muted); font-size: .74rem; }
+
+.ratio-options { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px 6px; }
+.ratio-options legend { padding: 0 3px; }
+.ratio-options label { white-space: nowrap; }
+.ratio-options input[type=checkbox] { min-height: auto; accent-color: var(--accent); }
+.smart-rot-period { padding-top: 3px; border-top: 1px solid #dbe7ea; font-weight: 650; }
