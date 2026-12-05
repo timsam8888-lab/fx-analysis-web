@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="./replay-auto.css?v=20261205periodfold">
   <script defer src="./instruments.js?v=20261205timeline"></script>
   <script defer src="./daily-rotation.js?v=20261205timeline"></script>
-  <script defer src="./replay-auto.js?v=20261205warmup"></script>
+  <script defer src="./replay-auto.js?v=20261205periods"></script>
 </head>
 <body>
   <header class="top">
@@ -21,6 +21,14 @@
       <form id="range-form">
         <label>開始日期 <input id="start" type="date" required></label>
         <label>結束日期 <input id="end" type="date" required></label>
+        <label>K 線週期
+          <select id="interval">
+            <option value="5m">5 分盤</option>
+            <option value="30m">30 分盤</option>
+            <option value="1h">1 小時盤</option>
+            <option value="4h">4 小時盤</option>
+          </select>
+        </label>
         <fieldset class="ratio-options">
           <legend>停損：停利</legend>
           <label><input type="checkbox" name="rr" value="1" checked>1:1</label>
@@ -32,7 +40,7 @@
         </fieldset>
         <button id="run" class="primary" type="submit">載入覆盤</button>
       </form>
-      <p id="load-status" role="status">選擇日期區間，載入全部商品的五分 K。日期與時間皆為台灣時間。</p>
+      <p id="load-status" role="status">選擇日期區間，載入全部商品的歷史 K 線。日期與時間皆為台灣時間。</p>
       <fieldset id="clock-controls" hidden>
         <legend>覆盤時間（台灣）</legend>
         <div class="clock">
@@ -41,7 +49,7 @@
           <button id="next" type="button" aria-label="往前五分鐘" aria-keyshortcuts="ArrowRight" title="鍵盤右鍵">5 分 →</button>
           <label>跳到 <input type="datetime-local" id="jump" step="300"></label>
           <label>播放步長
-            <select id="speed"><option value="5">5 分</option><option value="15">15 分</option><option value="60">1 小時</option><option value="240">4 小時</option><option value="1440">1 天</option></select>
+            <select id="speed"><option value="5">5 分</option><option value="15">15 分</option><option value="30">30 分</option><option value="60">1 小時</option><option value="240">4 小時</option><option value="1440">1 天</option></select>
           </label>
         </div>
         <input id="slider" type="range" min="0" max="1" value="0" step="1" aria-label="覆盤時間軸">

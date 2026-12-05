@@ -1,5 +1,5 @@
 'use strict';
-importScripts('./instruments.js?v=20261204btc', './range-scan.js?v=20261205review', './daily-rotation.js?v=20261205review');
+importScripts('./instruments.js?v=20261204btc', './range-scan.js?v=20261205periods', './daily-rotation.js?v=20261205review');
 
 const stepByInterval = { '1m': 60, '3m': 180, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400 };
 const peers = { 'BTC/USD': cryptoInstruments['BTC/USD'].peer, 'GBP/USD': 'EUR/USD', 'XAU/USD': 'XAG/USD', 'XAG/USD': 'XAU/USD' };
@@ -175,7 +175,7 @@ let replayTimeline = null;
 self.onmessage = async ({ data: { id, cutoff, interval, pair, style, includeWatch, review, seek } }) => {
   try {
     if (seek && replayTimeline) {
-      const { getTimelinePicks } = await import('./replay-review.mjs?v=20261205warmup');
+      const { getTimelinePicks } = await import('./replay-review.mjs?v=20261205periods');
       const { series, style: timelineStyle, tools } = replayTimeline;
       let covered = 0;
       const picks = getTimelinePicks(series, cutoff, timelineStyle, tools, count => { covered = count; });
@@ -184,7 +184,7 @@ self.onmessage = async ({ data: { id, cutoff, interval, pair, style, includeWatc
     }
     if (review) {
       const [{ runReplayReview }, { createReviewSeriesLoader }] = await Promise.all([
-        import('./replay-review.mjs?v=20261205warmup'),
+        import('./replay-review.mjs?v=20261205periods'),
         import('./replay-review-data.mjs?v=20261205history'),
       ]);
       const loadSeries = createReviewSeriesLoader(review, { cryptoInstruments, specialInstruments, peers });

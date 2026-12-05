@@ -4053,11 +4053,13 @@ function backtestMarketRuleStrategy(data, ruleKey, {
   spread = proTradeCost(pipSize),
   killzoneOnly = true,
   maxHoldBars = 72,
+  barStepSeconds = 300,
 } = {}) {
   const bars = Array.isArray(data) ? data : [];
   if (bars.length < 220) return { trades: [], openPosition: null };
   const rule = marketSignalRules[ruleKey];
   if (!rule) return { trades: [], openPosition: null };
+  const maxGap = Math.max(1800, barStepSeconds);
   const I = buildMarketIndicators(bars);
   const trades = [];
   let openPosition = null;
@@ -4074,7 +4076,7 @@ function backtestMarketRuleStrategy(data, ruleKey, {
       continue;
     }
     const e = i + 1;
-    if (bars[e].time - bars[i].time > 1800) {
+    if (bars[e].time - bars[i].time > maxGap) {
       i++;
       continue;
     }
@@ -4089,7 +4091,7 @@ function backtestMarketRuleStrategy(data, ruleKey, {
 
     for (let j = e; j <= endIdx; j++) {
       const b = bars[j];
-      if (j > e && b.time - bars[j - 1].time > 1800) {
+      if (j > e && b.time - bars[j - 1].time > maxGap) {
         exitPrice = bars[j - 1].close;
         exitBarIdx = j - 1;
         break;

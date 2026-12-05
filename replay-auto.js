@@ -2,7 +2,8 @@
 
 (() => {
   const $ = id => document.getElementById(id);
-  const step = 300;
+  const intervals = { '5m': [300, '5 分'], '30m': [1800, '30 分'], '1h': [3600, '1 小時'], '4h': [14400, '4 小時'] };
+  let step = 300;
   const taipei = 8 * 3600;
   const day = 86400;
   const pageSize = 40;
@@ -170,6 +171,16 @@
       $('load-status').textContent = '請至少勾選一種停損停利比。';
       return;
     }
+    const interval = $('interval').value;
+    const [periodSeconds, periodLabel] = intervals[interval];
+    step = periodSeconds;
+    for (const option of $('speed').options) option.disabled = Number(option.value) * 60 < step;
+    if (Number($('speed').value) * 60 < step) $('speed').value = String(step / 60);
+    for (const [id, direction, arrow] of [['back', '往回', '←'], ['next', '往前', '→']]) {
+      $(id).textContent = id === 'back' ? `${arrow} ${periodLabel}` : `${periodLabel} ${arrow}`;
+      $(id).setAttribute('aria-label', `${direction}${periodLabel}`);
+    }
+    $('jump').step = step;
     start = rangeStart;
     end = rangeEnd;
     pause();
@@ -184,7 +195,7 @@
       token = localStorage.getItem('fx_oanda_token')?.trim();
       live = localStorage.getItem('fx_oanda_env') === 'live';
     } catch { /* Optional browser settings may be unavailable. */ }
-    worker = new Worker('./replay-rotation-worker.js?v=20261205warmup');
+    worker = new Worker('./replay-rotation-worker.js?v=20261205periods');
     worker.onmessage = ({ data }) => {
       if (data.progress) {
         $('load-status').textContent = `已處理 ${data.progress.done}／${data.progress.total} 個商品…`;
@@ -192,7 +203,7 @@
         trades = data.result.trades;
         const products = data.result.products;
         const available = products.filter(product => !product.reason).length;
-        $('load-status').textContent = `已納入 ${available}／${products.length} 個商品 · 本次倍率 ${selectedRatios.map(rr => `1:${rr}`).join('、')}。`;
+        $('load-status').textContent = `已納入 ${available}／${products.length} 個商品 · ${periodLabel}盤 · 本次倍率 ${selectedRatios.map(rr => `1:${rr}`).join('、')}。`;
         $('coverage-title').textContent = `商品資料涵蓋範圍（${available}／${products.length}）`;
         fillTable('coverage', products.map(product => [
           product.pair, product.source || '—', stamp(product.first), stamp(product.last),
@@ -212,7 +223,7 @@
       }
     };
     worker.onerror = () => { $('load-status').textContent = '計算中斷，請重新載入覆盤。'; pause(); };
-    worker.postMessage({ id: 'load', review: { pairs, start, end, style, token, live, timeline: true, selectedRatios, archivePairs: replayArchivePairs } });
+    worker.postMessage({ id: 'load', review: { pairs, start, end, style, token, live, timeline: true, interval, selectedRatios, archivePairs: replayArchivePairs } });
   });
 
   $('slider').addEventListener('input', () => { pause(); setCursor(start + Number($('slider').value) * step); });
@@ -232,7 +243,7 @@
   $('play').addEventListener('click', () => {
     if (timer) { pause(); return; }
     $('play').textContent = '暫停';
-    timer = setInterval(() => setCursor(cursor + Number($('speed').value) * 60), 700);
+    timer = setInterval(() => setCursor(cursor + Math.max(1, Math.round(Number($('speed').value) * 60 / step)) * step), 700);
   });
   $('previous-page').addEventListener('click', () => { pause(); page -= 1; paintTrades(); });
   $('next-page').addEventListener('click', () => { pause(); page += 1; paintTrades(); });
