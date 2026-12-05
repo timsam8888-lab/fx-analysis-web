@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generatedAt": 1796481279,
+  "generatedAt": 1796481338,
   "snapshotCutoff": 1796480700,
   "minWinRate": 75,
   "style": "steady",
@@ -15,8 +15,8 @@
       "stratLabel": "方案十一 · 反轉 RSI",
       "rr": 1,
       "entry": 43503.75,
-      "sl": 44592.01153591548,
-      "tp": 42415.48846408452,
+      "sl": 44592.01153670602,
+      "tp": 42415.48846329398,
       "formedAt": 1796481000,
       "expiresAt": 1796481600,
       "wr72": 75,
