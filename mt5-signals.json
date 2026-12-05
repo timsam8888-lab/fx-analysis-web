@@ -1,28 +1,9 @@
 {
   "version": 1,
-  "generatedAt": 1796481338,
-  "snapshotCutoff": 1796480700,
+  "generatedAt": 1796484209,
+  "snapshotCutoff": 1796483400,
   "minWinRate": 75,
   "style": "steady",
   "eligibleCount": 20,
-  "signals": [
-    {
-      "id": "BTC/USD|5m|mrr-bear|1796481000|1",
-      "pair": "BTC/USD",
-      "side": "sell",
-      "orderType": "market",
-      "stratId": 11,
-      "stratLabel": "方案十一 · 反轉 RSI",
-      "rr": 1,
-      "entry": 43503.75,
-      "sl": 44592.01153670602,
-      "tp": 42415.48846329398,
-      "formedAt": 1796481000,
-      "expiresAt": 1796481600,
-      "wr72": 75,
-      "netR72": 5.86,
-      "newsPaused": false,
-      "newsReason": ""
-    }
-  ]
+  "signals": []
 }
