@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>自動交易覆盤 · FX-analysis</title>
-  <link rel="stylesheet" href="./replay-auto.css?v=20261205">
+  <link rel="stylesheet" href="./replay-auto.css?v=20261205fold">
   <script defer src="./instruments.js?v=20261205timeline"></script>
   <script defer src="./daily-rotation.js?v=20261205timeline"></script>
   <script defer src="./replay-auto.js?v=20261205"></script>
@@ -38,15 +38,15 @@
     </section>
 
     <div id="report" hidden>
-      <section class="panel">
-        <div class="section-heading"><h2>當時的智慧輪動</h2><output id="clock"></output></div>
+      <details id="rotation-panel" class="panel" open>
+        <summary class="section-heading"><span class="rotation-title">當時的智慧輪動</span><output id="clock"></output></summary>
         <p class="note">全部 12 套方案 · 近 72 小時勝率 ≥75%、已平倉 ≥3 筆 · 符合原輪動淨 R 條件</p>
         <p id="pick-status" class="note" role="status"></p>
         <div class="scroll"><table>
           <thead><tr><th>商品</th><th>最優方案／倍率</th><th>72h 勝率</th><th>72h 淨 R</th><th>有效訊號</th><th>進場</th><th>停損</th><th>停利</th></tr></thead>
           <tbody id="picks"></tbody>
         </table></div>
-      </section>
+      </details>
 
       <section class="panel">
         <h2>逐筆模擬成交</h2>

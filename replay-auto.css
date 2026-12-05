@@ -19,7 +19,11 @@ h1 { margin: 0 0 14px; font-size: 1.65rem; }
 h2 { margin: 0 0 5px; font-size: 1.05rem; }
 .panel { margin-bottom: 12px; padding: 15px; background: #fff; border: 1px solid var(--border); border-radius: 12px; }
 form, .clock, .paging, .section-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.section-heading { justify-content: space-between; }
+.section-heading { justify-content: space-between; list-style: none; }
+.section-heading::-webkit-details-marker { display: none; }
+.rotation-title { font-size: 1.05rem; }
+.rotation-title::before { content: '▸'; display: inline-block; width: 1em; }
+#rotation-panel[open] .rotation-title::before { content: '▾'; }
 label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--muted); }
 input, select, button { font: inherit; color: inherit; }
 input:not([type=range]), select, button { min-height: 36px; border: 1px solid #aac2c8; border-radius: 6px; background: #fff; padding: 4px 8px; }
