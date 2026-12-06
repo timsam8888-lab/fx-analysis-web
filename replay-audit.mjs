@@ -1417,6 +1417,249 @@ function renderWalkForwardAudit() {
   }
 }
 
+let lastRetrainResults = [];
+
+function evaluateSignalList(bars, sigs, rr, commissionPerLot, slipRate, maxHoldMin, units) {
+  const fee = commissionPerLot / (units || 100);
+  const maxHoldSec = maxHoldMin > 0 ? maxHoldMin * 60 : Infinity;
+  const trades = [];
+  let freeUntil = -Infinity;
+
+  for (const sig of sigs) {
+    if (sig.entryTime < freeUntil) continue;
+    const price = bars[sig.entryIdx]?.[1];
+    if (!Number.isFinite(price)) continue;
+    const stop = sig.stop;
+    const risk = Math.abs(price - stop);
+    if (!Number.isFinite(risk) || risk <= 0) continue;
+    const target = price + sig.side * risk * rr;
+    const maxHoldTime = sig.entryTime + maxHoldSec;
+
+    for (let k = sig.entryIdx; k < bars.length; k++) {
+      const [t, o, h, l] = bars[k];
+      let ex = null;
+      if (k > sig.entryIdx && (sig.side > 0 ? o <= stop : o >= stop)) ex = o;
+      else if (k > sig.entryIdx && (sig.side > 0 ? o >= target : o <= target)) ex = target;
+      else if (t >= maxHoldTime) ex = o;
+      else if (sig.side > 0 ? l <= stop : h >= stop) ex = stop;
+      else if (sig.side > 0 ? h >= target : l <= target) ex = target;
+      if (ex != null) {
+        const cost = fee + ((price + ex) / 2) * slipRate;
+        const r = ((ex - price) * sig.side - cost) / risk;
+        trades.push({ entryTime: sig.entryTime, exitTime: t + STEP, r });
+        freeUntil = t + STEP;
+        break;
+      }
+    }
+  }
+  return trades;
+}
+
+function summarizeTradeSlice(trades, fromSec, toSec) {
+  let count = 0;
+  let wins = 0;
+  let netR = 0;
+  let r2 = 0;
+  for (const tr of trades) {
+    if (tr.entryTime >= fromSec && tr.entryTime < toSec) {
+      count++;
+      if (tr.r > 0) wins++;
+      netR += tr.r;
+      r2 += tr.r * tr.r;
+    }
+  }
+  const meanR = count ? netR / count : 0;
+  const variance = count ? Math.max(0.25, r2 / count - meanR * meanR) : 1;
+  const shrunk = count ? (count / (count + 5)) * meanR : 0;
+  const se = Math.sqrt(variance / (count + 5));
+  const score = count >= 5 ? (shrunk - 0.35 * se) * Math.sqrt(count) : -999;
+  return { count, wins, winRate: count ? (wins / count) * 100 : 0, netR, score };
+}
+
+async function runLongTermRetrain() {
+  if (!state.latestEnd) return;
+  setLedgerTab('retrain');
+  document.querySelector('.ledger-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  const tbody = $('retrain-tbody');
+  const summaryEl = $('retrain-summary');
+  const runBtn = $('btn-run-retrain');
+  const topBtn = $('btn-retrain-180');
+  const applyBtn = $('btn-apply-retrain');
+  if (runBtn) runBtn.disabled = true;
+  if (topBtn) topBtn.disabled = true;
+  if (applyBtn) applyBtn.disabled = true;
+
+  const p = readParams();
+  const commissionPerLot = p.feePer01 * 10;
+  const slipRate = p.slipBps / 10000;
+  const end = state.latestEnd;
+
+  // Use full imported span up to 180 days (minimum 30 days)
+  let maxSpanDays = p.days;
+  for (const c of state.combos) {
+    const b = state.rawBarsBySymbol.get(c.symbol) || [];
+    if (b.length > 10) {
+      const span = Math.floor((b.at(-1)[0] - b[0][0]) / DAY);
+      if (span > maxSpanDays) maxSpanDays = span;
+    }
+  }
+  const totalDays = Math.min(180, Math.max(30, maxSpanDays));
+  const trainDays = Math.round(totalDays * 0.67);
+  const testDays = totalDays - trainDays;
+  const trainStart = end - totalDays * DAY;
+  const splitTime = trainStart + trainDays * DAY;
+
+  tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">正在執行 ${totalDays} 天長週期重訓（前 ${trainDays} 天訓練 → 後 ${testDays} 天樣本外盲測）…</td></tr>`;
+  summaryEl.textContent = `正在掃描 6 個商品 × 全策略 × 盈虧比 1:1/1:2/1:3（前 ${trainDays} 天訓練 → 後 ${testDays} 天盲測）…`;
+
+  const results = [];
+  for (let idx = 0; idx < state.combos.length; idx++) {
+    const combo = state.combos[idx];
+    summaryEl.textContent = `正在重訓 ${combo.pair} (${idx + 1}/${state.combos.length})…`;
+    await new Promise(r => setTimeout(r, 15));
+
+    const bars = state.rawBarsBySymbol.get(combo.symbol) || [];
+    const prod = PRODUCTS[combo.symbol];
+    const group = prod?.group || 'metals';
+    const units = prod?.units || 100;
+
+    // All eligible strategies for this product group (exclude bookImbalance which needs L2 orderbook)
+    const eligibleIds = Object.entries(STRATEGIES)
+      .filter(([id, s]) => id !== 'bookImbalance' && s.groups.includes(group))
+      .map(([id]) => id);
+    const baseIds = eligibleIds.filter(id => id !== 'walkMl');
+
+    const baseSigs = buildSignals(bars, baseIds);
+    const mlSigs = eligibleIds.includes('walkMl') ? walkForwardSignals(bars) : [];
+    const allSigs = [...baseSigs, ...mlSigs].sort((a, b) => a.entryIdx - b.entryIdx || a.entryTime - b.entryTime);
+
+    const sigsByStrat = new Map();
+    for (const id of eligibleIds) sigsByStrat.set(id, []);
+    for (const s of allSigs) sigsByStrat.get(s.strategy)?.push(s);
+
+    let best = null;
+    for (const rr of [1, 2, 3]) {
+      // 1. Score each single strategy strictly on Train period
+      const singles = [];
+      for (const id of eligibleIds) {
+        const sList = sigsByStrat.get(id) || [];
+        if (sList.length < 5) continue;
+        const tr = evaluateSignalList(bars, sList, rr, commissionPerLot, slipRate, p.maxHoldMin, units);
+        const trainStat = summarizeTradeSlice(tr, trainStart, splitTime);
+        if (trainStat.netR > 0 && trainStat.count >= 5) {
+          singles.push({ id, trainStat, sigs: sList });
+        }
+      }
+      singles.sort((a, b) => b.trainStat.score - a.trainStat.score);
+
+      // 2. Build candidate sets: Top single, Top 2, Top 3 positive strategies
+      const candSets = [];
+      if (singles.length >= 1) candSets.push([singles[0].id]);
+      if (singles.length >= 2) candSets.push([singles[0].id, singles[1].id]);
+      if (singles.length >= 3) candSets.push([singles[0].id, singles[1].id, singles[2].id]);
+      if (singles.length >= 2) candSets.push([singles[1].id]);
+
+      for (const ids of candSets) {
+        const idSet = new Set(ids);
+        const merged = allSigs.filter(s => idSet.has(s.strategy));
+        const tr = evaluateSignalList(bars, merged, rr, commissionPerLot, slipRate, p.maxHoldMin, units);
+        const train = summarizeTradeSlice(tr, trainStart, splitTime);
+        const test = summarizeTradeSlice(tr, splitTime, end);
+        if (train.netR > 0 && train.count >= 5) {
+          const cand = { ids, rr, train, test, totalNetR: train.netR + test.netR };
+          if (!best || cand.train.score > best.train.score) best = cand;
+        }
+      }
+    }
+
+    const passed = Boolean(best && best.train.netR > 0 && best.test.netR > 0);
+    results.push({
+      symbol: combo.symbol,
+      pair: combo.pair,
+      oldLabel: `${combo.strategies.join('+')} (1:${combo.rr})`,
+      best,
+      passed,
+    });
+  }
+
+  lastRetrainResults = results;
+  const passCount = results.filter(r => r.passed).length;
+  $('cnt-retrain').textContent = `${passCount}/${results.length}`;
+  summaryEl.innerHTML = `✅ 重訓完成（前 <strong>${trainDays} 天訓練</strong> → 後 <strong>${testDays} 天樣本外盲測</strong>）：共有 <strong class="${passCount > 0 ? 'pos' : 'neg'}">${passCount} / ${results.length}</strong> 個商品通過雙期正期望驗證！`;
+
+  tbody.replaceChildren();
+  for (const r of results) {
+    const tr = document.createElement('tr');
+    if (!r.best) {
+      tr.innerHTML = `
+        <td><strong>${r.pair}</strong></td>
+        <td class="muted" style="font-size:11.5px;">${r.oldLabel}</td>
+        <td class="muted">無正期望策略</td>
+        <td class="neg">訓練期全負</td>
+        <td class="muted">—</td>
+        <td class="muted">—</td>
+        <td class="neg"><strong>❌ 半年無正期望（建議停用）</strong></td>
+      `;
+    } else {
+      const stratNames = r.best.ids.map(id => STRATEGIES[id]?.name || id).join('＋');
+      const verdictHtml = r.passed
+        ? '<span class="pos"><strong>✅ 雙期正期望（推薦啟用）</strong></span>'
+        : '<span class="warn"><strong>⚠️ 樣本外轉弱（建議停用）</strong></span>';
+      tr.innerHTML = `
+        <td><strong>${r.pair}</strong></td>
+        <td class="muted" style="font-size:11.5px;">${r.oldLabel}</td>
+        <td><strong>${stratNames}</strong> <span class="prod-rr">1:${r.best.rr}</span></td>
+        <td class="pos"><strong>${fmtR(r.best.train.netR)}</strong> <span class="muted">(${r.best.train.winRate.toFixed(1)}% / ${r.best.train.count}筆)</span></td>
+        <td class="${r.best.test.netR > 0 ? 'pos' : 'neg'}"><strong>${fmtR(r.best.test.netR)}</strong> <span class="muted">(${r.best.test.winRate.toFixed(1)}% / ${r.best.test.count}筆)</span></td>
+        <td class="${r.best.totalNetR > 0 ? 'pos' : 'neg'}"><strong>${fmtR(r.best.totalNetR)}</strong></td>
+        <td>${verdictHtml}</td>
+      `;
+    }
+    tbody.append(tr);
+  }
+
+  if (runBtn) runBtn.disabled = false;
+  if (topBtn) topBtn.disabled = false;
+  if (applyBtn) applyBtn.disabled = passCount === 0;
+}
+
+function applyRetrainedCombos() {
+  if (!lastRetrainResults.length) return;
+  const bySym = new Map(lastRetrainResults.map(r => [r.symbol, r]));
+  let enabledCount = 0;
+  for (const combo of state.combos) {
+    const r = bySym.get(combo.symbol);
+    if (r?.passed && r.best) {
+      combo.strategies = [...r.best.ids];
+      combo.rr = r.best.rr;
+      combo.label = r.best.ids.map(id => STRATEGIES[id]?.name || id).join('＋') + '（180天重訓）';
+      combo.enabled = true;
+      enabledCount++;
+    } else {
+      combo.enabled = false;
+    }
+  }
+  if (enabledCount === 0) return;
+  state.signalCache.clear();
+  state.soloTradeCache.clear();
+  $('p-wf-enable').checked = false;
+  renderProductCheckStrip();
+  buildComboControls();
+  runPortfolioSimulation({ rerank: true });
+  setStatus(`已套用 ${enabledCount} 個通過 180 天雙期驗證的新策略配方並完成重新模擬！`, 'ok');
+}
+
+function resetDefaultCombos() {
+  state.combos = DEFAULT_COMBOS.map(c => ({ ...c, strategies: [...c.strategies], enabled: c.defaultEnabled !== false }));
+  state.signalCache.clear();
+  state.soloTradeCache.clear();
+  renderProductCheckStrip();
+  buildComboControls();
+  runPortfolioSimulation({ rerank: true });
+  setStatus('已還原預設策略配方。', 'ok');
+}
+
 function renderDateFilter() {
   const res = state.simResult;
   const sel = $('filter-date');
@@ -2292,6 +2535,7 @@ function setLedgerTab(tab) {
   });
   $('pane-trades').hidden = tab !== 'trades';
   $('pane-wf-audit').hidden = tab !== 'wf-audit';
+  $('pane-retrain').hidden = tab !== 'retrain';
   $('pane-combos').hidden = tab !== 'combos';
   $('pane-daily').hidden = tab !== 'daily';
   $('pane-skips').hidden = tab !== 'skips';
@@ -2369,6 +2613,10 @@ function wireEvents() {
   });
 
   $('btn-rank-combos').addEventListener('click', () => computeComboRankings(true));
+  $('btn-retrain-180')?.addEventListener('click', () => void runLongTermRetrain());
+  $('btn-run-retrain')?.addEventListener('click', () => void runLongTermRetrain());
+  $('btn-apply-retrain')?.addEventListener('click', () => applyRetrainedCombos());
+  $('btn-reset-combos')?.addEventListener('click', () => resetDefaultCombos());
   $('combo-sort').addEventListener('change', () => renderComboRankingsTable());
 
   $('btn-run').addEventListener('click', () => triggerSimulationWithDays());

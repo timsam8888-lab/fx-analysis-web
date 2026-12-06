@@ -7,7 +7,7 @@
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit5">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit10"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit11"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -63,6 +63,7 @@
             <button type="button" id="btn-select-all" class="btn btn-sm">全選 (6)</button>
             <button type="button" id="btn-select-5" class="btn btn-sm">實盤 3 主力</button>
             <button type="button" id="btn-rank-combos" class="btn btn-sm btn-primary" title="自動把目前勾選的所有商品跑完所有排列組合並排出績效名次">🔀 排列組合排名</button>
+            <button type="button" id="btn-retrain-180" class="btn btn-sm btn-primary" style="background:#0d9488;border-color:#0d9488;" title="用你匯入的 180 天歷史做『前 120 天訓練 → 後 60 天樣本外盲測』，幫每個商品重新找出經得起半年考驗的新策略配方">🧬 180天策略重訓</button>
           </div>
         </div>
 
@@ -298,6 +299,7 @@
           <div class="chart-tabs">
             <button type="button" class="tab-btn is-active" data-ledger-tab="trades">成交明細 <span id="cnt-trades" class="badge-cnt">0</span></button>
             <button type="button" class="tab-btn" data-ledger-tab="wf-audit">🔬 隔日成效驗證 <span id="cnt-wf-audit" class="badge-cnt">0</span></button>
+            <button type="button" class="tab-btn" data-ledger-tab="retrain">🧬 策略重訓 <span id="cnt-retrain" class="badge-cnt">0</span></button>
             <button type="button" class="tab-btn" data-ledger-tab="combos">🏆 排列組合排名 <span id="cnt-combos" class="badge-cnt">0</span></button>
             <button type="button" class="tab-btn" data-ledger-tab="daily">📅 每日損益 <span id="cnt-daily" class="badge-cnt">0</span></button>
             <button type="button" class="tab-btn" data-ledger-tab="skips">風控跳過紀錄 <span id="cnt-skips" class="badge-cnt">0</span></button>
@@ -308,6 +310,42 @@
               <option value="ALL">全部日期</option>
             </select>
             <span class="muted" style="font-size:12px;">點擊成交看 K 線 ｜ 點擊組合一鍵套用</span>
+          </div>
+        </div>
+
+        <!-- Tab: 180-Day Long-Term Strategy Retrainer (Train/Test Out-of-Sample) -->
+        <div id="pane-retrain" hidden>
+          <div class="wf-audit-intro" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <div>
+              <strong>🧬 長週期策略重訓器（前 2/3 訓練 → 後 1/3 樣本外盲測）：</strong>
+              嚴格切分「訓練期」與「完全沒看過的樣本外驗證期」，幫 6 個商品重新篩選所有策略 × 盈虧比（1:1 / 1:2 / 1:3），只留下經得起半年考驗的雙期正期望新配方。
+            </div>
+            <div class="top-group">
+              <button type="button" id="btn-run-retrain" class="btn btn-sm btn-primary">▶ 開始重訓</button>
+              <button type="button" id="btn-apply-retrain" class="btn btn-sm btn-primary" style="background:#0d9488;border-color:#0d9488;" disabled>✅ 一鍵套用通過驗證的新配方</button>
+              <button type="button" id="btn-reset-combos" class="btn btn-sm">↩ 還原預設舊配方</button>
+            </div>
+          </div>
+          <div id="retrain-status-bar" class="combo-rank-bar">
+            <span id="retrain-summary" class="muted">按下「▶ 開始重訓」（或上方「🧬 180天策略重訓」），將使用你目前已匯入的完整 5 分 K 歷史進行前 120 天訓練、後 60 天樣本外盲測。</span>
+          </div>
+          <div class="table-wrap">
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>商品</th>
+                  <th>舊配方（20天）</th>
+                  <th>新訓練配方（策略 × 盈虧比）</th>
+                  <th>訓練期（前2/3）淨 R / 勝率</th>
+                  <th>樣本外盲測（後1/3）淨 R / 勝率</th>
+                  <th>全期合計淨 R</th>
+                  <th>驗證結論</th>
+                </tr>
+              </thead>
+              <tbody id="retrain-tbody">
+                <tr><td colspan="7" class="empty-cell">尚未執行重訓 — 點擊上方「▶ 開始重訓」即可開始</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
 
