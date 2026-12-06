@@ -1095,6 +1095,7 @@ function renderAll() {
   renderTradesTable();
   renderDailyTable();
   renderSkipsTable();
+  renderWalkForwardAudit();
 
   if (state.chartView === 'trade' && state.selectedTradeIdx >= 0) {
     renderSelectedTradeChart(false);
@@ -1129,6 +1130,290 @@ function renderTodayWfBanner() {
       buildComboControls();
       runPortfolioSimulation({ rerank: false });
     });
+  }
+}
+
+/**
+ * Out-of-Sample Next-Day Effectiveness Validator:
+ * For each day d in [windowStart, end), selects Top-K products with LCB > 0
+ * using ONLY trades closed on or before dayStart (zero look-ahead bias),
+ * then measures actual next-24h ([dayStart, dayStart + DAY)) 1R performance
+ * of Selected vs Rejected vs All-Pool.
+ */
+function evaluateWalkForwardScorecard(poolCombos, p) {
+  const end = state.latestEnd;
+  const windowStart = end - p.days * DAY;
+  const commissionPerLot = p.feePer01 * 10;
+  const slipRate = p.slipBps / 10000;
+
+  const streamsBySym = new Map();
+  for (const combo of poolCombos) {
+    const bars = state.rawBarsBySymbol.get(combo.symbol) || [];
+    streamsBySym.set(combo.symbol, getSoloTradeStream(combo, bars, commissionPerLot, slipRate, p.maxHoldMin));
+  }
+
+  const startDay = Math.floor(windowStart / DAY);
+  const endDay = Math.floor((end - 1) / DAY);
+  const rows = [];
+
+  let activeDays = 0;
+  let tradedDays = 0;
+  let posDays = 0;
+  let beatDays = 0;
+  let effectiveDays = 0;
+  let cashDays = 0;
+  let cashSavedR = 0;
+  let totalSelR = 0;
+  let totalRejR = 0;
+  let totalAllR = 0;
+  let sumDeltaAvgR = 0;
+
+  for (let d = startDay; d <= endDay; d++) {
+    const dayStart = d * DAY;
+    const dayEnd = dayStart + DAY;
+    const { selected } = scoreWalkForwardPool(poolCombos, dayStart, p);
+    const selSet = new Set(selected.map(x => x.combo.symbol));
+
+    let selR = 0;
+    let selTrades = 0;
+    let selWins = 0;
+    let rejR = 0;
+    let rejTrades = 0;
+    let rejWins = 0;
+
+    for (const combo of poolCombos) {
+      const stream = streamsBySym.get(combo.symbol) || [];
+      const isSel = selSet.has(combo.symbol);
+      for (const tr of stream) {
+        if (tr.entryTime >= dayStart && tr.entryTime < dayEnd) {
+          if (isSel) {
+            selR += tr.r;
+            selTrades++;
+            if (tr.r > 0) selWins++;
+          } else {
+            rejR += tr.r;
+            rejTrades++;
+            if (tr.r > 0) rejWins++;
+          }
+        }
+      }
+    }
+
+    // Skip silent weekend/holiday days with zero signals across all 6 products
+    if (selTrades === 0 && rejTrades === 0) continue;
+
+    activeDays++;
+    const selCount = selected.length;
+    const rejCount = poolCombos.length - selCount;
+    const allR = selR + rejR;
+    const selAvgR = selCount > 0 ? selR / selCount : 0;
+    const rejAvgR = rejCount > 0 ? rejR / rejCount : 0;
+    const allAvgR = poolCombos.length > 0 ? allR / poolCombos.length : 0;
+    const deltaAvgR = selCount > 0 ? (selAvgR - (rejCount > 0 ? rejAvgR : 0)) : (0 - allAvgR);
+
+    totalSelR += selR;
+    totalRejR += rejR;
+    totalAllR += allR;
+    sumDeltaAvgR += deltaAvgR;
+
+    let verdict = '';
+    let verdictClass = 'muted';
+    let isEffective = false;
+    let didBeat = deltaAvgR > 0;
+
+    if (selCount === 0) {
+      cashDays++;
+      cashSavedR += -allR;
+      if (allR < 0) {
+        verdict = `🛡️ 空手避險成功（躲過 ${fmtR(allR)}）`;
+        verdictClass = 'pos';
+        isEffective = true;
+      } else if (allR > 0) {
+        verdict = `⏸ 空手錯過（全場 ${fmtR(allR)}）`;
+        verdictClass = 'warn';
+      } else {
+        verdict = '⏸ 空手平盤';
+        verdictClass = 'muted';
+        isEffective = true;
+      }
+    } else {
+      if (selTrades > 0) tradedDays++;
+      if (selR > 0) posDays++;
+      if (selR > 0 && selAvgR >= rejAvgR) {
+        verdict = '✅ 精準命中（賺錢＋跑贏）';
+        verdictClass = 'pos';
+        isEffective = true;
+      } else if (selR > 0) {
+        verdict = '➕ 隔日獲利';
+        verdictClass = 'pos';
+        isEffective = true;
+      } else if (selR === 0) {
+        verdict = '➖ 無成交 / 打平';
+        verdictClass = 'muted';
+      } else if (selAvgR > rejAvgR) {
+        verdict = '🛡️ 抗跌少賠（勝過淘汰組）';
+        verdictClass = 'warn';
+        isEffective = true;
+      } else {
+        verdict = '❌ 選品失效（虧損且跑輸）';
+        verdictClass = 'neg';
+      }
+    }
+
+    if (didBeat) beatDays++;
+    if (isEffective) effectiveDays++;
+
+    rows.push({
+      dayStart,
+      dateKey: fmtDateKey(dayStart + 8 * 3600),
+      dateLabel: fmtDateWithDay(dayStart + 8 * 3600),
+      selected,
+      selR,
+      selTrades,
+      selWins,
+      rejR,
+      rejTrades,
+      rejWins,
+      allR,
+      deltaAvgR,
+      verdict,
+      verdictClass,
+    });
+  }
+
+  return {
+    rows,
+    activeDays,
+    tradedDays,
+    posDays,
+    beatDays,
+    effectiveDays,
+    cashDays,
+    cashSavedR,
+    totalSelR,
+    totalRejR,
+    totalAllR,
+    avgDailyDeltaR: activeDays > 0 ? sumDeltaAvgR / activeDays : 0,
+  };
+}
+
+function renderWalkForwardAudit() {
+  const kpiHost = $('wf-audit-kpis');
+  const matrixTbody = $('wf-matrix-tbody');
+  const dailyTbody = $('wf-daily-tbody');
+  if (!kpiHost || !matrixTbody || !dailyTbody || !state.latestEnd) return;
+
+  const p = readParams();
+  const sc = evaluateWalkForwardScorecard(state.combos, p);
+  $('cnt-wf-audit').textContent = sc.activeDays;
+
+  const posRate = sc.tradedDays > 0 ? (sc.posDays / sc.tradedDays) * 100 : 0;
+  const beatRate = sc.activeDays > 0 ? (sc.beatDays / sc.activeDays) * 100 : 0;
+  const effRate = sc.activeDays > 0 ? (sc.effectiveDays / sc.activeDays) * 100 : 0;
+
+  // 1. Summary KPI Cards
+  kpiHost.innerHTML = `
+    <div class="kpi-card">
+      <span class="kpi-label">入選組隔日累計淨 R（回看 ${p.wfLookback}天·前${p.wfTopK}）</span>
+      <strong class="kpi-val ${sc.totalSelR >= 0 ? 'pos' : 'neg'}">${fmtR(sc.totalSelR)}</strong>
+      <span class="kpi-sub">淘汰組 ${fmtR(sc.totalRejR)} ｜ 全6品基準 ${fmtR(sc.totalAllR)}</span>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">隔日正報酬日勝率</span>
+      <strong class="kpi-val ${posRate >= 50 ? 'pos' : 'neg'}">${sc.tradedDays ? posRate.toFixed(1) + '%' : '—'}</strong>
+      <span class="kpi-sub">${sc.posDays} / ${sc.tradedDays} 個入選交易日獲利</span>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">入選 vs 淘汰每日超額勝算</span>
+      <strong class="kpi-val ${sc.avgDailyDeltaR >= 0 ? 'pos' : 'neg'}">${sc.avgDailyDeltaR >= 0 ? '+' : ''}${sc.avgDailyDeltaR.toFixed(2)} R/品</strong>
+      <span class="kpi-sub">跑贏淘汰組 ${sc.beatDays} / ${sc.activeDays} 天 (${beatRate.toFixed(1)}%)</span>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">空手觀望避險成效</span>
+      <strong class="kpi-val ${sc.cashSavedR >= 0 ? 'pos' : 'warn'}">${sc.cashDays ? (sc.cashSavedR >= 0 ? '擋下 +' : '錯過 ') + sc.cashSavedR.toFixed(1) + 'R' : '0 天空手'}</strong>
+      <span class="kpi-sub">共 ${sc.cashDays} 天全體 LCB ≤ 0 建議觀望</span>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">選品綜合有效率</span>
+      <strong class="kpi-val ${effRate >= 55 ? 'pos' : effRate >= 45 ? '' : 'neg'}">${sc.activeDays ? effRate.toFixed(1) + '%' : '—'}</strong>
+      <span class="kpi-sub">命中＋獲利＋避險＋抗跌共 ${sc.effectiveDays} / ${sc.activeDays} 天</span>
+    </div>
+  `;
+
+  // 2. Parameter Matrix (Lookback × Top-K)
+  const lookbacks = [3, 5, 7, 10, 14, 21, 30];
+  const topKs = [1, 2, 3];
+  const matrix = [];
+  for (const lb of lookbacks) {
+    for (const k of topKs) {
+      const m = evaluateWalkForwardScorecard(state.combos, { ...p, wfLookback: lb, wfTopK: k });
+      matrix.push({ lb, k, ...m });
+    }
+  }
+  matrix.sort((a, b) => b.totalSelR - a.totalSelR || b.avgDailyDeltaR - a.avgDailyDeltaR);
+
+  matrixTbody.replaceChildren();
+  for (let i = 0; i < Math.min(10, matrix.length); i++) {
+    const m = matrix[i];
+    const isCur = m.lb === p.wfLookback && m.k === p.wfTopK;
+    const mPosRate = m.tradedDays > 0 ? ((m.posDays / m.tradedDays) * 100).toFixed(1) + '%' : '—';
+    const mEffRate = m.activeDays > 0 ? ((m.effectiveDays / m.activeDays) * 100).toFixed(1) + '%' : '—';
+    const tr = document.createElement('tr');
+    tr.className = 'is-clickable' + (isCur ? ' is-active-row' : '');
+    tr.title = `點擊套用「回看 ${m.lb} 天 · 挑前 ${m.k} 個」並重新模擬`;
+    tr.innerHTML = `
+      <td><strong>#${i + 1}</strong>${isCur ? ' <span class="pill pill-buy">目前</span>' : ''}</td>
+      <td><strong>回看 ${m.lb} 天 × 挑前 ${m.k} 個</strong></td>
+      <td class="${m.totalSelR >= 0 ? 'pos' : 'neg'}"><strong>${fmtR(m.totalSelR)}</strong></td>
+      <td class="${m.totalRejR >= 0 ? 'pos' : 'neg'}">${fmtR(m.totalRejR)}</td>
+      <td class="${m.avgDailyDeltaR >= 0 ? 'pos' : 'neg'}"><strong>${m.avgDailyDeltaR >= 0 ? '+' : ''}${m.avgDailyDeltaR.toFixed(2)} R/品</strong></td>
+      <td>${mPosRate} (${m.posDays}/${m.tradedDays})</td>
+      <td>${mEffRate}</td>
+      <td class="${m.cashSavedR >= 0 ? 'pos' : 'warn'}">${m.cashDays} 天 (${m.cashSavedR >= 0 ? '+' : ''}${m.cashSavedR.toFixed(1)}R)</td>
+    `;
+    tr.addEventListener('click', () => {
+      $('p-wf-lookback').value = String(m.lb);
+      $('p-wf-topk').value = String(m.k);
+      $('p-wf-enable').checked = true;
+      for (const c of state.combos) c.enabled = true;
+      renderProductCheckStrip();
+      buildComboControls();
+      runPortfolioSimulation({ rerank: false });
+    });
+    matrixTbody.append(tr);
+  }
+
+  // 3. Day-by-Day Table (Newest First)
+  dailyTbody.replaceChildren();
+  if (!sc.rows.length) {
+    dailyTbody.innerHTML = '<tr><td colspan="6" class="empty-cell">此區間無交易資料</td></tr>';
+    return;
+  }
+
+  for (const r of [...sc.rows].reverse()) {
+    const picksHtml = r.selected.length
+      ? r.selected.map(x => `<strong>${x.combo.pair}</strong><span class="muted">(${x.lcb >= 0 ? '+' : ''}${x.lcb.toFixed(2)})</span>`).join(' · ')
+      : '<span class="warn">⏸ 空手觀望（全體 LCB ≤ 0）</span>';
+    const tr = document.createElement('tr');
+    tr.className = 'is-clickable';
+    tr.title = `點擊跳轉查看 ${r.dateKey} 成交明細`;
+    tr.innerHTML = `
+      <td><strong>${r.dateLabel}</strong></td>
+      <td style="font-size:11.5px;">${picksHtml}</td>
+      <td class="${r.selR > 0 ? 'pos' : r.selR < 0 ? 'neg' : 'muted'}"><strong>${fmtR(r.selR)}</strong> <span class="muted">(${r.selTrades}筆 / ${r.selWins}勝)</span></td>
+      <td class="${r.rejR > 0 ? 'pos' : r.rejR < 0 ? 'neg' : 'muted'}">${fmtR(r.rejR)} <span class="muted">(${r.rejTrades}筆 / ${r.rejWins}勝)</span></td>
+      <td class="${r.deltaAvgR > 0 ? 'pos' : r.deltaAvgR < 0 ? 'neg' : 'muted'}"><strong>${r.deltaAvgR >= 0 ? '+' : ''}${r.deltaAvgR.toFixed(2)} R</strong></td>
+      <td class="${r.verdictClass}"><strong>${r.verdict}</strong></td>
+    `;
+    tr.addEventListener('click', () => {
+      state.filterDate = r.dateKey;
+      if ($('filter-date')) $('filter-date').value = r.dateKey;
+      setLedgerTab('trades');
+      renderTradesTable();
+      renderDailyTable();
+      renderSkipsTable();
+    });
+    dailyTbody.append(tr);
   }
 }
 
@@ -2006,6 +2291,7 @@ function setLedgerTab(tab) {
     b.classList.toggle('is-active', b.dataset.ledgerTab === tab);
   });
   $('pane-trades').hidden = tab !== 'trades';
+  $('pane-wf-audit').hidden = tab !== 'wf-audit';
   $('pane-combos').hidden = tab !== 'combos';
   $('pane-daily').hidden = tab !== 'daily';
   $('pane-skips').hidden = tab !== 'skips';
@@ -2105,6 +2391,10 @@ function wireEvents() {
   });
   $('p-wf-lookback').addEventListener('change', () => runPortfolioSimulation({ rerank: false }));
   $('p-wf-topk').addEventListener('change', () => runPortfolioSimulation({ rerank: false }));
+  $('btn-open-wf-audit')?.addEventListener('click', () => {
+    setLedgerTab('wf-audit');
+    document.querySelector('.ledger-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
 
   for (const id of ['p-capital', 'p-account-type', 'p-sizing-mode', 'p-risk-pct', 'p-fixed-usd',
     'p-skip-minlot', 'p-minlot-tol', 'p-max-lot', 'p-max-pos', 'p-max-per-sym',

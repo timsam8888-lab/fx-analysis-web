@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="FX-analysis 自動化交易檢視室：以與 MT5 EA v2.0 100% 相同的 5 商品策略組合、以損定倉與風控規則，檢視真實資金曲線、逐筆 5 分 K 覆盤、風控跳過原因與 MT5 實戰報表對照。">
   <title>自動化交易檢視室 · FX-analysis</title>
-  <link rel="stylesheet" href="./replay-audit.css?v=20261206audit4">
+  <link rel="stylesheet" href="./replay-audit.css?v=20261206audit5">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit9"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit10"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -76,7 +76,10 @@
             <label class="muted" style="font-size:12px;">
               回看
               <select id="p-wf-lookback" class="ctrl" style="padding:3px 6px;">
+                <option value="3">過去 3 天</option>
+                <option value="5">過去 5 天</option>
                 <option value="7">過去 7 天</option>
+                <option value="10">過去 10 天</option>
                 <option value="14" selected>過去 14 天</option>
                 <option value="21">過去 21 天</option>
                 <option value="30">過去 30 天</option>
@@ -92,6 +95,7 @@
               </select>
               （且 LCB &gt; 0）
             </label>
+            <button type="button" id="btn-open-wf-audit" class="btn btn-sm btn-primary" title="驗證『前一天選出來的商品，隔天到底有沒有真的賺錢、有沒有跑贏沒選的』">🔬 隔日成效驗證</button>
           </div>
           <div id="wf-today-pick" style="font-size:12.5px;font-weight:600;">計算今日科學推薦中…</div>
         </div>
@@ -293,6 +297,7 @@
         <div class="ledger-head">
           <div class="chart-tabs">
             <button type="button" class="tab-btn is-active" data-ledger-tab="trades">成交明細 <span id="cnt-trades" class="badge-cnt">0</span></button>
+            <button type="button" class="tab-btn" data-ledger-tab="wf-audit">🔬 隔日成效驗證 <span id="cnt-wf-audit" class="badge-cnt">0</span></button>
             <button type="button" class="tab-btn" data-ledger-tab="combos">🏆 排列組合排名 <span id="cnt-combos" class="badge-cnt">0</span></button>
             <button type="button" class="tab-btn" data-ledger-tab="daily">📅 每日損益 <span id="cnt-daily" class="badge-cnt">0</span></button>
             <button type="button" class="tab-btn" data-ledger-tab="skips">風控跳過紀錄 <span id="cnt-skips" class="badge-cnt">0</span></button>
@@ -303,6 +308,61 @@
               <option value="ALL">全部日期</option>
             </select>
             <span class="muted" style="font-size:12px;">點擊成交看 K 線 ｜ 點擊組合一鍵套用</span>
+          </div>
+        </div>
+
+        <!-- Tab: Next-Day Walk-Forward Effectiveness Audit -->
+        <div id="pane-wf-audit" hidden>
+          <div class="wf-audit-intro">
+            <strong>🔬 隔日實戰成效驗證（零未來函數 · 樣本外 Out-of-Sample）：</strong>
+            每天開盤前只看「過去 N 天已平倉交易」挑出 LCB &gt; 0 的商品（入選組），然後直接追蹤<strong>隔天 24 小時</strong>「入選組」vs「被淘汰組」的真實 1R 淨損益，檢驗選品到底有沒有預測力。
+          </div>
+          <div id="wf-audit-kpis" class="wf-kpi-strip"></div>
+
+          <div class="wf-section-head">
+            <span>📊 回看天數 × 挑前 K 個「隔日實戰」參數矩陣（點擊任一列即可一鍵套用）</span>
+            <span class="muted" style="font-size:11.5px;">依「入選組隔日累計淨 R」排序</span>
+          </div>
+          <div class="table-wrap" style="max-height:260px;overflow-y:auto;border-bottom:1px solid var(--border);">
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>名次</th>
+                  <th>選品設定（回看 × 挑前 K）</th>
+                  <th>入選組隔日累計淨 R</th>
+                  <th>淘汰組隔日累計淨 R</th>
+                  <th>每日超額勝算（入選 − 淘汰）</th>
+                  <th>隔日正報酬日勝率</th>
+                  <th>選品綜合有效率</th>
+                  <th>空手避險（天 / 擋下 R）</th>
+                </tr>
+              </thead>
+              <tbody id="wf-matrix-tbody">
+                <tr><td colspan="8" class="empty-cell">正在計算各回看週期的隔日實戰績效…</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="wf-section-head">
+            <span>📅 逐日「選前推斷 → 隔天實戰結果」對照表</span>
+            <span class="muted" style="font-size:11.5px;">點擊任一日期可跳轉查看當日成交明細</span>
+          </div>
+          <div class="table-wrap">
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>交易日期（台灣）</th>
+                  <th>開盤前科學推斷入選（LCB）</th>
+                  <th>隔日入選組實際（淨 R / 筆數）</th>
+                  <th>隔日淘汰組實際（淨 R / 筆數）</th>
+                  <th>單品平均超額（ΔR）</th>
+                  <th>隔日成效判定</th>
+                </tr>
+              </thead>
+              <tbody id="wf-daily-tbody">
+                <tr><td colspan="6" class="empty-cell">正在計算逐日隔日成效…</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
 
