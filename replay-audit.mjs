@@ -1318,7 +1318,7 @@ function renderForwardBrentBaseline() {
     return;
   }
 
-  metaEl.textContent = `ID: ${base.baselineId} · v${base.specVersion} · 券商時區 ${base.brokerTimezone} · 起算 ${base.forwardStartUtc}`;
+  metaEl.textContent = `ID: ${base.baselineId} · v${base.specVersion} · engine ${base.engineCommit || 'main'} · 券商時區 ${base.brokerTimezone} · 起算 ${base.forwardStartUtc}`;
   const bars = state.rawBarsBySymbol.get(base.combo.symbol) || [];
   const forwardStart = Math.floor(Date.parse(base.forwardStartUtc) / 1000);
   const specLine = `<strong>固定規格：</strong>${base.combo.pair} <code>${base.combo.strategies.join('+')}</code> 1:${base.combo.rr} ｜ 本金 ${base.params.capital}u ｜ 單筆 ${base.params.riskPct}% ｜ 最小 0.01 手 ｜ 手續費 ${base.params.feePer01}u/0.1手 ｜ 滑價 ${base.params.slipBps}bps ｜ 最大持倉 ${base.params.maxHoldMin}分 ｜ 關閉輪動`;

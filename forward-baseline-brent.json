@@ -1,12 +1,13 @@
 {
   "baselineId": "brent-opening-rr2-v1",
-  "specVersion": "1.0.0",
-  "frozenAtUtc": "2026-12-06T15:10:00Z",
-  "forwardStartUtc": "2026-12-05T00:00:00Z",
+  "specVersion": "1.0.1",
+  "engineCommit": "b18d79a",
+  "frozenAtUtc": "2026-12-06T15:15:00Z",
+  "forwardStartUtc": "2026-12-06T15:20:00Z",
   "brokerTimezone": "UTC+2",
   "brokerTimezoneOffsetHours": 2,
   "tzDisplay": "UTC+8 (Asia/Taipei)",
-  "notes": "Frozen out-of-sample forward-verification baseline for BRUSD opening (1:2). Only signals with entryTime >= forwardStartUtc are counted.",
+  "notes": "Frozen out-of-sample forward-verification baseline for BRUSD opening (1:2). forwardStartUtc is strictly the first complete M5 bar after frozenAtUtc; only signals with entryTime >= forwardStartUtc are counted.",
   "combo": {
     "symbol": "BRUSD",
     "pair": "XBR/USD",
