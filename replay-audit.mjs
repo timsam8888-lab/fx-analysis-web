@@ -4,7 +4,7 @@ import {
   getSoloTradeStream as engineSoloTradeStream,
   scoreWalkForwardPool as engineScoreWalkForwardPool,
   simulatePortfolio as engineSimulatePortfolio,
-} from './replay-audit-engine.mjs?v=20261206eng1';
+} from './replay-audit-engine.mjs?v=20261206eng2';
 import { readRecentReplayIndex, readRecentReplayRange } from './replay-recent.mjs?v=1';
 
 const LC = window.LightweightCharts;

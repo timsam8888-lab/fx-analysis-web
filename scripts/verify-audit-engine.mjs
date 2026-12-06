@@ -198,31 +198,32 @@ function makeSynthetic6SymbolDataset(totalDays = 120) {
 
 // ---------------------------------------------------------------------------
 // Test 3: Direct Shared `simulatePortfolio` Prefix-Invariance across multiple T
-//         (including T with open positions AND T right before a cross-day gap!)
+//         (comparing picks, entries, closed trades, openPositions, openUnrealizedUsd, finalBalance & finalEquity!)
 // ---------------------------------------------------------------------------
 function testPrefixInvariance() {
   const { start0, fullBars } = makeSynthetic6SymbolDataset(120);
   const windowStart = start0 + 25 * DAY;
   const fullEnd = start0 + 120 * DAY;
 
-  // Run extended simulation once
-  const rExt = simulatePortfolio(COMBOS, DEFAULT_PARAMS, {
+  // First pass to locate an exact timestamp where at least 1 position is open
+  const probe = simulatePortfolio(COMBOS, DEFAULT_PARAMS, {
     rawBarsBySymbol: fullBars,
     windowStart,
     end: fullEnd,
   });
-
-  // Pick 3 truncation points:
-  // 1) T_open: an exact bar close where at least 1 position is open!
-  const midTrade = rExt.trades.find(tr => tr.exitTime - tr.entryTime >= 3 * STEP && tr.entryTime > windowStart + 10 * DAY);
+  const midTrade = probe.trades.find(tr => tr.exitTime - tr.entryTime >= 3 * STEP && tr.entryTime > windowStart + 10 * DAY);
   assert.ok(midTrade, 'Expected a multi-bar trade for open-position truncation test');
-  const T_open = midTrade.entryTime + STEP; // 1 bar after entry -> position is guaranteed open at T_open!
-
-  // 2) T_gap: exact UTC midnight of day 60 (cross-day gap injected at bar i=60*288, timestamp = T_gap)
+  const T_open = midTrade.entryTime + STEP;
   const T_gap = start0 + 60 * DAY;
-
-  // 3) T_late: day 90 midnight (second cross-day gap)
   const T_late = start0 + 90 * DAY;
+
+  // Run extended simulation with exact pre-bar snapshots at [T_open, T_gap, T_late]
+  const rExt = simulatePortfolio(COMBOS, DEFAULT_PARAMS, {
+    rawBarsBySymbol: fullBars,
+    windowStart,
+    end: fullEnd,
+    snapshotTimes: [T_open, T_gap, T_late],
+  });
 
   const summary = [];
   for (const [label, T] of [['T_open(截點仍有持倉)', T_open], ['T_gap(跨日跳空前夕)', T_gap], ['T_late(90天跨日跳空)', T_late]]) {
@@ -236,15 +237,14 @@ function testPrefixInvariance() {
       end: T,
     });
 
-    // Compare daily picks strictly before T
-    let pickDiffs = 0;
+    // 1. Compare daily picks strictly before T
     for (const [utcDay, picks] of rTrunc.dailyPicksByUtcDay) {
       if (utcDay * DAY < T) {
         assert.deepEqual(rExt.dailyPicksByUtcDay.get(utcDay), picks, `Pick mismatch on day ${utcDay} for ${label}`);
       }
     }
 
-    // Compare closed trades strictly known by T (exclude bar-open exits at t = T!)
+    // 2. Compare closed trades strictly known by T (exclude bar-open exits at t = T!)
     const extClosedByT = rExt.trades.filter(tr => isTradeKnownBeforeOpen(tr, T));
     assert.equal(rTrunc.trades.length, extClosedByT.length, `Closed count mismatch for ${label}`);
     for (let i = 0; i < rTrunc.trades.length; i++) {
@@ -258,11 +258,27 @@ function testPrefixInvariance() {
       assert.equal(a.netUsd.toFixed(6), b.netUsd.toFixed(6));
     }
 
-    // Compare balance at T
-    const extLastBal = extClosedByT.length ? extClosedByT.at(-1).balanceAfter : DEFAULT_PARAMS.capital;
-    assert.equal(rTrunc.finalBalance.toFixed(6), extLastBal.toFixed(6), `Balance mismatch at ${label}`);
+    // 3. Compare exact openPositions, openUnrealizedUsd, finalBalance & finalEquity against rExt snapshot at T!
+    const snap = rExt.snapshots.get(T);
+    assert.ok(snap, `Missing snapshot at T for ${label}`);
+    assert.equal(rTrunc.finalBalance.toFixed(6), snap.balance.toFixed(6), `Balance mismatch at ${label}`);
+    assert.equal(rTrunc.openCount, snap.openCount, `Open position count mismatch at ${label}`);
+    for (let i = 0; i < rTrunc.openPositions.length; i++) {
+      const a = rTrunc.openPositions[i];
+      const b = snap.openPositions[i];
+      assert.equal(a.symbol, b.symbol);
+      assert.equal(a.side, b.side);
+      assert.equal(a.lots, b.lots);
+      assert.equal(a.entry, b.entry);
+      assert.equal(a.sl, b.sl);
+      assert.equal(a.tp, b.tp);
+      assert.equal(a.entryTime, b.entryTime);
+      assert.equal(a.lastPrice, b.lastPrice);
+      assert.equal(a.unrealizedUsd.toFixed(6), b.unrealizedUsd.toFixed(6));
+    }
+    assert.equal(rTrunc.openUnrealizedUsd.toFixed(6), snap.openUnrealizedUsd.toFixed(6), `Unrealized PnL mismatch at ${label}`);
+    assert.equal(rTrunc.finalEquity.toFixed(6), snap.finalEquity.toFixed(6), `Final MTM equity mismatch at ${label}`);
 
-    // For T_open, assert openCount >= 1
     if (label.startsWith('T_open')) {
       assert.ok(rTrunc.openCount >= 1, 'T_open must have at least 1 open position');
     }
@@ -271,18 +287,60 @@ function testPrefixInvariance() {
       case: label,
       openAtT: rTrunc.openCount,
       closedByT: rTrunc.trades.length,
-      pickDiffs,
-      balanceMatch: true,
+      openPosMatch: true,
+      upnlMatch: true,
+      equityMatch: true,
       finalBalance: rTrunc.finalBalance.toFixed(2),
+      openUnrealizedUsd: rTrunc.openUnrealizedUsd.toFixed(2),
       finalEquity: rTrunc.finalEquity.toFixed(2),
     });
   }
 
-  console.log('✅ Test 3 PASS (Shared simulatePortfolio Prefix-Invariance):', summary);
+  console.log('✅ Test 3 PASS (Shared simulatePortfolio Prefix-Invariance incl. Open Positions & MTM):', summary);
 }
 
 // ---------------------------------------------------------------------------
-// Test 4: Before vs After Comparison on 120-day Dataset (Rolling 7/30/90d + DD)
+// Test 3b: Intraday Start -> Multi-Day End at 05:55 UTC+8
+//          Assert EVERY dailyEquityPoints endpoint stays strictly inside [windowStart, end]
+//          and chart final point stays at exact `end` (05:55 UTC+8)!
+// ---------------------------------------------------------------------------
+function testIntradayDailyBoundaries() {
+  const { start0, fullBars } = makeSynthetic6SymbolDataset(45);
+  // Start intraday at 13:15 UTC+8 on day 15 (= 05:15 UTC)
+  const windowStart = start0 + 15 * DAY + 5 * 3600 + 15 * 60;
+  // End multi-day later at 05:55 UTC+8 on day 40 (= day 39 21:55 UTC)
+  const end = start0 + 39 * DAY + 21 * 3600 + 55 * 60;
+
+  const res = simulatePortfolio(COMBOS, DEFAULT_PARAMS, {
+    rawBarsBySymbol: fullBars,
+    windowStart,
+    end,
+  });
+
+  assert.ok(res.dailyEquityPoints.length >= 20, 'Expected at least 20 complete UTC+8 day-end points');
+  for (const [ts] of res.dailyEquityPoints) {
+    assert.ok(ts >= windowStart && ts <= end, `Day-end point ${ts} outside [${windowStart}, ${end}]`);
+    assert.equal((ts + 8 * 3600) % DAY, 0, `Day-end point ${ts} must align to 00:00 UTC+8`);
+  }
+  const firstDayEnd = res.dailyEquityPoints[0][0];
+  const lastDayEnd = res.dailyEquityPoints.at(-1)[0];
+  assert.ok(firstDayEnd > windowStart, 'Intraday start must NOT emit a fake day-end before windowStart');
+  assert.ok(lastDayEnd < end, '05:55 UTC+8 end must NOT emit a fake next-day 00:00 UTC+8 point');
+  assert.equal(res.equityPoints.at(-1).time, end, 'Final chart equity point must stay at exact end (05:55 UTC+8)');
+
+  console.log('✅ Test 3b PASS (Intraday Start -> 05:55 UTC+8 End Daily Boundaries):', {
+    windowStartTw: new Date(windowStart * 1000).toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }),
+    endTw: new Date(end * 1000).toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }),
+    firstDayEndTw: new Date(firstDayEnd * 1000).toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }),
+    lastDayEndTw: new Date(lastDayEnd * 1000).toLocaleString('sv-SE', { timeZone: 'Asia/Taipei' }),
+    dailyPointsCount: res.dailyEquityPoints.length,
+    rolling7d: `${res.rollingWindows[0].positive}/${res.rollingWindows[0].total}`,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Test 4: Before (Old) vs After (New) Comparison on 120-day Dataset
+//         (or real MT5 CSVs when passed via --csv-dir <path>)
 // ---------------------------------------------------------------------------
 function testBeforeAfterComparison() {
   const { start0, fullBars } = makeSynthetic6SymbolDataset(120);
@@ -315,5 +373,6 @@ function testBeforeAfterComparison() {
 test1000uDrawdownAcceptance();
 testMidnightOpenExitCausality();
 testPrefixInvariance();
+testIntradayDailyBoundaries();
 testBeforeAfterComparison();
 console.log('\n🎉 ALL AUDIT ENGINE ACCEPTANCE TESTS PASSED!');

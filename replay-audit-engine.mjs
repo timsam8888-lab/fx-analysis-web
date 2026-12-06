@@ -276,6 +276,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     signalCache = new Map(),
     soloTradeCache = new Map(),
     fmtDateKey = defaultFmtDateKey,
+    snapshotTimes = null,
   } = ctx;
 
   const commissionPerLot = p.feePer01 * 10;
@@ -467,7 +468,45 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
   let prevTwDay = null;
   let prevCloseEquity = p.capital;
 
+  // Optional sorted snapshot timestamps for exact prefix-invariance verification
+  const pendingSnaps = Array.isArray(snapshotTimes) ? [...snapshotTimes].sort((a, b) => a - b) : [];
+  let nextSnapIdx = 0;
+  const snapshots = new Map();
+  const captureSnapshot = snapTime => {
+    let snapUpnl = 0;
+    const snapOpen = openPositions.map(pos => {
+      const u = posNetUnrealized(pos, pos.lastPrice);
+      snapUpnl += u;
+      return {
+        symbol: pos.symbol,
+        pair: pos.pair,
+        side: pos.side,
+        lots: pos.lots,
+        entry: pos.entry,
+        sl: pos.sl,
+        tp: pos.tp,
+        entryTime: pos.entryTime,
+        lastPrice: pos.lastPrice,
+        unrealizedUsd: u,
+      };
+    });
+    snapshots.set(snapTime, {
+      time: snapTime,
+      balance,
+      openUnrealizedUsd: snapUpnl,
+      finalEquity: balance + snapUpnl,
+      openCount: snapOpen.length,
+      openPositions: snapOpen,
+    });
+  };
+
   for (const t of timeline) {
+    // Capture any snapshots strictly before bar `t` opens (all bars with closeTime <= snapTime are already done)
+    while (nextSnapIdx < pendingSnaps.length && t >= pendingSnaps[nextSnapIdx]) {
+      captureSnapshot(pendingSnaps[nextSnapIdx]);
+      nextSnapIdx++;
+    }
+
     const currentDay = Math.floor(t / DAY);
     const curEqStart = balance + calcRawUnrealizedAtOpen(t);
     if (currentDay !== dayKey) {
@@ -684,7 +723,9 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     const twDay = Math.floor((closeTime - 1 + TZ_OFFSET_SEC) / DAY);
     if (prevTwDay != null && twDay > prevTwDay) {
       const prevDayEndTs = (prevTwDay + 1) * DAY - TZ_OFFSET_SEC;
-      equityPoints.push({ time: prevDayEndTs, value: Number(prevCloseEquity.toFixed(2)) });
+      if (prevDayEndTs >= windowStart && prevDayEndTs <= end) {
+        equityPoints.push({ time: prevDayEndTs, value: Number(prevCloseEquity.toFixed(2)) });
+      }
       for (let d = prevTwDay + 1; d < twDay; d++) {
         dailyCloseMap.set(d, prevCloseEquity);
       }
@@ -702,6 +743,12 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     }
   }
 
+  // Flush any remaining requested snapshots at or after timeline end
+  while (nextSnapIdx < pendingSnaps.length) {
+    captureSnapshot(pendingSnaps[nextSnapIdx]);
+    nextSnapIdx++;
+  }
+
   // Final MTM valuation for any remaining open positions
   let openUnrealizedUsd = 0;
   for (const pos of openPositions) {
@@ -715,18 +762,18 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
   equityPoints.push({ time: end, value: Number(finalEquity.toFixed(2)) });
 
   // Build ordered UTC+8 daily end-of-day MTM series [dayEndTs, equity]
-  const sortedTwDays = [...dailyCloseMap.keys()].sort((a, b) => a - b);
+  // Strictly includes ONLY complete UTC+8 day-end boundaries inside [windowStart, end]!
   const dailyEquityPoints = [];
-  if (sortedTwDays.length) {
-    // Anchor start day before first bar with initial capital so day-7/30/90 windows include initial capital
-    const startTwDay = Math.floor((windowStart + TZ_OFFSET_SEC) / DAY) - 1;
-    const firstDay = Math.min(startTwDay, sortedTwDays[0] - 1);
-    const lastDay = sortedTwDays.at(-1);
+  const firstDay = Math.ceil((windowStart + TZ_OFFSET_SEC) / DAY) - 1;
+  const lastDay = Math.floor((end + TZ_OFFSET_SEC) / DAY) - 1;
+  if (firstDay <= lastDay) {
     let carry = p.capital;
     for (let d = firstDay; d <= lastDay; d++) {
       if (dailyCloseMap.has(d)) carry = dailyCloseMap.get(d);
       const dayEndTs = (d + 1) * DAY - TZ_OFFSET_SEC;
-      dailyEquityPoints.push([dayEndTs, carry]);
+      if (dayEndTs >= windowStart && dayEndTs <= end) {
+        dailyEquityPoints.push([dayEndTs, carry]);
+      }
     }
   }
   const rollingWindows = computeRollingWindows(dailyEquityPoints, [7, 30, 90]);
@@ -802,5 +849,6 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     dailyEquityPoints,
     rollingWindows,
     equityPoints: dedupEquity,
+    snapshots,
   };
 }
