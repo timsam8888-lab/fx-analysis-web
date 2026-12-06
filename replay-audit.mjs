@@ -1794,7 +1794,7 @@ function rebuildMergedBars() {
     if (nCustom > 0) clearBtn.textContent = `清除匯入 K 線 (${nCustom})`;
   }
 
-  for (const sym of ['XAUUSD', 'BRUSD', 'BTCUSD']) {
+  for (const sym of ['XAUUSD', 'XAGUSD', 'BRUSD', 'XTIUSD', 'XNGUSD', 'BTCUSD']) {
     const el = $(`slot-status-${sym}`);
     if (!el) continue;
     const merged = state.rawBarsBySymbol.get(sym) ?? [];

@@ -7,7 +7,7 @@
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit4">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit7"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit8"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -66,20 +66,32 @@
           </div>
         </div>
 
-        <!-- 3 Dedicated MT5 5m CSV Import Slots -->
+        <!-- 6 Dedicated MT5 5m CSV Import Slots -->
         <div class="product-check-strip" style="background:var(--panel-2);padding:7px 14px;">
-          <div class="top-group" style="gap:8px;flex-wrap:wrap;width:100%;">
+          <div class="top-group" style="gap:7px;flex-wrap:wrap;width:100%;">
             <span class="muted" style="font-size:12px;font-weight:600;">MT5 5分K補歷史：</span>
             <label class="btn btn-sm" style="cursor:pointer;">
-              📂 匯入 XAU/USD <span id="slot-status-XAUUSD" class="muted" style="margin-left:4px;font-size:11px;">(雲端)</span>
+              📂 XAU/USD <span id="slot-status-XAUUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
               <input type="file" class="mt5-slot-input" data-symbol="XAUUSD" accept=".csv,.txt" hidden>
             </label>
             <label class="btn btn-sm" style="cursor:pointer;">
-              📂 匯入 XBR/USD <span id="slot-status-BRUSD" class="muted" style="margin-left:4px;font-size:11px;">(雲端)</span>
+              📂 XAG/USD <span id="slot-status-XAGUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
+              <input type="file" class="mt5-slot-input" data-symbol="XAGUSD" accept=".csv,.txt" hidden>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 XBR/USD <span id="slot-status-BRUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
               <input type="file" class="mt5-slot-input" data-symbol="BRUSD" accept=".csv,.txt" hidden>
             </label>
             <label class="btn btn-sm" style="cursor:pointer;">
-              📂 匯入 BTC/USD <span id="slot-status-BTCUSD" class="muted" style="margin-left:4px;font-size:11px;">(雲端)</span>
+              📂 XTI/USD <span id="slot-status-XTIUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
+              <input type="file" class="mt5-slot-input" data-symbol="XTIUSD" accept=".csv,.txt" hidden>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 XNG/USD <span id="slot-status-XNGUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
+              <input type="file" class="mt5-slot-input" data-symbol="XNGUSD" accept=".csv,.txt" hidden>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 BTC/USD <span id="slot-status-BTCUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
               <input type="file" class="mt5-slot-input" data-symbol="BTCUSD" accept=".csv,.txt" hidden>
             </label>
           </div>
