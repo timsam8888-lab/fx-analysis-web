@@ -1,24 +1,9 @@
 {
-  "updatedAt": "2026-12-06T01:28:37.396Z",
+  "updatedAt": "2026-12-06T07:28:41.129Z",
   "rangeFrom": "2026-11-29T00:00:00.000Z",
   "rangeTo": "2026-12-31T23:59:59.999Z",
-  "count": 70,
+  "count": 80,
   "events": [
-    {
-      "id": "ff-1796000700-JPY-BOJGovUedaSpeaks",
-      "timeUtc": "2026-11-30T01:05:00.000Z",
-      "timestamp": 1796000700,
-      "currency": "JPY",
-      "country": "JP",
-      "impact": "high",
-      "category": "speech",
-      "titleEn": "BOJ Gov Ueda Speaks",
-      "titleZh": "日本央行總裁植田和男 (Ueda) 談話",
-      "previous": null,
-      "forecast": null,
-      "actual": null,
-      "affectsMetals": false
-    },
     {
       "id": "tv-1001661393403",
       "timeUtc": "2026-11-30T13:30:00.000Z",
@@ -47,21 +32,6 @@
       "previous": "4.1%",
       "forecast": "1.5%",
       "actual": "2.2%",
-      "affectsMetals": false
-    },
-    {
-      "id": "ff-1796112900-AUD-RBAGovBullockSpe",
-      "timeUtc": "2026-12-01T08:15:00.000Z",
-      "timestamp": 1796112900,
-      "currency": "AUD",
-      "country": "AU",
-      "impact": "high",
-      "category": "speech",
-      "titleEn": "RBA Gov Bullock Speaks",
-      "titleZh": "澳洲央行總裁布洛克 (Bullock) 談話",
-      "previous": null,
-      "forecast": null,
-      "actual": null,
       "affectsMetals": false
     },
     {
@@ -137,21 +107,6 @@
       "previous": "35",
       "forecast": null,
       "actual": "34.5",
-      "affectsMetals": false
-    },
-    {
-      "id": "ff-1796196600-CHF-CPImm",
-      "timeUtc": "2026-12-02T07:30:00.000Z",
-      "timestamp": 1796196600,
-      "currency": "CHF",
-      "country": "CH",
-      "impact": "high",
-      "category": "cpi",
-      "titleEn": "CPI m/m",
-      "titleZh": "瑞士 CPI 通膨月增率",
-      "previous": "0.2%",
-      "forecast": "-0.2%",
-      "actual": null,
       "affectsMetals": false
     },
     {
@@ -320,6 +275,21 @@
       "affectsMetals": false
     },
     {
+      "id": "ff-1796650200-EUR-ECBPresidentDesi",
+      "timeUtc": "2026-12-07T13:30:00.000Z",
+      "timestamp": 1796650200,
+      "currency": "EUR",
+      "country": "EU",
+      "impact": "high",
+      "category": "macro",
+      "titleEn": "ECB President-Designate Hernandez de Cos Speaks",
+      "titleZh": "歐元區 ECB President-Designate Hernandez de Cos Speaks",
+      "previous": null,
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": false
+    },
+    {
       "id": "tv-1001669568502",
       "timeUtc": "2026-12-08T00:30:00.000Z",
       "timestamp": 1796689800,
@@ -330,6 +300,21 @@
       "titleEn": "NAB Business Confidence",
       "titleZh": "澳洲 NAB 商業信心指數",
       "previous": "-15",
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": false
+    },
+    {
+      "id": "ff-1796700600-AUD-RBARateStatement",
+      "timeUtc": "2026-12-08T03:30:00.000Z",
+      "timestamp": 1796700600,
+      "currency": "AUD",
+      "country": "AU",
+      "impact": "high",
+      "category": "macro",
+      "titleEn": "RBA Rate Statement",
+      "titleZh": "澳洲 RBA Rate Statement",
+      "previous": null,
       "forecast": null,
       "actual": null,
       "affectsMetals": false
@@ -350,6 +335,51 @@
       "affectsMetals": true
     },
     {
+      "id": "ff-1796704200-AUD-RBAPressConferen",
+      "timeUtc": "2026-12-08T04:30:00.000Z",
+      "timestamp": 1796704200,
+      "currency": "AUD",
+      "country": "AU",
+      "impact": "high",
+      "category": "speech",
+      "titleEn": "RBA Press Conference",
+      "titleZh": "澳洲央行 RBA 貨幣政策聲明／記者會",
+      "previous": null,
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": false
+    },
+    {
+      "id": "ff-1796778000-NZD-RBNZRateStatemen",
+      "timeUtc": "2026-12-09T01:00:00.000Z",
+      "timestamp": 1796778000,
+      "currency": "NZD",
+      "country": "NZ",
+      "impact": "high",
+      "category": "macro",
+      "titleEn": "RBNZ Rate Statement",
+      "titleZh": "紐西蘭 RBNZ Rate Statement",
+      "previous": null,
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": false
+    },
+    {
+      "id": "ff-1796778000-NZD-RBNZMonetaryPoli",
+      "timeUtc": "2026-12-09T01:00:00.000Z",
+      "timestamp": 1796778000,
+      "currency": "NZD",
+      "country": "NZ",
+      "impact": "high",
+      "category": "speech",
+      "titleEn": "RBNZ Monetary Policy Statement",
+      "titleZh": "紐西蘭央行 RBNZ 貨幣政策聲明／記者會",
+      "previous": null,
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": false
+    },
+    {
       "id": "tv-1001658962501",
       "timeUtc": "2026-12-09T01:00:00.000Z",
       "timestamp": 1796778000,
@@ -363,6 +393,21 @@
       "forecast": "3%",
       "actual": null,
       "affectsMetals": true
+    },
+    {
+      "id": "ff-1796781600-NZD-RBNZPressConfere",
+      "timeUtc": "2026-12-09T02:00:00.000Z",
+      "timestamp": 1796781600,
+      "currency": "NZD",
+      "country": "NZ",
+      "impact": "high",
+      "category": "speech",
+      "titleEn": "RBNZ Press Conference",
+      "titleZh": "紐西蘭央行 RBNZ 貨幣政策聲明／記者會",
+      "previous": null,
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": false
     },
     {
       "id": "tv-1001673175904",
@@ -390,6 +435,21 @@
       "titleEn": "PPI MoM",
       "titleZh": "墨西哥 PPI 生產者物價月增率",
       "previous": "1.8%",
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": false
+    },
+    {
+      "id": "ff-1796827500-CAD-BOCRateStatement",
+      "timeUtc": "2026-12-09T14:45:00.000Z",
+      "timestamp": 1796827500,
+      "currency": "CAD",
+      "country": "CA",
+      "impact": "high",
+      "category": "macro",
+      "titleEn": "BOC Rate Statement",
+      "titleZh": "加拿大 BOC Rate Statement",
+      "previous": null,
       "forecast": null,
       "actual": null,
       "affectsMetals": false
@@ -425,6 +485,51 @@
       "affectsMetals": false
     },
     {
+      "id": "ff-1796830200-CAD-BOCPressConferen",
+      "timeUtc": "2026-12-09T15:30:00.000Z",
+      "timestamp": 1796830200,
+      "currency": "CAD",
+      "country": "CA",
+      "impact": "high",
+      "category": "speech",
+      "titleEn": "BOC Press Conference",
+      "titleZh": "加拿大央行 BoC 貨幣政策聲明／記者會",
+      "previous": null,
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": false
+    },
+    {
+      "id": "ff-1796842800-USD-FOMCStatement",
+      "timeUtc": "2026-12-09T19:00:00.000Z",
+      "timestamp": 1796842800,
+      "currency": "USD",
+      "country": "US",
+      "impact": "high",
+      "category": "speech",
+      "titleEn": "FOMC Statement",
+      "titleZh": "聯準會 FOMC 貨幣政策聲明／記者會",
+      "previous": null,
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": true
+    },
+    {
+      "id": "ff-1796842800-USD-FOMCEconomicProj",
+      "timeUtc": "2026-12-09T19:00:00.000Z",
+      "timestamp": 1796842800,
+      "currency": "USD",
+      "country": "US",
+      "impact": "high",
+      "category": "macro",
+      "titleEn": "FOMC Economic Projections",
+      "titleZh": "美國 FOMC Economic Projections",
+      "previous": null,
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": true
+    },
+    {
       "id": "tv-1001609056301",
       "timeUtc": "2026-12-09T19:00:00.000Z",
       "timestamp": 1796842800,
@@ -440,6 +545,36 @@
       "affectsMetals": true
     },
     {
+      "id": "ff-1796844600-USD-FOMCPressConfere",
+      "timeUtc": "2026-12-09T19:30:00.000Z",
+      "timestamp": 1796844600,
+      "currency": "USD",
+      "country": "US",
+      "impact": "high",
+      "category": "speech",
+      "titleEn": "FOMC Press Conference",
+      "titleZh": "聯準會 FOMC 貨幣政策聲明／記者會",
+      "previous": null,
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": true
+    },
+    {
+      "id": "ff-1796891400-CHF-SNBMonetaryPolic",
+      "timeUtc": "2026-12-10T08:30:00.000Z",
+      "timestamp": 1796891400,
+      "currency": "CHF",
+      "country": "CH",
+      "impact": "high",
+      "category": "macro",
+      "titleEn": "SNB Monetary Policy Assessment",
+      "titleZh": "瑞士 SNB Monetary Policy Assessment",
+      "previous": null,
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": false
+    },
+    {
       "id": "tv-1001620904801",
       "timeUtc": "2026-12-10T08:30:00.000Z",
       "timestamp": 1796891400,
@@ -453,6 +588,21 @@
       "forecast": null,
       "actual": null,
       "affectsMetals": true
+    },
+    {
+      "id": "ff-1796893200-CHF-SNBPressConferen",
+      "timeUtc": "2026-12-10T09:00:00.000Z",
+      "timestamp": 1796893200,
+      "currency": "CHF",
+      "country": "CH",
+      "impact": "high",
+      "category": "speech",
+      "titleEn": "SNB Press Conference",
+      "titleZh": "瑞士央行 SNB 貨幣政策聲明／記者會",
+      "previous": null,
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": false
     },
     {
       "id": "tv-1001660738508",
