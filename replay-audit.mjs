@@ -37,6 +37,16 @@ const DEFAULT_COMBOS = [
     label: 'SMA10/30交叉＋逐日機器學習',
   },
   {
+    symbol: 'XTIUSD',
+    pair: 'XTI/USD',
+    mt5Symbol: 'XTIUSD',
+    strategies: ['crows', 'zrev'],
+    rr: 3,
+    score: 99.4,
+    digits: 3,
+    label: '三根同色反轉＋Z分數均值回歸',
+  },
+  {
     symbol: 'XNGUSD',
     pair: 'XNG/USD',
     mt5Symbol: 'XNGUSD',
@@ -145,8 +155,9 @@ const THEMES = {
 const state = {
   theme: 'dark',
   chartView: 'equity', // 'equity' | 'trade'
-  activeTab: 'trades', // 'trades' | 'skips' | 'mt5'
+  activeTab: 'trades', // 'trades' | 'daily' | 'skips' | 'mt5'
   filterSymbol: 'ALL',
+  filterDate: 'ALL',
   combos: DEFAULT_COMBOS.map(c => ({ ...c, enabled: true })),
   rawBarsBySymbol: new Map(), // symbol -> normalized [t,o,h,l,c,v][]
   signalCache: new Map(),     // cacheKey -> precomputed signals
@@ -161,7 +172,16 @@ const state = {
   mt5Trades: [],
 };
 
-const taipeiFmt = new Intl.DateTimeFormat('zh-TW', {
+const taipeiFullFmt = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+const taipeiShortFmt = new Intl.DateTimeFormat('zh-TW', {
   timeZone: 'Asia/Taipei',
   month: '2-digit',
   day: '2-digit',
@@ -169,7 +189,34 @@ const taipeiFmt = new Intl.DateTimeFormat('zh-TW', {
   minute: '2-digit',
   hourCycle: 'h23',
 });
-const fmtTime = sec => (Number.isFinite(sec) ? taipeiFmt.format(sec * 1000) : '—');
+const taipeiDateFmt = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+const taipeiWeekdayFmt = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei',
+  weekday: 'short',
+});
+const taipeiHmFmt = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+const fmtFull = sec => (Number.isFinite(sec) ? taipeiFullFmt.format(sec * 1000) : '—');
+const fmtTime = sec => (Number.isFinite(sec) ? taipeiShortFmt.format(sec * 1000) : '—');
+const fmtDateKey = sec => (Number.isFinite(sec) ? taipeiDateFmt.format(sec * 1000) : '—');
+const fmtDateWithDay = sec => (Number.isFinite(sec) ? `${taipeiDateFmt.format(sec * 1000)} (${taipeiWeekdayFmt.format(sec * 1000).replace('週', '')})` : '—');
+const fmtRange = (startSec, endSec) => {
+  if (!Number.isFinite(startSec) || !Number.isFinite(endSec)) return '—';
+  const d1 = fmtDateKey(startSec);
+  const d2 = fmtDateKey(endSec);
+  return d1 === d2
+    ? `${fmtFull(startSec)} → ${taipeiHmFmt.format(endSec * 1000)}`
+    : `${fmtFull(startSec)} → ${fmtTime(endSec)}`;
+};
 const fmtMoney = v => `${v >= 0 ? '+' : ''}${v.toFixed(2)} u`;
 const fmtR = v => `${v >= 0 ? '+' : ''}${v.toFixed(2)}R`;
 const fmtPrice = (v, digits = 2) => (Number.isFinite(v) ? v.toFixed(digits) : '—');
@@ -212,7 +259,7 @@ function initCharts() {
       tickMarkFormatter: time => fmtTime(time),
     },
     localization: {
-      timeFormatter: time => fmtTime(time),
+      timeFormatter: time => fmtFull(time),
     },
     crosshair: { mode: LC.CrosshairMode.Normal },
     autoSize: true,
@@ -741,6 +788,12 @@ function renderAll() {
   const res = state.simResult;
   if (!res) return;
 
+  // 0. Update range status with exact start & end dates
+  setStatus(
+    `模擬區間：${fmtFull(res.windowStart)} ～ ${fmtFull(res.end)}（台灣）· 6 商品 5 分 K · 100% 對齊 MT5 EA v2.0`,
+    'ok'
+  );
+
   // 1. KPIs
   $('kpi-equity').textContent = `${res.finalBalance.toFixed(2)} u`;
   $('kpi-equity').className = `kpi-val ${res.netUsd >= 0 ? 'pos' : 'neg'}`;
@@ -786,15 +839,124 @@ function renderAll() {
   });
   equityChart.timeScale().fitContent();
 
-  // 3. Per-product sidebar
+  // 3. Per-product sidebar & date filter
   renderProductCards();
+  renderDateFilter();
 
   // 4. Tables
   renderTradesTable();
+  renderDailyTable();
   renderSkipsTable();
 
   if (state.chartView === 'trade' && state.selectedTradeIdx >= 0) {
     renderSelectedTradeChart(false);
+  }
+}
+
+function renderDateFilter() {
+  const res = state.simResult;
+  const sel = $('filter-date');
+  if (!sel || !res) return;
+  const dateSet = new Set();
+  for (const t of res.trades) dateSet.add(fmtDateKey(t.entryTime));
+  for (const s of res.skips) dateSet.add(fmtDateKey(s.time));
+  const dates = [...dateSet].sort().reverse();
+
+  const prev = state.filterDate;
+  sel.replaceChildren(new Option(`全部日期 (${dates.length} 天)`, 'ALL'));
+  for (const d of dates) sel.add(new Option(d, d));
+  state.filterDate = dates.includes(prev) ? prev : 'ALL';
+  sel.value = state.filterDate;
+}
+
+function renderDailyTable() {
+  const res = state.simResult;
+  const tbody = $('daily-tbody');
+  if (!tbody || !res) return;
+
+  const byDay = new Map();
+  let runningStart = res.params.capital;
+  for (const t of res.trades) {
+    if (state.filterSymbol !== 'ALL' && t.symbol !== state.filterSymbol) continue;
+    const key = fmtDateKey(t.entryTime);
+    let row = byDay.get(key);
+    if (!row) {
+      row = {
+        key,
+        label: fmtDateWithDay(t.entryTime),
+        trades: 0,
+        wins: 0,
+        netUsd: 0,
+        netR: 0,
+        startBal: runningStart,
+        endBal: t.balanceAfter,
+        skips: 0,
+      };
+      byDay.set(key, row);
+    }
+    row.trades++;
+    if (t.netUsd > 0) row.wins++;
+    row.netUsd += t.netUsd;
+    row.netR += t.rMultiple;
+    row.endBal = t.balanceAfter;
+    runningStart = t.balanceAfter;
+  }
+
+  for (const s of res.skips) {
+    if (state.filterSymbol !== 'ALL' && s.symbol !== state.filterSymbol) continue;
+    const key = fmtDateKey(s.time);
+    let row = byDay.get(key);
+    if (!row) {
+      row = {
+        key,
+        label: fmtDateWithDay(s.time),
+        trades: 0,
+        wins: 0,
+        netUsd: 0,
+        netR: 0,
+        startBal: runningStart,
+        endBal: runningStart,
+        skips: 0,
+      };
+      byDay.set(key, row);
+    }
+    row.skips++;
+  }
+
+  const days = [...byDay.values()].sort((a, b) => b.key.localeCompare(a.key));
+  $('cnt-daily').textContent = days.length;
+  tbody.replaceChildren();
+
+  if (!days.length) {
+    tbody.innerHTML = '<tr><td colspan="8" class="empty-cell">此條件下無每日統計資料</td></tr>';
+    return;
+  }
+
+  for (const d of days) {
+    const wr = d.trades ? `${((d.wins / d.trades) * 100).toFixed(1)}%` : '—';
+    const pct = d.startBal > 0 ? (d.netUsd / d.startBal) * 100 : 0;
+    const tr = document.createElement('tr');
+    tr.className = 'is-clickable' + (state.filterDate === d.key ? ' is-active-row' : '');
+    tr.title = `點擊查看 ${d.key} 當日所有交易明細`;
+    tr.innerHTML = `
+      <td><strong>${d.label}</strong></td>
+      <td>${d.trades} 筆（${d.wins} 勝 / ${d.trades - d.wins} 負）</td>
+      <td>${wr}</td>
+      <td class="${d.netR > 0 ? 'pos' : d.netR < 0 ? 'neg' : 'muted'}"><strong>${fmtR(d.netR)}</strong></td>
+      <td class="${d.netUsd > 0 ? 'pos' : d.netUsd < 0 ? 'neg' : 'muted'}"><strong>${fmtMoney(d.netUsd)}</strong></td>
+      <td class="${pct > 0 ? 'pos' : pct < 0 ? 'neg' : 'muted'}">${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%</td>
+      <td>${d.endBal.toFixed(2)} u</td>
+      <td class="muted">${d.skips} 筆</td>
+    `;
+    tr.addEventListener('click', () => {
+      state.filterDate = d.key;
+      $('filter-date').value = d.key;
+      setLedgerTab('trades');
+      renderTradesTable();
+      renderDailyTable();
+      renderSkipsTable();
+    });
+    tbody.append(tr);
   }
 }
 
@@ -807,7 +969,7 @@ function renderProductCards() {
   allCard.className = 'prod-card' + (state.filterSymbol === 'ALL' ? ' is-selected' : '');
   allCard.innerHTML = `
     <div class="prod-card-top">
-      <span class="prod-sym">全部 5 商品合計</span>
+      <span class="prod-sym">全部 ${state.combos.length} 商品合計</span>
       <span class="prod-pnl ${res.netUsd >= 0 ? 'pos' : 'neg'}">${fmtMoney(res.netUsd)}</span>
     </div>
     <div class="prod-metrics">
@@ -819,6 +981,7 @@ function renderProductCards() {
     state.filterSymbol = 'ALL';
     renderProductCards();
     renderTradesTable();
+    renderDailyTable();
     renderSkipsTable();
   });
   host.append(allCard);
@@ -847,6 +1010,7 @@ function renderProductCards() {
       state.filterSymbol = state.filterSymbol === combo.symbol ? 'ALL' : combo.symbol;
       renderProductCards();
       renderTradesTable();
+      renderDailyTable();
       renderSkipsTable();
     });
     host.append(card);
@@ -856,12 +1020,15 @@ function renderProductCards() {
 function renderTradesTable() {
   const res = state.simResult;
   const tbody = $('trades-tbody');
-  const filtered = res.trades.filter(t => state.filterSymbol === 'ALL' || t.symbol === state.filterSymbol);
+  const filtered = res.trades.filter(t =>
+    (state.filterSymbol === 'ALL' || t.symbol === state.filterSymbol) &&
+    (state.filterDate === 'ALL' || fmtDateKey(t.entryTime) === state.filterDate)
+  );
   $('cnt-trades').textContent = filtered.length;
   tbody.replaceChildren();
 
   if (!filtered.length) {
-    tbody.innerHTML = '<tr><td colspan="12" class="empty-cell">此區間與風控條件下無成交紀錄 — 請查看「風控跳過紀錄」分頁了解原因</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="12" class="empty-cell">此日期與風控條件下無成交紀錄 — 可切換「全部日期」或查看「風控跳過紀錄」</td></tr>';
     return;
   }
 
@@ -878,7 +1045,7 @@ function renderTradesTable() {
       <td>${t.stratName}</td>
       <td><span class="pill ${t.side > 0 ? 'pill-buy' : 'pill-sell'}">${t.side > 0 ? '做多' : '做空'}</span></td>
       <td>${t.lots.toFixed(t.volDecimals)}</td>
-      <td>${fmtTime(t.entryTime)} → ${fmtTime(t.exitTime)}</td>
+      <td>${fmtRange(t.entryTime, t.exitTime)}</td>
       <td>${fmtPrice(t.entry, t.digits)}</td>
       <td>${fmtPrice(t.sl, t.digits)} / ${fmtPrice(t.tp, t.digits)}</td>
       <td>${fmtPrice(t.exit, t.digits)}</td>
@@ -898,7 +1065,10 @@ function renderTradesTable() {
 
 function renderSkipsTable() {
   const res = state.simResult;
-  const filtered = res.skips.filter(s => state.filterSymbol === 'ALL' || s.symbol === state.filterSymbol);
+  const filtered = res.skips.filter(s =>
+    (state.filterSymbol === 'ALL' || s.symbol === state.filterSymbol) &&
+    (state.filterDate === 'ALL' || fmtDateKey(s.time) === state.filterDate)
+  );
   $('cnt-skips').textContent = filtered.length;
 
   // Category breakdown pills
@@ -920,14 +1090,14 @@ function renderSkipsTable() {
   const tbody = $('skips-tbody');
   tbody.replaceChildren();
   if (!filtered.length) {
-    tbody.innerHTML = '<tr><td colspan="7" class="empty-cell">此區間內沒有被風控攔截的訊號</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="7" class="empty-cell">此日期與條件內沒有被風控攔截的訊號</td></tr>';
     return;
   }
 
   for (const s of [...filtered].reverse().slice(0, 300)) {
     const tr = document.createElement('tr');
     tr.innerHTML = `
-      <td>${fmtTime(s.time)}</td>
+      <td>${fmtFull(s.time)}</td>
       <td><strong>${s.pair}</strong></td>
       <td>${s.stratName} (1:${s.rr})</td>
       <td><span class="pill ${s.side > 0 ? 'pill-buy' : 'pill-sell'}">${s.side > 0 ? '做多' : '做空'}</span></td>
@@ -1000,7 +1170,7 @@ function renderSelectedTradeChart(startFromEntry = false) {
   $('trade-meta-strip').hidden = false;
   $('chart-empty').hidden = true;
   $('trade-meta-text').innerHTML =
-    `<strong>#${trade.id} ${trade.pair}</strong> · ${trade.stratName} · ` +
+    `<strong>#${trade.id} ${trade.pair}</strong> · <span>📅 ${fmtRange(trade.entryTime, trade.exitTime)}（台灣）</span> · ${trade.stratName} · ` +
     `<span class="pill ${trade.side > 0 ? 'pill-buy' : 'pill-sell'}">${trade.side > 0 ? '做多' : '做空'} ${trade.lots.toFixed(trade.volDecimals)} 手</span> · ` +
     `1:${trade.rr} · <span class="${trade.netUsd >= 0 ? 'pos' : 'neg'}"><strong>${fmtMoney(trade.netUsd)} (${fmtR(trade.rMultiple)})</strong></span> · ${trade.reason}（持倉 ${trade.holdMin}m）`;
 
@@ -1032,7 +1202,8 @@ function drawReplayFrame(trade, entryRel, exitRel) {
     });
   }
   candleMarkers.setMarkers(markers);
-  $('rp-progress').textContent = `${state.replayCursor + 1} / ${state.replaySlice.length} 根`;
+  const curBarTime = visible.at(-1)?.time;
+  $('rp-progress').textContent = `${fmtFull(curBarTime)} · ${state.replayCursor + 1}/${state.replaySlice.length} 根`;
 }
 
 function stepReplay(delta) {
@@ -1291,12 +1462,22 @@ async function loadHistoricalData(daysNeeded = 20) {
     state.loadedDays = loadDays;
 
     runPortfolioSimulation();
-    setStatus(`已同步 5 商品 5 分 K · 數據截止 ${fmtTime(latestCommon)}（台灣）· 100% 對齊 MT5 EA v2.0`, 'ok');
   } catch (err) {
     setStatus(`資料載入失敗：${err.message}`, 'err');
   } finally {
     $('btn-run').disabled = false;
   }
+}
+
+function setLedgerTab(tab) {
+  state.activeTab = tab;
+  document.querySelectorAll('[data-ledger-tab]').forEach(b => {
+    b.classList.toggle('is-active', b.dataset.ledgerTab === tab);
+  });
+  $('pane-trades').hidden = tab !== 'trades';
+  $('pane-daily').hidden = tab !== 'daily';
+  $('pane-skips').hidden = tab !== 'skips';
+  $('pane-mt5').hidden = tab !== 'mt5';
 }
 
 function wireEvents() {
@@ -1347,14 +1528,14 @@ function wireEvents() {
   $('rp-show-full').addEventListener('click', () => renderSelectedTradeChart(false));
 
   document.querySelectorAll('[data-ledger-tab]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const tab = btn.dataset.ledgerTab;
-      state.activeTab = tab;
-      document.querySelectorAll('[data-ledger-tab]').forEach(b => b.classList.toggle('is-active', b === btn));
-      $('pane-trades').hidden = tab !== 'trades';
-      $('pane-skips').hidden = tab !== 'skips';
-      $('pane-mt5').hidden = tab !== 'mt5';
-    });
+    btn.addEventListener('click', () => setLedgerTab(btn.dataset.ledgerTab));
+  });
+
+  $('filter-date').addEventListener('change', e => {
+    state.filterDate = e.target.value;
+    renderTradesTable();
+    renderDailyTable();
+    renderSkipsTable();
   });
 
   $('mt5-file').addEventListener('change', async e => {

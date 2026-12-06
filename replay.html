@@ -7,7 +7,7 @@
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit1">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit1"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit2"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -207,9 +207,9 @@
           </div>
         </div>
 
-        <aside class="products-panel" aria-label="5 商品分項績效">
+        <aside class="products-panel" aria-label="6 商品分項績效">
           <div class="products-head">
-            <span>5 商品績效拆解</span>
+            <span>6 商品績效拆解</span>
             <span class="muted" style="font-weight:400;font-size:11.5px;">點擊可篩選明細</span>
           </div>
           <div id="product-list" class="product-list"></div>
@@ -221,10 +221,16 @@
         <div class="ledger-head">
           <div class="chart-tabs">
             <button type="button" class="tab-btn is-active" data-ledger-tab="trades">成交明細 <span id="cnt-trades" class="badge-cnt">0</span></button>
+            <button type="button" class="tab-btn" data-ledger-tab="daily">📅 每日損益 <span id="cnt-daily" class="badge-cnt">0</span></button>
             <button type="button" class="tab-btn" data-ledger-tab="skips">風控跳過紀錄 <span id="cnt-skips" class="badge-cnt">0</span></button>
             <button type="button" class="tab-btn" data-ledger-tab="mt5">MT5 實戰報表對照 <span id="cnt-mt5" class="badge-cnt">0</span></button>
           </div>
-          <span class="muted" style="font-size:12px;">點擊任一筆成交列 → 自動開啟該筆 5 分 K 覆盤圖</span>
+          <div class="top-group">
+            <select id="filter-date" class="ctrl" aria-label="篩選日期">
+              <option value="ALL">全部日期</option>
+            </select>
+            <span class="muted" style="font-size:12px;">點擊任一筆成交 → 開啟 5 分 K 覆盤圖</span>
+          </div>
         </div>
 
         <!-- Tab 1: Closed Trades -->
@@ -237,7 +243,7 @@
                 <th>觸發策略</th>
                 <th>方向</th>
                 <th>手數</th>
-                <th>進場 → 出場（台灣）</th>
+                <th>進場日期時間 → 出場時間（台灣）</th>
                 <th>進場價</th>
                 <th>SL / TP</th>
                 <th>出場價</th>
@@ -252,14 +258,33 @@
           </table>
         </div>
 
-        <!-- Tab 2: Skipped Signals -->
+        <!-- Tab 2: Daily PnL Breakdown -->
+        <div id="pane-daily" class="table-wrap" hidden>
+          <table class="audit-table">
+            <thead>
+              <tr>
+                <th>日期（台灣）</th>
+                <th>成交筆數（勝 / 負）</th>
+                <th>當日勝率</th>
+                <th>當日淨 R</th>
+                <th>當日淨損益 (u)</th>
+                <th>當日報酬 (%)</th>
+                <th>當日收盤淨值</th>
+                <th>當日跳過</th>
+              </tr>
+            </thead>
+            <tbody id="daily-tbody"></tbody>
+          </table>
+        </div>
+
+        <!-- Tab 3: Skipped Signals -->
         <div id="pane-skips" hidden>
           <div id="skip-summary-bar" class="skip-summary-bar"></div>
           <div class="table-wrap">
             <table class="audit-table">
               <thead>
                 <tr>
-                  <th>時間（台灣）</th>
+                  <th>日期時間（台灣）</th>
                   <th>商品</th>
                   <th>策略</th>
                   <th>方向</th>
