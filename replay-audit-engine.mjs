@@ -536,6 +536,9 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
   const flattenBeforeRolloverMin = Number.isFinite(p.flattenBeforeRolloverMin) && p.flattenBeforeRolloverMin > 0
     ? p.flattenBeforeRolloverMin
     : 0;
+  const noNewEntryBeforeRolloverMin = Number.isFinite(p.noNewEntryBeforeRolloverMin) && p.noNewEntryBeforeRolloverMin > 0
+    ? Math.max(flattenBeforeRolloverMin, p.noNewEntryBeforeRolloverMin)
+    : flattenBeforeRolloverMin;
 
   // Chart MTM equity points (captures realized closes, daily closes, and intratrade MTM dips)
   const equityPoints = [{ time: windowStart, value: Number(p.capital.toFixed(2)) }];
@@ -879,8 +882,8 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
         continue;
       }
 
-      if (flattenBeforeRolloverMin > 0 && isInPreRolloverWindow(t, rolloverUtcHour, flattenBeforeRolloverMin)) {
-        recordSkip('日切前禁開倉', `距離日切 ${String(rolloverUtcHour).padStart(2, '0')}:00 UTC 不足 ${flattenBeforeRolloverMin} 分`);
+      if (noNewEntryBeforeRolloverMin > 0 && isInPreRolloverWindow(t, rolloverUtcHour, noNewEntryBeforeRolloverMin)) {
+        recordSkip('日切前禁開倉', `距離日切 ${String(rolloverUtcHour).padStart(2, '0')}:00 UTC 不足 ${noNewEntryBeforeRolloverMin} 分`);
         continue;
       }
 
