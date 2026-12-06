@@ -80,7 +80,8 @@ export function getPrecomputedSignals(combo, bars, commissionPerLot, slipRate, s
   if (combo.strategies.includes('walkMl') && bars.length > 60) {
     const fee = product.units ? commissionPerLot / product.units : 0;
     const feeRate = fee / bars[0][4] + slipRate;
-    raw.push(...walkForwardSignals(bars, feeRate));
+    const wfSignals = walkForwardSignals(bars, feeRate);
+    for (let k = 0; k < wfSignals.length; k++) raw.push(wfSignals[k]);
   }
 
   const byBar = new Map();
@@ -120,6 +121,108 @@ export function getPrecomputedSignals(combo, bars, commissionPerLot, slipRate, s
 
   signalCache?.set(key, byEntryTime);
   return byEntryTime;
+}
+
+const _barIndexCache = new WeakMap();
+function getBarIndexMap(bars) {
+  const lastT = bars.at(-1)?.[0];
+  const cached = _barIndexCache.get(bars);
+  if (cached && cached.len === bars.length && cached.lastT === lastT) {
+    return cached.map;
+  }
+  const map = new Map();
+  for (let i = 0; i < bars.length; i++) map.set(bars[i][0], i);
+  _barIndexCache.set(bars, { len: bars.length, lastT, map });
+  return map;
+}
+
+function lowerBoundBar(bars, targetTime) {
+  let lo = 0;
+  let hi = bars.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (bars[mid][0] < targetTime) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+function buildSortedTimeline(barsList, windowStart, end) {
+  const slices = barsList.map(bars => {
+    const lo = lowerBoundBar(bars, windowStart);
+    const hi = lowerBoundBar(bars, end);
+    return { bars, i: lo, hi };
+  }).filter(s => s.i < s.hi);
+
+  if (!slices.length) return [];
+  if (slices.length === 1) {
+    const { bars, i, hi } = slices[0];
+    const out = new Array(hi - i);
+    for (let k = i; k < hi; k++) out[k - i] = bars[k][0];
+    return out;
+  }
+  if (slices.length === 2) {
+    const a = slices[0], b = slices[1];
+    const out = [];
+    let ia = a.i, ib = b.i;
+    while (ia < a.hi && ib < b.hi) {
+      const ta = a.bars[ia][0];
+      const tb = b.bars[ib][0];
+      if (ta < tb) { out.push(ta); ia++; }
+      else if (tb < ta) { out.push(tb); ib++; }
+      else { out.push(ta); ia++; ib++; }
+    }
+    while (ia < a.hi) out.push(a.bars[ia++][0]);
+    while (ib < b.hi) out.push(b.bars[ib++][0]);
+    return out;
+  }
+  const set = new Set();
+  for (const s of slices) {
+    for (let k = s.i; k < s.hi; k++) set.add(s.bars[k][0]);
+  }
+  return [...set].sort((a, b) => a - b);
+}
+
+/**
+ * Single-pass batch prewarmer for single-strategy signal caches on a symbol.
+ * Executes buildSignals once for all normal strategies of a symbol and stores identical
+ * per-strategy byEntryTime maps in signalCache.
+ */
+export function prewarmSingleStrategySignals(comboMetaList, bars, commissionPerLot, slipRate, signalCache) {
+  if (!bars.length || !signalCache) return;
+  const normalIds = [];
+  for (const c of comboMetaList) {
+    const id = c.strategies[0];
+    const key = `${c.symbol}:${id}:${bars.length}:${bars.at(-1)?.[0]}:${commissionPerLot}:${slipRate}`;
+    if (id !== 'walkMl' && id !== 'bookImbalance' && !signalCache.has(key)) {
+      normalIds.push(id);
+    }
+  }
+  if (!normalIds.length) return;
+
+  const raw = buildSignals(bars, normalIds);
+  const perIdMap = new Map(normalIds.map(id => [id, new Map()]));
+  for (const s of raw) {
+    const entryIdx = s.i + 1;
+    if (entryIdx >= bars.length) continue;
+    if (bars[entryIdx][0] !== bars[s.i][0] + STEP) continue;
+    const m = perIdMap.get(s.id);
+    if (!m) continue;
+    const entryTime = bars[entryIdx][0];
+    if (!m.has(entryTime)) {
+      m.set(entryTime, {
+        ...s,
+        entryIdx,
+        entryTime,
+        stratName: STRATEGIES[s.id]?.name || s.id,
+      });
+    }
+  }
+  const sym = comboMetaList[0].symbol;
+  for (const id of normalIds) {
+    const key = `${sym}:${id}:${bars.length}:${bars.at(-1)?.[0]}:${commissionPerLot}:${slipRate}`;
+    signalCache.set(key, perIdMap.get(id));
+  }
 }
 
 /**
@@ -284,6 +387,24 @@ export function computeRollingWindows(dailyPoints, daysList = [7, 30, 90]) {
 }
 
 /**
+ * Finds the exact worst N-calendar-day window [startTs, endTs] from dailyEquityPoints.
+ */
+export function findWorstRollingWindow(dailyPoints, days) {
+  const byTime = new Map(dailyPoints);
+  let best = null;
+  for (const [time, value] of dailyPoints) {
+    const startTs = time - days * DAY;
+    const startVal = byTime.get(startTs);
+    if (startVal == null || startVal <= 0) continue;
+    const changePct = (value / startVal - 1) * 100;
+    if (!best || changePct < best.changePct) {
+      best = { days, startTs, endTs: time, startEquity: startVal, endEquity: value, changePct };
+    }
+  }
+  return best;
+}
+
+/**
  * Core Multi-Product Chronological Portfolio Simulator (shared by Web UI & Node audit tests).
  *
  * Valuation & Drawdown Policy:
@@ -315,22 +436,19 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
   const volDecimals = p.accountType === 'cent' ? 4 : 2;
 
   const barIndexMap = new Map();
-  const signalsBySym = new Map();
-  const allTimesSet = new Set();
+  const comboSignals = [];
+  const barsList = [];
 
   for (const combo of enabledCombos) {
     const bars = rawBarsBySymbol.get(combo.symbol) || [];
-    const idxMap = new Map();
-    for (let i = 0; i < bars.length; i++) {
-      const t = bars[i][0];
-      idxMap.set(t, i);
-      if (t >= windowStart && t < end) allTimesSet.add(t);
+    if (!barIndexMap.has(combo.symbol)) {
+      barsList.push(bars);
+      barIndexMap.set(combo.symbol, getBarIndexMap(bars));
     }
-    barIndexMap.set(combo.symbol, idxMap);
-    signalsBySym.set(combo.symbol, getPrecomputedSignals(combo, bars, commissionPerLot, slipRate, signalCache));
+    comboSignals.push(getPrecomputedSignals(combo, bars, commissionPerLot, slipRate, signalCache));
   }
 
-  const timeline = [...allTimesSet].sort((a, b) => a - b);
+  const timeline = buildSortedTimeline(barsList, windowStart, end);
 
   let balance = p.capital;
   // Primary M5-close Mark-to-Market drawdown tracking
@@ -357,6 +475,12 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
   const closedTrades = [];
   const skippedSignals = [];
   let rawSignalsTotal = 0;
+  let gapSlCount = 0;
+  let gapExcessLossUsd = 0;
+  let peakTotalOpenRiskPct = 0;
+  let entryRiskPctSum = 0;
+  let entryRiskPctCount = 0;
+  let sameBarTieCount = 0;
 
   // Chart MTM equity points (captures realized closes, daily closes, and intratrade MTM dips)
   const equityPoints = [{ time: windowStart, value: Number(p.capital.toFixed(2)) }];
@@ -405,6 +529,10 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     const rMultiple = pos.plannedRiskUsd > 0 ? netUsd / pos.plannedRiskUsd : 0;
 
     balance += netUsd;
+    if (reason === '停損 SL (跳空)') {
+      gapSlCount++;
+      gapExcessLossUsd += Math.max(0, -netUsd - (pos.estSlRiskUsd || 0));
+    }
     realizedPeak = Math.max(realizedPeak, balance);
     const rDdUsd = realizedPeak - balance;
     const rDdPct = realizedPeak > 0 ? (rDdUsd / realizedPeak) * 100 : 0;
@@ -591,9 +719,16 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
       if (ddToday >= p.dailyLossPct) dailyHalted = true;
     }
 
-    // 3. Evaluate new signals firing at bar open t
-    for (const combo of enabledCombos) {
-      const sig = signalsBySym.get(combo.symbol)?.get(t);
+    // 3. Evaluate new signals firing at bar open t (in fixed enabledCombos order)
+    let barSignalsAvailable = 0;
+    for (let ci = 0; ci < enabledCombos.length; ci++) {
+      if (comboSignals[ci]?.has(t)) barSignalsAvailable++;
+    }
+    if (barSignalsAvailable >= 2) sameBarTieCount++;
+
+    for (let ci = 0; ci < enabledCombos.length; ci++) {
+      const combo = enabledCombos[ci];
+      const sig = comboSignals[ci]?.get(t);
       if (!sig) continue;
 
       rawSignalsTotal++;
@@ -658,30 +793,116 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
       }
 
       const units = PRODUCTS[combo.symbol].units;
-      const liveEquity = Math.max(0, balance + calcRawUnrealizedAtOpen(t));
-      const riskMoney = p.sizingMode === 'usd' ? p.fixedRiskUsd : liveEquity * (p.riskPct / 100);
       const lossPerLot = riskDist * units;
-      if (!(riskMoney > 0 && lossPerLot > 0)) {
-        recordSkip('無效倉位參數', `riskMoney=${riskMoney.toFixed(2)}`);
-        continue;
-      }
+      const slRiskPerLot = lossPerLot + commissionPerLot + ((entryPrice + sl) / 2) * slipRate * units;
 
-      let rawLots = riskMoney / lossPerLot;
-      if (rawLots < minLot) {
-        const minLotRisk = minLot * lossPerLot;
-        const limitUsd = riskMoney * p.minLotTol;
-        if (p.skipMinLot && minLotRisk > limitUsd) {
+      let lots;
+      let plannedRiskUsd;
+      let estSlRiskUsd;
+
+      if (p.maxTotalOpenRiskPct > 0) {
+        let openNetUpnl = 0;
+        for (const pos of openPositions) {
+          const b = rawBarsBySymbol.get(pos.symbol);
+          const idx = barIndexMap.get(pos.symbol)?.get(t);
+          const px = idx != null ? b[idx][1] : pos.lastPrice;
+          openNetUpnl += posNetUnrealized(pos, px);
+        }
+        const eqNow = Math.max(0, balance + openNetUpnl);
+        const existingRiskUsd = openPositions.reduce((s, pos) => s + pos.estSlRiskUsd, 0);
+        const maxAccountRiskUsd = eqNow * (p.maxTotalOpenRiskPct / 100);
+        const remainingBudgetUsd = maxAccountRiskUsd - existingRiskUsd;
+        const perTradeTargetUsd = p.sizingMode === 'usd' ? p.fixedRiskUsd : eqNow * (p.riskPct / 100);
+
+        if (!(perTradeTargetUsd > 0 && slRiskPerLot > 0)) {
+          recordSkip('無效倉位參數', `riskMoney=${perTradeTargetUsd.toFixed(2)}`);
+          continue;
+        }
+        if (remainingBudgetUsd <= 0) {
           recordSkip(
-            '最小手數風險超標',
-            `${minLot} 手風險 $${minLotRisk.toFixed(2)} > 上限 $${limitUsd.toFixed(2)}`
+            '總風險額度不足',
+            `剩餘額度 $${remainingBudgetUsd.toFixed(2)} ≤ 0（已佔用 $${existingRiskUsd.toFixed(2)} / 上限 $${maxAccountRiskUsd.toFixed(2)}）`
           );
           continue;
         }
-        rawLots = minLot;
+
+        const effectiveRiskUsd = Math.min(perTradeTargetUsd, remainingBudgetUsd);
+        const minLotRisk = minLot * slRiskPerLot;
+        let rawLots = effectiveRiskUsd / slRiskPerLot;
+        if (rawLots < minLot) {
+          const exceedsSingleTol = minLotRisk > perTradeTargetUsd * p.minLotTol + 1e-9;
+          const exceedsRemaining = minLotRisk > remainingBudgetUsd + 1e-9;
+          if (exceedsSingleTol) {
+            if (p.skipMinLot) {
+              recordSkip(
+                '最小手數風險超標',
+                `${minLot} 手含費風險 $${minLotRisk.toFixed(2)} > 單筆上限 $${(perTradeTargetUsd * p.minLotTol).toFixed(2)}`
+              );
+              continue;
+            }
+          }
+          if (exceedsRemaining) {
+            recordSkip(
+              '總風險額度不足',
+              `${minLot} 手含費風險 $${minLotRisk.toFixed(2)} > 剩餘總額度 $${remainingBudgetUsd.toFixed(2)}`
+            );
+            continue;
+          }
+          rawLots = minLot;
+        }
+
+        const stepped = Math.floor(rawLots / volStep + 1e-9) * volStep;
+        lots = Number(Math.max(minLot, Math.min(p.maxLot, stepped)).toFixed(volDecimals));
+        while (lots >= minLot && lots * slRiskPerLot > remainingBudgetUsd + 1e-6) {
+          lots = Number((lots - volStep).toFixed(volDecimals));
+        }
+        if (lots < minLot) {
+          recordSkip(
+            '總風險額度不足',
+            `縮倉後低於最小手數 ${minLot}（剩餘總額度 $${remainingBudgetUsd.toFixed(2)}）`
+          );
+          continue;
+        }
+        plannedRiskUsd = lots * lossPerLot;
+        estSlRiskUsd = lots * slRiskPerLot;
+        if (eqNow > 0) {
+          entryRiskPctSum += (estSlRiskUsd / eqNow) * 100;
+          entryRiskPctCount++;
+          peakTotalOpenRiskPct = Math.max(peakTotalOpenRiskPct, ((existingRiskUsd + estSlRiskUsd) / eqNow) * 100);
+        }
+      } else {
+        const liveEquity = Math.max(0, balance + calcRawUnrealizedAtOpen(t));
+        const riskMoney = p.sizingMode === 'usd' ? p.fixedRiskUsd : liveEquity * (p.riskPct / 100);
+        if (!(riskMoney > 0 && lossPerLot > 0)) {
+          recordSkip('無效倉位參數', `riskMoney=${riskMoney.toFixed(2)}`);
+          continue;
+        }
+
+        let rawLots = riskMoney / lossPerLot;
+        if (rawLots < minLot) {
+          const minLotRisk = minLot * lossPerLot;
+          const limitUsd = riskMoney * p.minLotTol;
+          if (p.skipMinLot && minLotRisk > limitUsd) {
+            recordSkip(
+              '最小手數風險超標',
+              `${minLot} 手風險 $${minLotRisk.toFixed(2)} > 上限 $${limitUsd.toFixed(2)}`
+            );
+            continue;
+          }
+          rawLots = minLot;
+        }
+        const stepped = Math.floor(rawLots / volStep) * volStep;
+        lots = Number(Math.max(minLot, Math.min(p.maxLot, stepped)).toFixed(volDecimals));
+        plannedRiskUsd = lots * lossPerLot;
+        estSlRiskUsd = lots * slRiskPerLot;
+        if (liveEquity > 0) {
+          const existingRiskUsd = openPositions.reduce((s, pos) => s + (pos.estSlRiskUsd || 0), 0);
+          entryRiskPctSum += (estSlRiskUsd / liveEquity) * 100;
+          entryRiskPctCount++;
+          peakTotalOpenRiskPct = Math.max(peakTotalOpenRiskPct, ((existingRiskUsd + estSlRiskUsd) / liveEquity) * 100);
+        }
       }
-      const stepped = Math.floor(rawLots / volStep) * volStep;
-      const lots = Number(Math.max(minLot, Math.min(p.maxLot, stepped)).toFixed(volDecimals));
-      const plannedRiskUsd = lots * lossPerLot;
+
       const tp = entryPrice + sig.side * riskDist * combo.rr;
 
       openPositions.push({
@@ -701,6 +922,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
         entryIdx: sig.entryIdx,
         maxHoldTime: p.maxHoldMin > 0 ? t + p.maxHoldMin * 60 : 0,
         plannedRiskUsd,
+        estSlRiskUsd,
         lastPrice: entryPrice, // Strictly starts at actual entry price (no look-ahead to bar close)
       });
     }
@@ -893,6 +1115,11 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     avgHoldMin,
     rawSignalsTotal,
     signalReconciled: rawSignalsTotal === closedTrades.length + openPositions.length + skippedSignals.length,
+    gapSlCount,
+    gapExcessLossUsd,
+    peakTotalOpenRiskPct,
+    avgEntryRiskPct: entryRiskPctCount ? entryRiskPctSum / entryRiskPctCount : 0,
+    sameBarTieCount,
     skips: skippedSignals,
     perProduct,
     dailyPicksByDate,

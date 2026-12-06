@@ -6,6 +6,7 @@ import {
   scoreWalkForwardPool,
   simulatePortfolio,
   computeRollingWindows,
+  findWorstRollingWindow,
 } from '../replay-audit-engine.mjs';
 
 const COMBOS = [
@@ -370,9 +371,166 @@ function testBeforeAfterComparison() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Test 5: Account Total Open Risk Cap (maxTotalOpenRiskPct), Skip Attribution,
+//         Gap Excess Loss Tracking & findWorstRollingWindow
+// ---------------------------------------------------------------------------
+function testRiskBudgetCapAndGapTracking() {
+  const { start0, fullBars } = makeSynthetic6SymbolDataset(60);
+  const windowStart = start0 + 25 * DAY;
+  const end = start0 + 60 * DAY;
+
+  // Test capped Mode A (each 0.5%, maxTotalOpenRiskPct = 1.0%, maxOpenPos = 2)
+  const pCapped = {
+    ...DEFAULT_PARAMS,
+    capital: 3000,
+    riskPct: 0.5,
+    maxTotalOpenRiskPct: 1.0,
+    maxOpenPos: 2,
+    wfEnable: false,
+  };
+  const resCap = simulatePortfolio(COMBOS.slice(0, 3), pCapped, {
+    rawBarsBySymbol: fullBars,
+    windowStart,
+    end,
+  });
+
+  assert.equal(resCap.signalReconciled, true, 'Reconciliation must hold under risk budget cap');
+  assert.ok(resCap.peakTotalOpenRiskPct <= 1.0001, `Peak total open risk ${resCap.peakTotalOpenRiskPct}% exceeded 1.0% cap!`);
+
+  // Test worst rolling window lookup matches computeRollingWindows(7)
+  const w7 = findWorstRollingWindow(resCap.dailyEquityPoints, 7);
+  if (resCap.rollingWindows[0].total > 0) {
+    assert.ok(w7, 'findWorstRollingWindow must return window when total > 0');
+    assert.ok(Math.abs(w7.changePct - resCap.rollingWindows[0].worst) < 1e-9, 'Worst 7d pct must match computeRollingWindows');
+    assert.equal(w7.endTs - w7.startTs, 7 * DAY);
+  }
+
+  // Test gap SL excess loss tracking + budget vs minLot skip category separation using deterministic 2-symbol case
+  const startGap = Math.floor(Date.UTC(2026, 9, 1, 0, 0, 0) / 1000);
+  const xauBars = [];
+  const brBars = [];
+  for (let i = 0; i < 80; i++) {
+    const t = startGap + i * STEP;
+    const c1 = 2000 + i * 0.5;
+    xauBars.push([t, c1, c1 + 4, c1 - 4, c1, 100]);
+    const c2 = 70 + i * 0.01;
+    brBars.push([t, c2, c2 + 0.1, c2 - 0.1, c2, 100]);
+  }
+  // Bar 80 signal on both XAUUSD & BRUSD (`range` / `crows`) -> let's use XAUUSD (`range`) & XAGUSD (`range`)!
+  const xagBars = [];
+  for (let i = 0; i < 80; i++) {
+    const t = startGap + i * STEP;
+    const c = 30 + i * 0.01;
+    xagBars.push([t, c, c + 0.25, c - 0.25, c, 100]); // ATR ~ 0.50 -> 0.01 lot * 5000 = 50 -> risk ~$25!
+  }
+  // Bar 80: XAUUSD range LONG (ATR ~ 8 -> $8/0.01 lot -> takes ~0.9% budget with riskPct=0.9)
+  // and XAGUSD range LONG (0.01 lot * 0.50 * 5000 = $25 -> fits single-trade tolerance $27*1.5, fails remaining budget $3!)
+  const t80 = startGap + 80 * STEP;
+  const t81 = startGap + 81 * STEP;
+  const t82 = startGap + 82 * STEP;
+  xauBars.push([t80, 2040, 2060, 2040, 2060, 100]);
+  xagBars.push([t80, 30.8, 31.5, 30.8, 31.5, 100]);
+  // Bar 81 entries open, no gap
+  xauBars.push([t81, 2060, 2065, 2058, 2062, 100]);
+  xagBars.push([t81, 31.5, 31.6, 31.4, 31.5, 100]);
+  // Bar 82 huge downward gap below SL on XAUUSD -> triggers '停損 SL (跳空)' with gap excess loss!
+  xauBars.push([t82, 2000, 2002, 1998, 2000, 100]);
+  xagBars.push([t82, 31.5, 31.6, 31.4, 31.5, 100]);
+
+  const cXau = { symbol: 'XAUUSD', pair: 'XAU/USD', strategies: ['range'], rr: 3, digits: 2 };
+  const cXag = { symbol: 'XAGUSD', pair: 'XAG/USD', strategies: ['range'], rr: 3, digits: 3 };
+  const gapRes = simulatePortfolio([cXau, cXag], {
+    ...DEFAULT_PARAMS,
+    capital: 3000,
+    riskPct: 0.9,
+    maxTotalOpenRiskPct: 1.0, // total cap = $30 -> XAU takes $24+ -> remaining < $6 -> XAG blocked by '總風險額度不足'!
+    minLotTol: 1.5,
+    maxOpenPos: 2,
+    wfEnable: false,
+  }, {
+    rawBarsBySymbol: new Map([['XAUUSD', xauBars], ['XAGUSD', xagBars]]),
+    windowStart: t81,
+    end: t82 + STEP,
+  });
+
+  assert.equal(gapRes.signalReconciled, true);
+  assert.ok(gapRes.gapSlCount >= 1, 'Expected at least 1 gap SL exit');
+  assert.ok(gapRes.gapExcessLossUsd > 0, 'Expected positive gapExcessLossUsd beyond planned SL risk');
+  assert.ok(gapRes.skips.some(s => s.category === '總風險額度不足'), 'Expected XAGUSD to be skipped specifically for 總風險額度不足');
+
+  console.log('✅ Test 5 PASS (Risk Budget Cap, Skip Category Attribution, Gap Excess Loss & Worst Window):', {
+    peakTotalOpenRiskPct: resCap.peakTotalOpenRiskPct.toFixed(4) + '%',
+    worst7dWindowPct: w7 ? w7.changePct.toFixed(2) + '%' : 'N/A',
+    gapSlCount: gapRes.gapSlCount,
+    gapExcessLossUsd: gapRes.gapExcessLossUsd.toFixed(2),
+    budgetSkips: gapRes.skips.filter(s => s.category === '總風險額度不足').length,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Test 6: Same-Symbol Multi-Combo Isolation (per-combo signals & tie handling)
+// ---------------------------------------------------------------------------
+function testSameSymbolMultiCombo() {
+  const { start0, fullBars } = makeSynthetic6SymbolDataset(60);
+  const windowStart = start0 + 25 * DAY;
+  const end = start0 + 60 * DAY;
+
+  const brSolo = { symbol: 'BRUSD', pair: 'XBR/USD', strategies: ['opening'], rr: 2, digits: 3 };
+  const brVwap = { symbol: 'BRUSD', pair: 'XBR/USD', strategies: ['vwap'], rr: 2, digits: 3 };
+  const brEmpty = { symbol: 'BRUSD', pair: 'XBR/USD', strategies: [], rr: 2, digits: 3 };
+  const brOilEma = { symbol: 'BRUSD', pair: 'XBR/USD', strategies: ['oilEma'], rr: 2, digits: 3 };
+
+  const pSingle = {
+    ...DEFAULT_PARAMS,
+    capital: 3000,
+    riskPct: 1.0,
+    maxTotalOpenRiskPct: 1.0,
+    maxOpenPos: 1,
+    maxPerSym: 1,
+    wfEnable: false,
+  };
+  const ctx = { rawBarsBySymbol: fullBars, windowStart, end };
+
+  const soloRes = simulatePortfolio([brSolo], pSingle, ctx);
+  assert.ok(soloRes.trades.length > 0, 'BRUSD:opening solo should generate trades on synthetic data');
+  assert.equal(soloRes.signalReconciled, true);
+
+  // Pairing with an empty/0-signal combo on the SAME symbol must not overwrite anchor signals
+  const withEmptyRes = simulatePortfolio([brSolo, brEmpty], pSingle, ctx);
+  assert.equal(withEmptyRes.trades.length, soloRes.trades.length, '0-signal same-symbol combo must not overwrite anchor trades');
+  assert.ok(Math.abs(withEmptyRes.finalEquity - soloRes.finalEquity) < 1e-9, 'Final equity must remain identical when paired with 0-signal same-symbol combo');
+
+  const withVwapRes = simulatePortfolio([brSolo, brVwap], pSingle, ctx);
+  assert.equal(withVwapRes.signalReconciled, true);
+  if (withVwapRes.trades.every(t => t.stratKey !== 'vwap') && withVwapRes.skips.every(s => s.stratName !== 'VWAP 回歸')) {
+    assert.equal(withVwapRes.trades.length, soloRes.trades.length, 'BRUSD:vwap with 0 signals must match solo trade count');
+    assert.ok(Math.abs(withVwapRes.finalEquity - soloRes.finalEquity) < 1e-9, 'BRUSD:vwap with 0 signals must match solo equity');
+  }
+
+  // Pairing two active strategies on the same symbol must evaluate both independently
+  const withOilEmaRes = simulatePortfolio([brSolo, brOilEma], pSingle, ctx);
+  assert.equal(withOilEmaRes.signalReconciled, true, 'Same-symbol multi-combo reconciliation must hold');
+  assert.ok(withOilEmaRes.trades.some(t => t.stratKey === 'opening'), 'Anchor opening trades must remain present');
+  assert.ok(withOilEmaRes.trades.some(t => t.stratKey === 'oilEma'), 'Companion oilEma trades must also execute');
+  assert.ok(withOilEmaRes.sameBarTieCount < withOilEmaRes.rawSignalsTotal, 'Same-bar ties should only count real bar overlaps');
+
+  console.log('✅ Test 6 PASS (Same-Symbol Multi-Combo Isolation & Signal Reconciliation):', {
+    soloTrades: soloRes.trades.length,
+    withEmptyTrades: withEmptyRes.trades.length,
+    withVwapTrades: withVwapRes.trades.length,
+    withOilEmaTrades: withOilEmaRes.trades.length,
+    oilEmaOpeningTrades: withOilEmaRes.trades.filter(t => t.stratKey === 'opening').length,
+    oilEmaCompTrades: withOilEmaRes.trades.filter(t => t.stratKey === 'oilEma').length,
+    sameBarTieCount: withOilEmaRes.sameBarTieCount,
+  });
+}
+
 test1000uDrawdownAcceptance();
 testMidnightOpenExitCausality();
 testPrefixInvariance();
 testIntradayDailyBoundaries();
 testBeforeAfterComparison();
+testRiskBudgetCapAndGapTracking();
+testSameSymbolMultiCombo();
 console.log('\n🎉 ALL AUDIT ENGINE ACCEPTANCE TESTS PASSED!');
