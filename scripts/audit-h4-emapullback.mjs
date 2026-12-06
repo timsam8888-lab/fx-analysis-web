@@ -51,7 +51,7 @@ function parseArgs(argv) {
     m5MaxHoldMin: 240,
     h4MaxHoldMin: 120 * 60,
     dailyLossPct: 5.0,
-    flattenBeforeMin: 65, // 65m before 22:00 UTC -> 20:55 UTC (22:55 UTC+2), before commodity daily break & rollover
+    flattenBeforeMin: 15, // 15m before 22:00 UTC -> 21:45 UTC (23:45 UTC+2), before BTC 23:55 & commodity 23:59 close
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -259,19 +259,20 @@ export function runH4EmaPullbackAudit(barsBySym, opts) {
   console.log(`\n## 純 H4 \`emaPullback\` 1% 單槽 — Pro 實盤隔夜費與日切前平倉對照審計報告\n`);
   console.log(`- **候選規格**：6 商品（早期段 5 商品不含 BTC）純 H4 \`emaPullback\`（EMA20/50 同向＋EMA50 5 根斜率＋回踩收盤站回，停損 1.5×ATR14，固定 1:2.0，原出場最長持倉 120h），起始 \`${opts.capital}u\` Pro 標準倉、\`0.01\` 手、\`1.0%\` 單槽（\`maxOpenPos=1\`）、含成本總風險上限 \`≤ ${opts.maxRiskPct.toFixed(2)}%\`。`);
   console.log(`- **帳戶風控參數（獨立顯示）**：單日虧損熔斷線 \`-${opts.dailyLossPct.toFixed(1)}%\`（帳戶風控機制，非凍結滾動報酬門檻）。`);
-  console.log(`- **隔夜費口徑**：${swapSource}；券商日切 \`UTC+${opts.offset}\` 午夜（\`${String(rolloverUtcHour).padStart(2, '0')}:00 UTC\`），非 BTC 商品週三三倍計費、週末不重複計費，BTC 24/7 每日 1× 計費。`);
-  console.log(`- **日切前平倉對照口徑**：在日切前 \`${opts.flattenBeforeMin}\` 分鐘起（\`${flattenUtcStr}\` = 券商 \`${flattenBrokerStr}\`，位於大宗商品日維休盤與午夜日切之前）對持倉於 K 棒開盤平倉（\`日切前平倉\`），同視窗內不再新開倉（\`日切前禁開倉\`）。`);
+  console.log(`- **隔夜費口徑**：${swapSource}；券商日切 \`UTC+${opts.offset}\` 午夜（\`${String(rolloverUtcHour).padStart(2, '0')}:00 UTC\`），非 BTC 商品週三三倍計費、BTC 週五三倍計費、週末不重複計費。`);
+  console.log(`- **日切前平倉對照口徑**：在日切前 \`${opts.flattenBeforeMin}\` 分鐘起（\`${flattenUtcStr}\` = 券商 \`${flattenBrokerStr}\`，位於 BTC \`23:55\` 與大宗商品 \`23:59\` 收盤前）對持倉於 K 棒開盤平倉（\`日切前平倉\`），同視窗內不再新開倉（\`日切前禁開倉\`）。`);
   console.log(`- **三段期間**：較早段 \`${fmtTw(earlierStart)}\` ～ \`${fmtTw(earlierEnd)}\`（${earlyDays.toFixed(1)} 天）｜ 最近段 \`${fmtTw(recentStart)}\` ～ \`${fmtTw(recentEnd)}\`（${opts.recent} 天）${hasEarly5 ? `｜ 5 商品早期段 \`${fmtTw(early5Start)}\` ～ \`${fmtTw(early5End)}\`（${early5Days.toFixed(1)} 天）` : ''}\n`);
 
   console.log(`### 一、隔夜費參數表（Pro 實盤商品規格）\n`);
-  console.log(`| 商品 | 計費模式 | 多單隔夜利息 | 空單隔夜利息 | 週三三倍 | 說明 |`);
+  console.log(`| 商品 | 計費模式 | 多單隔夜利息 | 空單隔夜利息 | 三倍計費日 | 說明 |`);
   console.log(`|---|---|---:|---:|---|---|`);
   for (const sym of SYMBOLS) {
     const s = swapSpecs[sym];
     const modeLbl = s.mode === 'pct_current' ? '按百分比(當前價/360)' : '點模式(u/手/日)';
     const longLbl = s.mode === 'pct_current' ? `${s.longAnnualPct >= 0 ? '+' : ''}${s.longAnnualPct.toFixed(2)}%/年` : `${s.longUsdPerLotDay >= 0 ? '+' : ''}${s.longUsdPerLotDay.toFixed(3)}u`;
     const shortLbl = s.mode === 'pct_current' ? `${s.shortAnnualPct >= 0 ? '+' : ''}${s.shortAnnualPct.toFixed(2)}%/年` : `${s.shortUsdPerLotDay >= 0 ? '+' : ''}${s.shortUsdPerLotDay.toFixed(3)}u`;
-    console.log(`| ${PAIR_BY_SYM[sym]} (\`${sym}\`) | ${modeLbl} | ${longLbl} | ${shortLbl} | ${s.tripleSwapUtcDay === 3 ? '是 (3×)' : '否 (24/7 1×)'} | ${s.note || '自訂'} |`);
+    const tripleLbl = s.tripleSwapUtcDay === 3 ? '週三 (3×)' : (s.tripleSwapUtcDay === 5 ? '週五 (3×)' : '否 (每日 1×)');
+    console.log(`| ${PAIR_BY_SYM[sym]} (\`${sym}\`) | ${modeLbl} | ${longLbl} | ${shortLbl} | ${tripleLbl} | ${s.note || '自訂'} |`);
   }
 
   console.log(`\n### 二、三段總覽對照（並列布蘭特 M5 1%／0.5% 留空、Pro 實盤隔夜費與日切前平倉）\n`);
@@ -413,7 +414,7 @@ export function runH4EmaPullbackAudit(barsBySym, opts) {
 if (process.argv[1] && path.basename(process.argv[1]) === 'audit-h4-emapullback.mjs') {
   const opts = parseArgs(process.argv.slice(2));
   if (!opts.csvDir) {
-    console.log('用法: node scripts/audit-h4-emapullback.mjs --csv-dir <MT5_CSV目錄> [--swap-json <券商隔夜費JSON>] [--flatten-before-min 65] [--offset 2] [--capital 3000] [--warmup 30] [--recent 180]');
+    console.log('用法: node scripts/audit-h4-emapullback.mjs --csv-dir <MT5_CSV目錄> [--swap-json <券商隔夜費JSON>] [--flatten-before-min 15] [--offset 2] [--capital 3000] [--warmup 30] [--recent 180]');
     process.exit(0);
   }
   const barsBySym = loadAllCsvBars(opts.csvDir, opts.offset);

@@ -9,71 +9,80 @@
     "mode": "points",
     "digits": 2,
     "contractSize": 100,
+    "commissionUsdPerLot": 6,
     "longPoints": -52.973,
     "shortPoints": 28.89,
     "longUsdPerLotDay": -52.973,
     "shortUsdPerLotDay": 28.89,
     "is24x7": false,
     "tripleSwapUtcDay": 3,
-    "note": "Pro實盤點模式: 多 -52.973pt / 空 +28.89pt (1pt=$1)"
+    "note": "Pro實盤點模式: 多 -52.973pt / 空 +28.89pt (1pt=$1, 週三3×, 佣金$6/手)"
   },
   "XAGUSD": {
     "mode": "points",
     "digits": 3,
     "contractSize": 5000,
+    "commissionUsdPerLot": 6,
     "longPoints": -10.527,
     "shortPoints": -2.29,
     "longUsdPerLotDay": -52.635,
     "shortUsdPerLotDay": -11.45,
     "is24x7": false,
     "tripleSwapUtcDay": 3,
-    "note": "Pro實盤點模式: 多 -10.527pt / 空 -2.29pt (1pt=$5)"
+    "note": "Pro實盤點模式: 多 -10.527pt / 空 -2.29pt (1pt=$5, 週三3×, 佣金$6/手)"
   },
   "BRUSD": {
     "mode": "points",
     "digits": 3,
     "contractSize": 1000,
+    "commissionUsdPerLot": 6,
+    "tradingHoursBroker": "Mon 01:01-23:59; Tue-Fri 03:01-23:59",
     "longPoints": 49.848,
     "shortPoints": -136.563,
     "longUsdPerLotDay": 49.848,
     "shortUsdPerLotDay": -136.563,
     "is24x7": false,
     "tripleSwapUtcDay": 3,
-    "note": "Pro實盤點模式(XBRUSD): 多 +49.848pt / 空 -136.563pt (1pt=$1, 週三3×)"
+    "note": "Pro實盤點模式(XBRUSD): 多 +49.848pt / 空 -136.563pt (1pt=$1, 週三3×, 佣金$6/手)"
   },
   "XTIUSD": {
     "mode": "points",
     "digits": 3,
     "contractSize": 1000,
+    "commissionUsdPerLot": 6,
+    "tradingHoursBroker": "Mon-Fri 01:01-23:59",
     "longPoints": 19.752,
     "shortPoints": -59.535,
     "longUsdPerLotDay": 19.752,
     "shortUsdPerLotDay": -59.535,
     "is24x7": false,
     "tripleSwapUtcDay": 3,
-    "note": "Pro實盤點模式: 多 +19.752pt / 空 -59.535pt (1pt=$1, 週三3×)"
+    "note": "Pro實盤點模式: 多 +19.752pt / 空 -59.535pt (1pt=$1, 週三3×, 佣金$6/手)"
   },
   "XNGUSD": {
     "mode": "points",
     "digits": 4,
     "contractSize": 10000,
+    "commissionUsdPerLot": 6,
+    "tradingHoursBroker": "Mon-Fri 01:01-23:59",
     "longPoints": 31.411,
     "shortPoints": -243.114,
     "longUsdPerLotDay": 31.411,
     "shortUsdPerLotDay": -243.114,
     "is24x7": false,
     "tripleSwapUtcDay": 3,
-    "note": "Pro實盤點模式: 多 +31.411pt / 空 -243.114pt (1pt=$1, 週三3×)"
+    "note": "Pro實盤點模式: 多 +31.411pt / 空 -243.114pt (1pt=$1, 週三3×, 佣金$6/手)"
   },
   "BTCUSD": {
     "mode": "pct_current",
     "digits": 2,
     "contractSize": 1,
+    "tradingHoursBroker": "Sun-Sat 00:03-23:55",
     "longAnnualPct": -15.5,
     "shortAnnualPct": 2.0,
     "daysPerYear": 360,
-    "is24x7": true,
-    "tripleSwapUtcDay": null,
-    "note": "Pro實盤按百分比(當前價): 多 -15.5%/年 / 空 +2.0%/年 (24/7 1×)"
+    "is24x7": false,
+    "tripleSwapUtcDay": 5,
+    "note": "Pro實盤按百分比(當前價/360): 多 -15.5%/年 / 空 +2.0%/年 (週一~四1×、週五3×、週末0×)"
   }
 }
