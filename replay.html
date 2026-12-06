@@ -7,7 +7,7 @@
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit4">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit8"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit9"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -64,6 +64,36 @@
             <button type="button" id="btn-select-5" class="btn btn-sm">實盤 3 主力</button>
             <button type="button" id="btn-rank-combos" class="btn btn-sm btn-primary" title="自動把目前勾選的所有商品跑完所有排列組合並排出績效名次">🔀 排列組合排名</button>
           </div>
+        </div>
+
+        <!-- Walk-Forward Scientific Daily Selector Bar -->
+        <div class="product-check-strip" style="background:rgba(20, 184, 166, 0.06);">
+          <div class="top-group" style="gap:10px;flex-wrap:wrap;">
+            <label class="prod-toggle-pill" id="wf-toggle-pill" title="開啟後，模擬器在歷史上的『每一天開盤前』只准偷看過去 N 天已平倉交易（零未來函數），用貝氏信賴下界 LCB + 指數衰減 EWMA 自動選出當天有統計勝算的前 K 個商品交易！">
+              <input type="checkbox" id="p-wf-enable">
+              <span>🧠 啟用「逐日滾動科學選品（Walk-Forward 零未來函數）」</span>
+            </label>
+            <label class="muted" style="font-size:12px;">
+              回看
+              <select id="p-wf-lookback" class="ctrl" style="padding:3px 6px;">
+                <option value="7">過去 7 天</option>
+                <option value="14" selected>過去 14 天</option>
+                <option value="21">過去 21 天</option>
+                <option value="30">過去 30 天</option>
+              </select>
+            </label>
+            <label class="muted" style="font-size:12px;">
+              每日挑前
+              <select id="p-wf-topk" class="ctrl" style="padding:3px 6px;">
+                <option value="1">1 個最強</option>
+                <option value="2">2 個最強</option>
+                <option value="3" selected>3 個最強</option>
+                <option value="4">4 個最強</option>
+              </select>
+              （且 LCB &gt; 0）
+            </label>
+          </div>
+          <div id="wf-today-pick" style="font-size:12.5px;font-weight:600;">計算今日科學推薦中…</div>
         </div>
 
         <!-- 6 Dedicated MT5 5m CSV Import Slots -->
@@ -346,6 +376,7 @@
             <thead>
               <tr>
                 <th>日期（台灣）</th>
+                <th>當日科學入選商品</th>
                 <th>成交筆數（勝 / 負）</th>
                 <th>當日勝率</th>
                 <th>當日淨 R</th>

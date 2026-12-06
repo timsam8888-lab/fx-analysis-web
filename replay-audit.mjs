@@ -167,7 +167,8 @@ const state = {
   archiveBarsBySymbol: new Map(), // symbol -> [t,o,h,l,c,v][] from GitHub replay-m5
   customBarsBySymbol: new Map(),  // symbol -> [t,o,h,l,c,v][] imported from MT5 CSV (saved in IndexedDB)
   rawBarsBySymbol: new Map(),     // symbol -> merged normalized [t,o,h,l,c,v][]
-  signalCache: new Map(),     // cacheKey -> precomputed signals
+  signalCache: new Map(),         // cacheKey -> precomputed signals
+  soloTradeCache: new Map(),      // cacheKey -> standalone 1R trade stream for Walk-Forward scoring
   macroEvents: [],
   latestEnd: 0,
   loadedDays: 0,
@@ -412,6 +413,101 @@ function getPrecomputedSignals(combo, bars, commissionPerLot, slipRate) {
   return byEntryTime;
 }
 
+function getSoloTradeStream(combo, bars, commissionPerLot, slipRate, maxHoldMin) {
+  const key = `${combo.symbol}:${combo.rr}:${bars.length}:${bars.at(-1)?.[0]}:${commissionPerLot}:${slipRate}:${maxHoldMin}`;
+  if (state.soloTradeCache.has(key)) return state.soloTradeCache.get(key);
+
+  const product = PRODUCTS[combo.symbol];
+  const fee = product.units ? commissionPerLot / product.units : 0;
+  const sigMap = getPrecomputedSignals(combo, bars, commissionPerLot, slipRate);
+  const entries = [...sigMap.values()].sort((a, b) => a.entryTime - b.entryTime);
+
+  const stream = [];
+  let freeUntil = -Infinity;
+  for (const sig of entries) {
+    if (sig.entryTime < freeUntil) continue;
+    const entryBar = bars[sig.entryIdx];
+    const price = entryBar[1];
+    const stop = sig.stop;
+    const risk = (price - stop) * sig.side;
+    if (!(risk > price * 1e-10)) continue;
+    const target = price + sig.side * risk * combo.rr;
+    const maxHoldTime = maxHoldMin > 0 ? sig.entryTime + maxHoldMin * 60 : Infinity;
+
+    for (let k = sig.entryIdx; k < bars.length; k++) {
+      const [t, o, h, l] = bars[k];
+      let ex = null;
+      if (k > sig.entryIdx && (sig.side > 0 ? o <= stop : o >= stop)) ex = o;
+      else if (k > sig.entryIdx && (sig.side > 0 ? o >= target : o <= target)) ex = target;
+      else if (t >= maxHoldTime) ex = o;
+      else if (sig.side > 0 ? l <= stop : h >= stop) ex = stop;
+      else if (sig.side > 0 ? h >= target : l <= target) ex = target;
+      if (ex != null) {
+        const cost = fee + ((price + ex) / 2) * slipRate;
+        const r = ((ex - price) * sig.side - cost) / risk;
+        stream.push({ entryTime: sig.entryTime, exitTime: t + STEP, r });
+        freeUntil = t + STEP;
+        break;
+      }
+    }
+  }
+
+  state.soloTradeCache.set(key, stream);
+  return stream;
+}
+
+/**
+ * Strictly Causal (Zero Look-Ahead) Bayesian EWMA Lower-Confidence-Bound (LCB) Scorer:
+ * Uses ONLY trades with exitTime <= asOfSec inside [asOfSec - lookbackDays*DAY, asOfSec].
+ *   1. Exponential decay weight w_i = exp(-ageDays / halfDecay) emphasizes recent market regime
+ *   2. Empirical Bayes shrinkage toward 0 prior (strength k=3) penalizes tiny lucky samples
+ *   3. Lower Confidence Bound: LCB = shrunkMean - 0.45 * SE > 0 filters out high-variance flukes
+ */
+function scoreWalkForwardPool(poolCombos, asOfSec, p) {
+  const commissionPerLot = p.feePer01 * 10;
+  const slipRate = p.slipBps / 10000;
+  const lookbackSec = p.wfLookback * DAY;
+  const halfDecayDays = Math.max(3, p.wfLookback * 0.45);
+
+  const scored = [];
+  for (const combo of poolCombos) {
+    const bars = state.rawBarsBySymbol.get(combo.symbol) || [];
+    const stream = getSoloTradeStream(combo, bars, commissionPerLot, slipRate, p.maxHoldMin);
+    const hist = stream.filter(tr => tr.exitTime <= asOfSec && tr.exitTime >= asOfSec - lookbackSec);
+    const n = hist.length;
+    if (n < 4) {
+      scored.push({ combo, n, meanR: 0, lcb: -999, eligible: false });
+      continue;
+    }
+    let wSum = 0;
+    let wrSum = 0;
+    let wr2Sum = 0;
+    for (const tr of hist) {
+      const ageDays = (asOfSec - tr.exitTime) / DAY;
+      const w = Math.exp(-ageDays / halfDecayDays);
+      wSum += w;
+      wrSum += w * tr.r;
+      wr2Sum += w * tr.r * tr.r;
+    }
+    const mu = wrSum / wSum;
+    const variance = Math.max(0.25, wr2Sum / wSum - mu * mu);
+    const shrunkMean = (n / (n + 3)) * mu;
+    const se = Math.sqrt(variance / (n + 3));
+    const lcb = shrunkMean - 0.45 * se;
+    scored.push({
+      combo,
+      n,
+      meanR: shrunkMean,
+      lcb,
+      eligible: lcb > 0,
+    });
+  }
+
+  scored.sort((a, b) => b.lcb - a.lcb || b.meanR - a.meanR);
+  const selected = scored.filter(x => x.eligible).slice(0, p.wfTopK);
+  return { scored, selected };
+}
+
 function readParams() {
   const rawDays = Math.round(Number($('p-days').value) || 20);
   const days = Math.max(1, Math.min(180, rawDays));
@@ -433,6 +529,9 @@ function readParams() {
     feePer01: Math.max(0, Number($('p-fee').value) || 0.60),
     slipBps: Math.max(0, Number($('p-slip').value) || 1.0),
     skipNews: $('p-skip-news').checked,
+    wfEnable: Boolean($('p-wf-enable')?.checked),
+    wfLookback: Number($('p-wf-lookback')?.value) || 14,
+    wfTopK: Number($('p-wf-topk')?.value) || 3,
   };
 }
 
@@ -471,6 +570,8 @@ function simulatePortfolio(enabledCombos, p) {
   let dayKey = -1;
   let dayStartEquity = p.capital;
   let dailyHalted = false;
+  let activeTodaySyms = new Set(enabledCombos.map(c => c.symbol));
+  const dailyPicksByDate = new Map(); // YYYY/MM/DD -> string label
 
   const openPositions = []; // active trades
   const closedTrades = [];
@@ -600,13 +701,25 @@ function simulatePortfolio(enabledCombos, p) {
   }
 
   for (const t of timeline) {
-    // 1. UTC Day tracker
+    // 1. UTC Day tracker + Walk-Forward Daily Scientific Selection
     const currentDay = Math.floor(t / DAY);
     const curEqStart = balance + calcUnrealized(t);
     if (currentDay !== dayKey) {
       dayKey = currentDay;
       dayStartEquity = Math.max(balance, curEqStart);
       dailyHalted = false;
+      if (p.wfEnable) {
+        const dayOpenUtc = currentDay * DAY;
+        const { selected } = scoreWalkForwardPool(enabledCombos, dayOpenUtc, p);
+        activeTodaySyms = new Set(selected.map(x => x.combo.symbol));
+        const pickLabel = selected.length
+          ? selected.map(x => `${x.combo.pair.replace('/USD', '')}(+${x.lcb.toFixed(2)}R)`).join(' · ')
+          : '⏸ 空手觀望（無 LCB>0 標的）';
+        dailyPicksByDate.set(fmtDateKey(t), pickLabel);
+      } else {
+        activeTodaySyms = new Set(enabledCombos.map(c => c.symbol));
+        dailyPicksByDate.set(fmtDateKey(t), enabledCombos.map(c => c.pair.replace('/USD', '')).join(' + '));
+      }
     }
 
     // 2. Check bar-OPEN exits (gap SL/TP or max-hold timeout at open t)
@@ -656,6 +769,11 @@ function simulatePortfolio(enabledCombos, p) {
         const stat = perProduct.get(combo.symbol);
         if (stat) stat.skips++;
       };
+
+      if (p.wfEnable && !activeTodaySyms.has(combo.symbol)) {
+        recordSkip('科學選品未入選', `當日過去 ${p.wfLookback} 天信賴下界 LCB 未擠進前 ${p.wfTopK} 名或 ≤ 0`);
+        continue;
+      }
 
       if (dailyHalted) {
         recordSkip('單日虧損熔斷', `當日已達 -${p.dailyLossPct}% 停手線`);
@@ -783,6 +901,7 @@ function simulatePortfolio(enabledCombos, p) {
     avgHoldMin,
     skips: skippedSignals,
     perProduct,
+    dailyPicksByDate,
     equityPoints: dedupEquity,
   };
 }
@@ -967,8 +1086,9 @@ function renderAll() {
   });
   equityChart.timeScale().fitContent();
 
-  // 3. Per-product sidebar & date filter
+  // 3. Per-product sidebar, Walk-Forward banner & date filter
   renderProductCards();
+  renderTodayWfBanner();
   renderDateFilter();
 
   // 4. Tables
@@ -978,6 +1098,37 @@ function renderAll() {
 
   if (state.chartView === 'trade' && state.selectedTradeIdx >= 0) {
     renderSelectedTradeChart(false);
+  }
+}
+
+function renderTodayWfBanner() {
+  const el = $('wf-today-pick');
+  const pill = $('wf-toggle-pill');
+  if (!el || !state.latestEnd) return;
+  const p = readParams();
+  if (pill) pill.classList.toggle('is-checked', p.wfEnable);
+
+  // Score all 6 products as of latestEnd ("Today / Tomorrow Live Recommendation")
+  const { scored, selected } = scoreWalkForwardPool(state.combos, state.latestEnd, p);
+  if (!selected.length) {
+    el.innerHTML = `<span class="warn">🎯 最新科學推斷：暫時空手觀望（近 ${p.wfLookback} 天無 LCB &gt; 0 正期望商品）</span>`;
+    return;
+  }
+  const picksHtml = selected
+    .map(x => `<span class="pos">${x.combo.pair}</span> <span class="muted">(LCB +${x.lcb.toFixed(2)}R / ${x.n}筆)</span>`)
+    .join(' ＋ ');
+  const applyId = 'btn-apply-wf-today';
+  el.innerHTML = `🎯 最新科學推斷今日最優：${picksHtml} <button type="button" id="${applyId}" class="btn btn-sm" style="margin-left:6px;padding:2px 8px;">一鍵勾選此組</button>`;
+  const btn = $(applyId);
+  if (btn) {
+    btn.addEventListener('click', () => {
+      const symSet = new Set(selected.map(x => x.combo.symbol));
+      for (const c of state.combos) c.enabled = symSet.has(c.symbol);
+      $('p-wf-enable').checked = false;
+      renderProductCheckStrip();
+      buildComboControls();
+      runPortfolioSimulation({ rerank: false });
+    });
   }
 }
 
@@ -1056,18 +1207,20 @@ function renderDailyTable() {
   tbody.replaceChildren();
 
   if (!days.length) {
-    tbody.innerHTML = '<tr><td colspan="8" class="empty-cell">此條件下無每日統計資料</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="empty-cell">此條件下無每日統計資料</td></tr>';
     return;
   }
 
   for (const d of days) {
     const wr = d.trades ? `${((d.wins / d.trades) * 100).toFixed(1)}%` : '—';
     const pct = d.startBal > 0 ? (d.netUsd / d.startBal) * 100 : 0;
+    const picks = res.dailyPicksByDate?.get(d.key) || '—';
     const tr = document.createElement('tr');
     tr.className = 'is-clickable' + (state.filterDate === d.key ? ' is-active-row' : '');
     tr.title = `點擊查看 ${d.key} 當日所有交易明細`;
     tr.innerHTML = `
       <td><strong>${d.label}</strong></td>
+      <td style="font-size:11.5px;">${picks}</td>
       <td>${d.trades} 筆（${d.wins} 勝 / ${d.trades - d.wins} 負）</td>
       <td>${wr}</td>
       <td class="${d.netR > 0 ? 'pos' : d.netR < 0 ? 'neg' : 'muted'}"><strong>${fmtR(d.netR)}</strong></td>
@@ -1768,6 +1921,7 @@ function parseMt5BarsCsv(text, archiveUtcBars = []) {
 function rebuildMergedBars() {
   state.rawBarsBySymbol.clear();
   state.signalCache.clear();
+  state.soloTradeCache.clear();
 
   let latestCommon = state.latestEnd;
   const endCandidates = [];
@@ -1939,6 +2093,18 @@ function wireEvents() {
       triggerSimulationWithDays();
     }
   });
+
+  $('p-wf-enable').addEventListener('change', e => {
+    if (e.target.checked) {
+      // When enabling Walk-Forward meta-selection, include all 6 candidate products in the pool!
+      for (const c of state.combos) c.enabled = true;
+      renderProductCheckStrip();
+      buildComboControls();
+    }
+    runPortfolioSimulation({ rerank: false });
+  });
+  $('p-wf-lookback').addEventListener('change', () => runPortfolioSimulation({ rerank: false }));
+  $('p-wf-topk').addEventListener('change', () => runPortfolioSimulation({ rerank: false }));
 
   for (const id of ['p-capital', 'p-account-type', 'p-sizing-mode', 'p-risk-pct', 'p-fixed-usd',
     'p-skip-minlot', 'p-minlot-tol', 'p-max-lot', 'p-max-pos', 'p-max-per-sym',
