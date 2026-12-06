@@ -8,6 +8,7 @@ import {
   computeRollingWindows,
   findWorstRollingWindow,
 } from '../replay-audit-engine.mjs';
+import { resampleM5ToHtf, buildHtfSignalMaps } from './analyze-htf-portfolio.mjs';
 
 const COMBOS = [
   { symbol: 'XAUUSD', pair: 'XAU/USD', strategies: ['range', 'macd', 'asia'], rr: 3, digits: 2 },
@@ -526,6 +527,81 @@ function testSameSymbolMultiCombo() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Test 7: HTF (H1/H4) Causal Resampling Prefix-Invariance & Per-Combo maxHoldMin
+// ---------------------------------------------------------------------------
+function testHtfCausalityAndCustomMaxHold() {
+  const { start0, fullBars } = makeSynthetic6SymbolDataset(60);
+  const brBars = fullBars.get('BRUSD');
+  const xauBars = fullBars.get('XAUUSD');
+
+  const h1Full = resampleM5ToHtf(xauBars, 3600);
+  for (const b of h1Full) {
+    if (b.entryIdx >= 0) {
+      assert.ok(b.entryTime >= b.closeTime, 'HTF entryTime must be >= HTF bar closeTime (no look-ahead)');
+    }
+  }
+
+  // Prefix invariance: truncating M5 bars at cutoff must produce identical HTF signals before cutoff
+  const cutIdx = Math.floor(xauBars.length * 0.6);
+  const cutTime = xauBars[cutIdx][0];
+  const fullMaps = buildHtfSignalMaps(xauBars, 'H1', 3600).maps;
+  const prefMaps = buildHtfSignalMaps(xauBars.slice(0, cutIdx + 1), 'H1', 3600).maps;
+
+  let checkedSignals = 0;
+  for (const stratId of ['donchianBreak', 'emaPullback', 'bbMeanRev']) {
+    for (const [entryT, sig] of fullMaps[stratId]) {
+      if (entryT <= cutTime) {
+        const ps = prefMaps[stratId].get(entryT);
+        assert.ok(ps, `Missing causal H1 signal ${stratId} at ${entryT} in prefix run`);
+        assert.equal(ps.side, sig.side);
+        assert.ok(Math.abs(ps.stop - sig.stop) < 1e-9);
+        checkedSignals++;
+      }
+    }
+  }
+  assert.ok(checkedSignals > 0, 'Expected causal H1 signals before cutoff');
+
+  // Hybrid M5 (4h hold) + H1 (48h hold) under 1% total risk cap
+  const anchorM5 = { symbol: 'BRUSD', pair: 'XBR/USD', strategies: ['opening'], rr: 2, digits: 3, maxHoldMin: 240 };
+  const xauH1 = {
+    symbol: 'XAUUSD',
+    pair: 'XAU/USD',
+    strategies: ['H1_donchianBreak'],
+    rr: 2,
+    digits: 2,
+    maxHoldMin: 48 * 60,
+    customSignals: fullMaps.donchianBreak,
+  };
+  const res = simulatePortfolio([anchorM5, xauH1], {
+    ...DEFAULT_PARAMS,
+    capital: 3000,
+    riskPct: 0.5,
+    maxTotalOpenRiskPct: 1.0,
+    maxOpenPos: 2,
+    maxHoldMin: 240,
+    wfEnable: false,
+  }, {
+    rawBarsBySymbol: new Map([['BRUSD', brBars], ['XAUUSD', xauBars]]),
+    windowStart: start0 + 25 * DAY,
+    end: start0 + 60 * DAY,
+  });
+
+  assert.equal(res.signalReconciled, true, 'Hybrid M5 + H1 signal reconciliation must hold');
+  assert.ok(res.peakTotalOpenRiskPct <= 1.0001, `Hybrid M5 + H1 peak risk ${res.peakTotalOpenRiskPct}% exceeded 1.0%`);
+  const h1Trades = res.trades.filter(t => t.stratKey === 'H1_donchianBreak');
+  assert.ok(h1Trades.length > 0, 'Expected H1_donchianBreak trades in hybrid simulation');
+  assert.ok(h1Trades.some(t => t.holdMin > 240), 'Expected H1 trade to hold longer than M5 240m limit via per-combo maxHoldMin');
+
+  console.log('✅ Test 7 PASS (HTF Causal Resampling Prefix-Invariance & Per-Combo maxHoldMin):', {
+    checkedCausalSignals: checkedSignals,
+    hybridTrades: res.trades.length,
+    h1Trades: h1Trades.length,
+    maxH1HoldMin: Math.max(...h1Trades.map(t => t.holdMin)),
+    peakTotalOpenRiskPct: res.peakTotalOpenRiskPct.toFixed(4) + '%',
+  });
+}
+
 test1000uDrawdownAcceptance();
 testMidnightOpenExitCausality();
 testPrefixInvariance();
@@ -533,4 +609,5 @@ testIntradayDailyBoundaries();
 testBeforeAfterComparison();
 testRiskBudgetCapAndGapTracking();
 testSameSymbolMultiCombo();
+testHtfCausalityAndCustomMaxHold();
 console.log('\n🎉 ALL AUDIT ENGINE ACCEPTANCE TESTS PASSED!');

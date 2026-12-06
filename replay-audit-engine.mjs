@@ -445,7 +445,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
       barsList.push(bars);
       barIndexMap.set(combo.symbol, getBarIndexMap(bars));
     }
-    comboSignals.push(getPrecomputedSignals(combo, bars, commissionPerLot, slipRate, signalCache));
+    comboSignals.push(combo.customSignals ?? getPrecomputedSignals(combo, bars, commissionPerLot, slipRate, signalCache));
   }
 
   const timeline = buildSortedTimeline(barsList, windowStart, end);
@@ -592,7 +592,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
       reason = '止盈 TP';
     } else if (pos.maxHoldTime > 0 && t >= pos.maxHoldTime) {
       exitPrice = open;
-      reason = `${Math.round(p.maxHoldMin / 60)}h 時間平倉`;
+      reason = `${Math.round((pos.maxHoldMin ?? p.maxHoldMin) / 60)}h 時間平倉`;
     }
 
     if (exitPrice != null) {
@@ -904,6 +904,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
       }
 
       const tp = entryPrice + sig.side * riskDist * combo.rr;
+      const comboMaxHoldMin = combo.maxHoldMin ?? p.maxHoldMin;
 
       openPositions.push({
         symbol: combo.symbol,
@@ -920,7 +921,8 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
         tp,
         entryTime: t,
         entryIdx: sig.entryIdx,
-        maxHoldTime: p.maxHoldMin > 0 ? t + p.maxHoldMin * 60 : 0,
+        maxHoldMin: comboMaxHoldMin,
+        maxHoldTime: comboMaxHoldMin > 0 ? t + comboMaxHoldMin * 60 : 0,
         plannedRiskUsd,
         estSlRiskUsd,
         lastPrice: entryPrice, // Strictly starts at actual entry price (no look-ahead to bar close)
