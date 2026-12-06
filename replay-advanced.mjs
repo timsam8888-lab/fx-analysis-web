@@ -66,55 +66,6 @@ export function bookOutcome(template, rr, fee, slip) {
   return { until: Infinity, filled: true };
 }
 
-export function alignLegs(a, b) {
-  const byTime = new Map(b.map(row => [row[0], row]));
-  return a.filter(row => byTime.has(row[0])).map(row => [row, byTime.get(row[0])]);
-}
-
-export function pairTemplates(joint, ids) {
-  const templates = [];
-  const logs = joint.map(([a, b]) => [Math.log(a[4]), Math.log(b[4])]);
-  for (let i = 96; i < joint.length - 1; i++) {
-    const t = joint[i][0][0];
-    if (joint[i + 1][0][0] !== t + STEP) continue;
-    const history = logs.slice(i - 96, i);
-    const x = mean(history.map(row => row[0]));
-    const y = mean(history.map(row => row[1]));
-    const variance = mean(history.map(row => (row[1] - y) ** 2));
-    const covariance = mean(history.map(row => (row[0] - x) * (row[1] - y)));
-    for (const [index, id] of ids.entries()) {
-      const beta = id === 'pairRatio' ? 1 : covariance / variance;
-      if (!(beta >= 0.2 && beta <= 5)) continue;
-      const deviation = row => row[0] - x - beta * (row[1] - y);
-      const sigma = Math.sqrt(mean(history.map(row => deviation(row) ** 2)));
-      if (!(sigma > 0.0001)) continue;
-      const previous = deviation(logs[i - 1]) / sigma;
-      const current = deviation(logs[i]) / sigma;
-      const side = current < -2 && previous >= -2 ? 1 : current > 2 && previous <= 2 ? -1 : 0;
-      if (side) templates.push({ joint, bit: 1 << index, time: t + STEP, i: i + 1, side, beta, risk: 1.25 * sigma });
-    }
-  }
-  return templates;
-}
-
-export function pairOutcome(template, rr, commission, slip, units) {
-  const { joint, i, side, beta, risk, time } = template;
-  const [a, b] = joint[i];
-  const left = a[1];
-  const right = b[1];
-  const fee = commission / (units[0] * left) + beta * commission / (units[1] * right);
-  for (let j = i; j < joint.length; j++) {
-    const [outA, outB] = joint[j];
-    const timedOut = outA[0] >= time + 4 * 3600;
-    const column = timedOut ? 1 : 4;
-    const pnl = side * ((outA[column] / left - 1) - beta * (outB[column] / right - 1));
-    if (timedOut || pnl <= -risk || pnl >= risk * rr) {
-      return { until: outA[0] + STEP, filled: true, r: (pnl - fee - (1 + beta) * slip) / risk };
-    }
-  }
-  return { until: Infinity, filled: true };
-}
-
 // Labels use a future close for training, so a sample is eligible only once that
 // close is strictly inside the preceding training window.
 export function walkForwardSignals(bars, feeRate) {

@@ -1,4 +1,4 @@
-import { alignLegs, pairTemplates, pairOutcome, bookTemplates, bookOutcome, walkForwardSignals } from './replay-advanced.mjs?v=2';
+import { bookTemplates, bookOutcome, walkForwardSignals } from './replay-advanced.mjs?v=3';
 
 export const DAY = 86400;
 export const STEP = 300;
@@ -9,8 +9,6 @@ export const PRODUCTS = {
   XTIUSD: { label: 'XTI/USD', group: 'energy', units: 1000 },
   XNGUSD: { label: 'XNG/USD', group: 'energy', units: 10000 },
   BTCUSD: { label: 'BTC/USD', group: 'btc', units: 1 },
-  XAUXAG: { label: '黃金／白銀雙腿', group: 'pairs', legs: ['XAUUSD', 'XAGUSD'] },
-  XTIBR: { label: 'WTI／布蘭特雙腿', group: 'pairs', legs: ['XTIUSD', 'BRUSD'] },
 };
 
 const strategy = (name, groups, detail, source) => ({ name, groups, detail, url: 'https://github.com/' + source });
@@ -37,8 +35,6 @@ export const STRATEGIES = {
   cluc: strategy('Cluc 布林超跌', ['btc'], '跌至布林下軌的 98.5% 以下、低於 EMA50，委託條件含成交量，原型只做多。', 'freqtrade/freqtrade-strategies'),
   cofi: strategy('CofiBit 隨機動能', ['btc'], '開盤低於低價 EMA5、低位 Stochastic 交叉且 ADX 大於 25，原型只做多。', 'freqtrade/freqtrade-strategies'),
   umacd: strategy('UniversalMACD 比率', ['btc'], 'EMA12／26 的比率進入原版買入區，原型只做多。', 'freqtrade/freqtrade-strategies'),
-  pairRatio: strategy('固定名目比價差', ['pairs'], '兩腿等名目金額，5 分 K 對齊後，以滾動 Z 分數穿越 2 觸發。', 'adebove/WTI-BRENT-Spread-Trading'),
-  pairHedge: strategy('滾動避險比價差', ['pairs'], '使用訊號前 96 根 K 線的 OLS 避險比，入場後固定兩腿比率。', 'Arpityadav4/Gold-Silver-Futures-Pairs-Trading-Risk-Managed-Backtesting-System'),
   bookImbalance: strategy('BTC 委託簿買賣量失衡', ['btc'], '需同一來源 BTC/USD 歷史最佳買賣價和掛單量。每五分鐘檢查，按報價方向試算成交。', 'hummingbot/hummingbot'),
   walkMl: strategy('逐日更新的機器學習', ['metals', 'energy', 'btc'], '邏輯迴歸使用過去報酬與波動，日線換日只用已知標籤重訓。', 'octopus444/technical-trading-rules-based-strategies-btc'),
   contra: strategy('短均線逆向', ['btc'], '以 SMA7／10 與 1% 帶寬確認偏離，再做逆向。', 'octopus444/technical-trading-rules-based-strategies-btc'),
@@ -418,8 +414,7 @@ export function analyzeCombos({ symbol, rows, selected, ratios, end, minTrades =
   const product = PRODUCTS[symbol];
   const ids = Object.keys(STRATEGIES).filter(id => selected.includes(id) && STRATEGIES[id].groups.includes(product.group));
   if (!ids.length) return null;
-  const joint = product.legs && alignLegs(...rows.map(leg => normalizeRows(leg, end)));
-  const bars = joint ? joint.map(([left]) => left) : normalizeRows(rows, end);
+  const bars = normalizeRows(rows, end);
   const bookBit = ids.includes('bookImbalance') ? 1 << ids.indexOf('bookImbalance') : 0;
   let completeBookFrom = end;
   if (bookBit) {
@@ -443,21 +438,18 @@ export function analyzeCombos({ symbol, rows, selected, ratios, end, minTrades =
   }));
   const fee = product.units ? commission / product.units : 0;
   const slip = slippage / 10000;
-  const normalSignals = joint ? [] : buildSignals(bars, ids.filter(id => id !== 'bookImbalance' && id !== 'walkMl'));
+  const normalSignals = buildSignals(bars, ids.filter(id => id !== 'bookImbalance' && id !== 'walkMl'));
   if (ids.includes('walkMl')) normalSignals.push(...walkForwardSignals(bars, fee / bars[0][4] + slip));
   const templates = normalSignals.map(signal => ({
     signal, fill: fillSignal(bars, signal), bit: 1 << ids.indexOf(signal.id),
   }));
   const bookOrders = bookBit && result.bookDays > 0 ? bookTemplates(book, bars, bookBit) : [];
-  const pairOrders = joint ? pairTemplates(joint, ids) : [];
-  const legUnits = product.legs?.map(leg => PRODUCTS[leg].units);
   for (const days of eligible) result.periods[days - 1] = [];
   const combined = new Map();
   for (const rr of ratios) {
     const events = groupEvents([
       ...shapeEvents(bars, templates, rr, fee, slip),
       ...bookOrders.map(({ time, bit, side, ...quote }) => ({ ...bookOutcome({ time, side, ...quote }, rr, fee, slip), time, bit, side })),
-      ...pairOrders.map(({ time, bit, side, ...order }) => ({ ...pairOutcome({ time, side, ...order }, rr, commission, slip, legUnits), time, bit, side })),
     ]);
     for (const days of eligible) {
       const start = events.findIndex(event => event.time >= end - DAY * days);

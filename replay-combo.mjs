@@ -1,9 +1,9 @@
-import { DAY, STEP, PRODUCTS, STRATEGIES, normalizeRows } from './replay-combo-engine.mjs?v=2';
-import { parseBookCsv } from './replay-advanced.mjs?v=2';
+import { DAY, STEP, PRODUCTS, STRATEGIES, normalizeRows } from './replay-combo-engine.mjs?v=3';
+import { parseBookCsv } from './replay-advanced.mjs?v=3';
 import { readRecentReplayIndex, readRecentReplayRange } from './replay-recent.mjs?v=1';
 
 const $ = id => document.getElementById(id);
-const groups = { metals: '貴金屬', energy: '能源', btc: '比特幣', pairs: '雙腿套利', advanced: '機器學習' };
+const groups = { metals: '貴金屬', energy: '能源', btc: '比特幣', advanced: '機器學習' };
 const resultMap = new Map();
 const pageSize = 25;
 let page = 0;
@@ -143,7 +143,7 @@ $('next').addEventListener('click', () => { page++; showDetails(); });
 
 function runWorker(products, options) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker('./replay-combo-worker.mjs?v=2', { type: 'module' });
+    const worker = new Worker('./replay-combo-worker.mjs?v=3', { type: 'module' });
     const finish = error => {
       worker.terminate();
       if (error) reject(error);
@@ -199,14 +199,10 @@ $('settings').addEventListener('submit', async event => {
   page = 0;
   try {
     const blocks = await readRecentReplayRange(end - 25 * DAY, end, { strict: true });
-    const needed = [...new Set(symbols.flatMap(symbol => PRODUCTS[symbol].legs ?? [symbol]))];
-    const market = Object.fromEntries(needed.map(symbol => [
+    const products = Object.fromEntries(symbols.map(symbol => [
       symbol, normalizeRows(blocks.flatMap(block => block[symbol] ?? []), end),
     ]));
-    if (!Object.values(market).some(rows => rows.length)) throw new Error('找不到該區間的五分 K');
-    const products = Object.fromEntries(symbols.map(symbol => [
-      symbol, PRODUCTS[symbol].legs?.map(leg => market[leg]) ?? market[symbol],
-    ]));
+    if (!Object.values(products).some(rows => rows.length)) throw new Error('找不到該區間的五分 K');
     const file = $('book-file').files[0];
     if (file?.size > 30 * 1024 * 1024) throw new Error('BTC 委託簿 CSV 請縮小至 30 MB 以內');
     const book = selected.includes('bookImbalance') && symbols.includes('BTCUSD') && file

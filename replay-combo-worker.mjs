@@ -1,4 +1,4 @@
-import { analyzeCombos } from './replay-combo-engine.mjs?v=2';
+import { analyzeCombos } from './replay-combo-engine.mjs?v=3';
 
 self.onmessage = ({ data }) => {
   try {

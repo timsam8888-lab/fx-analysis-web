@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>五分盤策略組合回測 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-combo.css?v=1">
-  <script type="module" src="./replay-combo.mjs?v=2"></script>
+  <script type="module" src="./replay-combo.mjs?v=3"></script>
 </head>
 <body>
   <header><nav><a href="./">FX-analysis</a><a href="./replay.html">歷史覆盤室</a></nav></header>
@@ -38,7 +38,7 @@
         <summary>排名、成交和資料設定</summary>
         <p>各天數以相同截止時間回看 N 個日曆天，從空倉開始。各期間依淨 R 排名，同分比較回撤、勝率及成交筆數。綜合分為各可比較天數的平均百分排名，成交未達門檻的期間記 0 分。同一期間可能出現負報酬的第 1 名。</p>
         <p>每個商品同時只持有一筆部位，先成形優先，同一根遇多空衝突跳過，同方向依勾選清單順序。市價訊號採下一根開盤；限價最多等 10 根。一筆持倉最多 4 小時，之後在可成交開盤退出。單根同時到兩價時以停損優先，未平倉統計單列。以固定 1R 的序列計算，1R 為該筆進場到停損的價格距離。</p>
-        <p>單商品策略統一用固定停損與勾選的固定停利。雙腿組合獨立排名，按重疊的五分 K 下一根開盤同時建倉、用同步報價計算兩腿損益和費用。兩腿可能出現分批成交或拒單，這個回測假設兩腿按模型設定成交。委託簿策略按 BTC 匯入的報價與掛單量模擬，不含掛單排隊模型。</p>
+        <p>單商品策略統一用固定停損與勾選的固定停利。委託簿策略按 BTC 匯入的報價與掛單量模擬，不含掛單排隊模型。</p>
         <p>機器學習以歷史已完成的標籤逐日更新，5 分 K 訊號於次根開盤成交。組合排名仍屬所選期間的歷史比較。VWAP 與成交量以資料源提供的量計算。</p>
       </details>
     </form>
