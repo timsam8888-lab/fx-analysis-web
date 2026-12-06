@@ -6,7 +6,7 @@
   <title>6 大 GitHub 新策略研究室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-research.mjs?v=20261206res1"></script>
+  <script type="module" src="./replay-research.mjs?v=20261206res2"></script>
   <style>
     .res-cards-grid {
       display: grid;
@@ -86,6 +86,36 @@
           </div>
           <div class="top-group" style="font-size:12px;color:var(--muted);">
             <span>驗收標準：滾動 <strong>7天 / 30天 / 90天</strong> 扣費後無負報酬窗口</span>
+            <button type="button" id="btn-clear-res-bars" class="btn btn-sm" hidden>清除匯入 K 線</button>
+          </div>
+        </div>
+        <div class="product-check-strip" style="background:var(--panel-2);padding:7px 14px;">
+          <div class="top-group" style="gap:7px;flex-wrap:wrap;width:100%;">
+            <span class="muted" style="font-size:12px;font-weight:600;">MT5 5分K補歷史（與檢視室共用）：</span>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 XAU/USD <span id="rslot-XAUUSD" class="muted" style="margin-left:3px;font-size:11px;">(讀取中)</span>
+              <input type="file" class="res-mt5-input" data-symbol="XAUUSD" accept=".csv,.txt" hidden>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 XAG/USD <span id="rslot-XAGUSD" class="muted" style="margin-left:3px;font-size:11px;">(讀取中)</span>
+              <input type="file" class="res-mt5-input" data-symbol="XAGUSD" accept=".csv,.txt" hidden>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 XBR/USD <span id="rslot-BRUSD" class="muted" style="margin-left:3px;font-size:11px;">(讀取中)</span>
+              <input type="file" class="res-mt5-input" data-symbol="BRUSD" accept=".csv,.txt" hidden>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 XTI/USD <span id="rslot-XTIUSD" class="muted" style="margin-left:3px;font-size:11px;">(讀取中)</span>
+              <input type="file" class="res-mt5-input" data-symbol="XTIUSD" accept=".csv,.txt" hidden>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 XNG/USD <span id="rslot-XNGUSD" class="muted" style="margin-left:3px;font-size:11px;">(讀取中)</span>
+              <input type="file" class="res-mt5-input" data-symbol="XNGUSD" accept=".csv,.txt" hidden>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 BTC/USD <span id="rslot-BTCUSD" class="muted" style="margin-left:3px;font-size:11px;">(讀取中)</span>
+              <input type="file" class="res-mt5-input" data-symbol="BTCUSD" accept=".csv,.txt" hidden>
+            </label>
           </div>
         </div>
       </section>

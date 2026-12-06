@@ -1,4 +1,4 @@
-import { CANDIDATES, DAY, cleanRows, replayResearch } from './replay-research-engine.mjs?v=20261206res1';
+import { CANDIDATES, DAY, cleanRows, parseMt5, replayResearch } from './replay-research-engine.mjs?v=20261206res1';
 import { readRecentReplayIndex, readRecentReplayRange } from './replay-recent.mjs?v=1';
 
 const LC = window.LightweightCharts;
@@ -26,6 +26,8 @@ const state = {
   theme: 'dark',
   preset: '500u-demo',
   selectedSymbol: 'XAUUSD',
+  archiveBarsBySym: new Map(),
+  customBarsBySym: new Map(),
   barsBySym: new Map(),
   sourceBySym: new Map(),
   results: new Map(),
@@ -88,6 +90,60 @@ async function loadSavedCustomBars() {
   return map;
 }
 
+async function saveCustomBarsSymbol(symbol, rows) {
+  try {
+    const db = await openBarsDb();
+    await new Promise(resolve => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(rows, symbol);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {}
+}
+
+async function clearSavedCustomBars() {
+  try {
+    const db = await openBarsDb();
+    await new Promise(resolve => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    });
+  } catch {}
+}
+
+function detectAndParseMt5(text, archBars) {
+  let bestOffset = 2;
+  let bestRows = parseMt5(text, 2);
+  if (archBars && archBars.length > 20) {
+    const archMap = new Map(archBars.map(b => [b[0], b[4]]));
+    let bestErr = Infinity;
+    for (const off of [0, 2, 3, -5, -4, 8]) {
+      let rows;
+      try { rows = parseMt5(text, off); } catch { continue; }
+      let hits = 0, errSum = 0;
+      for (let i = Math.max(0, rows.length - 1200); i < rows.length; i++) {
+        const ref = archMap.get(rows[i][0]);
+        if (ref != null) {
+          hits++;
+          errSum += Math.abs(rows[i][4] - ref) / ref;
+        }
+      }
+      if (hits >= 10) {
+        const avgErr = errSum / hits;
+        if (avgErr < bestErr) {
+          bestErr = avgErr;
+          bestOffset = off;
+          bestRows = rows;
+        }
+      }
+    }
+  }
+  return { rows: bestRows, offsetHours: bestOffset };
+}
+
 function chartThemeOpts(theme) {
   const dark = theme === 'dark';
   return {
@@ -102,11 +158,11 @@ function initChart() {
   const el = $('res-equity-chart');
   equityChart = LC.createChart(el, {
     ...chartThemeOpts(state.theme),
-    width: el.clientWidth,
+    width: el.clientWidth || 800,
     height: 300,
     crosshair: { mode: LC.CrosshairMode.Normal },
   });
-  equitySeries = equityChart.addAreaSeries({
+  equitySeries = equityChart.addSeries(LC.AreaSeries, {
     lineColor: '#14b8a6',
     topColor: 'rgba(20, 184, 166, 0.28)',
     bottomColor: 'rgba(20, 184, 166, 0.02)',
@@ -292,6 +348,38 @@ function renderSelectedDetail() {
   }
 }
 
+function rebuildMergedBars() {
+  let latestEnd = 0;
+  let hasAnyCustom = false;
+  for (const meta of SYMBOLS) {
+    const arch = state.archiveBarsBySym.get(meta.symbol) ?? [];
+    const custom = state.customBarsBySym.get(meta.symbol) ?? [];
+    const merged = cleanRows([...arch, ...custom]);
+    state.barsBySym.set(meta.symbol, merged);
+    const slotEl = $(`rslot-${meta.symbol}`);
+    if (merged.length) {
+      const span = Math.round((merged.at(-1)[0] - merged[0][0]) / DAY);
+      const isCustom = custom.length > 0;
+      if (isCustom) hasAnyCustom = true;
+      state.sourceBySym.set(meta.symbol, isCustom ? `MT5 匯入 (${span}天)` : `雲端 (${span}天)`);
+      if (slotEl) {
+        slotEl.textContent = isCustom ? `✅ 已匯入 (${span}天)` : `(雲端 ${span}天)`;
+        slotEl.className = isCustom ? 'pos' : 'muted';
+      }
+      if (merged.at(-1)[0] + 300 > latestEnd) latestEnd = merged.at(-1)[0] + 300;
+    } else {
+      state.sourceBySym.set(meta.symbol, '無資料');
+      if (slotEl) {
+        slotEl.textContent = '(無資料)';
+        slotEl.className = 'muted';
+      }
+    }
+  }
+  state.latestEnd = latestEnd;
+  const clr = $('btn-clear-res-bars');
+  if (clr) clr.hidden = !hasAnyCustom;
+}
+
 async function boot() {
   try {
     const saved = localStorage.getItem('fx_replay_theme_v1');
@@ -311,34 +399,57 @@ async function boot() {
     });
   });
 
+  document.querySelectorAll('.res-mt5-input').forEach(input => {
+    input.addEventListener('change', async e => {
+      const file = e.target.files?.[0];
+      const sym = input.dataset.symbol;
+      if (!file || !sym) return;
+      setStatus(`正在解析 ${sym}（${file.name}）…`, 'busy');
+      try {
+        const text = await file.text();
+        const arch = state.archiveBarsBySym.get(sym) ?? [];
+        const { rows, offsetHours } = detectAndParseMt5(text, arch);
+        e.target.value = '';
+        const mergedCustom = cleanRows([...(state.customBarsBySym.get(sym) ?? []), ...rows]);
+        state.customBarsBySym.set(sym, mergedCustom);
+        await saveCustomBarsSymbol(sym, mergedCustom);
+        rebuildMergedBars();
+        runAllResearch();
+        setStatus(`已匯入 ${sym}：共 ${mergedCustom.length} 根 5 分 K（自動修正時差 UTC${offsetHours >= 0 ? '+' : ''}${offsetHours}，已與檢視室同步保存）`, 'ok');
+      } catch (err) {
+        e.target.value = '';
+        setStatus(`匯入 ${sym} 失敗：${err.message}`, 'err');
+      }
+    });
+  });
+
+  $('btn-clear-res-bars')?.addEventListener('click', async () => {
+    state.customBarsBySym.clear();
+    await clearSavedCustomBars();
+    rebuildMergedBars();
+    runAllResearch();
+  });
+
   setStatus('正在讀取你瀏覽器已匯入的 MT5 歷史與雲端 K 線…', 'busy');
   try {
     const [savedCustom, index] = await Promise.all([
       loadSavedCustomBars(),
       readRecentReplayIndex().catch(() => null),
     ]);
+    state.customBarsBySym = savedCustom;
 
     const ranges = index ? SYMBOLS.map(s => index.coverage?.[s.symbol]?.[1]).filter(Number.isFinite) : [];
-    let latestEnd = ranges.length ? Math.min(...ranges) + 300 : 0;
+    const archEnd = ranges.length ? Math.min(...ranges) + 300 : 0;
     let blocks = [];
-    if (latestEnd > 0) {
-      blocks = await readRecentReplayRange(latestEnd - 40 * DAY, latestEnd, { strict: false }).catch(() => []);
+    if (archEnd > 0) {
+      blocks = await readRecentReplayRange(archEnd - 40 * DAY, archEnd, { strict: false }).catch(() => []);
     }
 
     for (const meta of SYMBOLS) {
       const arch = blocks.flatMap(b => b[meta.symbol] ?? []);
-      const custom = savedCustom.get(meta.symbol) ?? [];
-      const merged = cleanRows([...arch, ...custom]);
-      state.barsBySym.set(meta.symbol, merged);
-      if (merged.length) {
-        const span = Math.round((merged.at(-1)[0] - merged[0][0]) / DAY);
-        state.sourceBySym.set(meta.symbol, custom.length ? `MT5 匯入 (${span}天)` : `雲端 (${span}天)`);
-        if (merged.at(-1)[0] + 300 > latestEnd) latestEnd = merged.at(-1)[0] + 300;
-      } else {
-        state.sourceBySym.set(meta.symbol, '無資料');
-      }
+      state.archiveBarsBySym.set(meta.symbol, cleanRows(arch));
     }
-    state.latestEnd = latestEnd;
+    rebuildMergedBars();
     runAllResearch();
   } catch (err) {
     setStatus(`讀取失敗：${err.message}`, 'err');
