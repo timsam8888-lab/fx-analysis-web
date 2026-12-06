@@ -156,11 +156,12 @@ const THEMES = {
 const state = {
   theme: 'dark',
   chartView: 'equity', // 'equity' | 'trade'
-  activeTab: 'trades', // 'trades' | 'daily' | 'skips' | 'mt5'
+  activeTab: 'trades', // 'trades' | 'combos' | 'daily' | 'skips' | 'mt5'
   filterSymbol: 'ALL',
   filterDate: 'ALL',
-  focusSymbol: 'ALL',
   combos: DEFAULT_COMBOS.map(c => ({ ...c, enabled: c.defaultEnabled !== false })),
+  comboRankings: [],
+  comboPoolPairs: [],
   rawBarsBySymbol: new Map(), // symbol -> normalized [t,o,h,l,c,v][]
   signalCache: new Map(),     // cacheKey -> precomputed signals
   macroEvents: [],
@@ -431,9 +432,7 @@ function readParams() {
   };
 }
 
-function runPortfolioSimulation() {
-  if (!state.rawBarsBySymbol.size || !state.latestEnd) return;
-  const p = readParams();
+function simulatePortfolio(enabledCombos, p) {
   const end = state.latestEnd;
   const windowStart = end - p.days * DAY;
   const commissionPerLot = p.feePer01 * 10;
@@ -441,9 +440,6 @@ function runPortfolioSimulation() {
   const minLot = p.accountType === 'cent' ? 0.0001 : 0.01;
   const volStep = p.accountType === 'cent' ? 0.0001 : 0.01;
   const volDecimals = p.accountType === 'cent' ? 4 : 2;
-  const enabledCombos = state.focusSymbol !== 'ALL'
-    ? state.combos.filter(c => c.symbol === state.focusSymbol)
-    : state.combos.filter(c => c.enabled);
 
   // Index bars & precomputed signals per enabled symbol
   const barIndexMap = new Map(); // symbol -> Map(time -> idx)
@@ -762,8 +758,10 @@ function runPortfolioSimulation() {
     ? Math.round(closedTrades.reduce((s, x) => s + x.holdMin, 0) / closedTrades.length)
     : 0;
 
-  state.simResult = {
+  return {
     params: p,
+    symbols: enabledCombos.map(c => c.symbol),
+    pairs: enabledCombos.map(c => c.pair),
     windowStart,
     end,
     finalBalance: balance,
@@ -783,9 +781,124 @@ function runPortfolioSimulation() {
     perProduct,
     equityPoints: dedupEquity,
   };
+}
 
-  state.selectedTradeIdx = closedTrades.length ? closedTrades.length - 1 : -1;
+function runPortfolioSimulation({ rerank = false } = {}) {
+  if (!state.rawBarsBySymbol.size || !state.latestEnd) return;
+  const p = readParams();
+  const enabledCombos = state.combos.filter(c => c.enabled);
+  state.simResult = simulatePortfolio(enabledCombos, p);
+  state.selectedTradeIdx = state.simResult.trades.length ? state.simResult.trades.length - 1 : -1;
   renderAll();
+  if (rerank) {
+    computeComboRankings(false);
+  } else if (state.comboRankings.length) {
+    renderComboRankingsTable();
+  }
+}
+
+function computeComboRankings(switchToTab = true) {
+  if (!state.rawBarsBySymbol.size || !state.latestEnd) return;
+  const p = readParams();
+  const pool = state.combos.filter(c => c.enabled);
+  if (!pool.length) {
+    state.comboRankings = [];
+    state.comboPoolPairs = [];
+    renderComboRankingsTable();
+    return;
+  }
+
+  const totalMasks = (1 << pool.length) - 1;
+  const results = [];
+  for (let mask = 1; mask <= totalMasks; mask++) {
+    const subset = [];
+    for (let bit = 0; bit < pool.length; bit++) {
+      if (mask & (1 << bit)) subset.push(pool[bit]);
+    }
+    const sim = simulatePortfolio(subset, p);
+    const calmar = sim.maxDdPct > 0.01 ? sim.returnPct / sim.maxDdPct : (sim.netUsd > 0 ? 999 : 0);
+    results.push({
+      key: subset.map(c => c.symbol).join(','),
+      symbols: subset.map(c => c.symbol),
+      pairs: subset.map(c => c.pair),
+      count: subset.length,
+      finalBalance: sim.finalBalance,
+      netUsd: sim.netUsd,
+      returnPct: sim.returnPct,
+      netR: sim.netR,
+      winRate: sim.winRate,
+      winsCount: sim.winsCount,
+      lossesCount: sim.lossesCount,
+      profitFactor: sim.profitFactor,
+      maxDdPct: sim.maxDdPct,
+      maxDdUsd: sim.maxDdUsd,
+      calmar,
+      tradesCount: sim.trades.length,
+      skipsCount: sim.skips.length,
+    });
+  }
+
+  state.comboRankings = results;
+  state.comboPoolPairs = pool.map(c => c.pair);
+  renderComboRankingsTable();
+  if (switchToTab) setLedgerTab('combos');
+}
+
+function renderComboRankingsTable() {
+  const tbody = $('combos-tbody');
+  const summary = $('combo-rank-summary');
+  if (!tbody) return;
+  const rows = [...state.comboRankings];
+  $('cnt-combos').textContent = rows.length;
+  tbody.replaceChildren();
+
+  if (!rows.length) {
+    if (summary) summary.textContent = '請至少勾選 1 個商品後，點上方「🔀 排列組合排名」計算全部組合績效';
+    tbody.innerHTML = '<tr><td colspan="10" class="empty-cell">請先勾選商品並點擊「🔀 排列組合排名」</td></tr>';
+    return;
+  }
+
+  const sortBy = $('combo-sort')?.value || 'netUsd';
+  rows.sort((a, b) => {
+    if (sortBy === 'calmar') return b.calmar - a.calmar || b.netUsd - a.netUsd;
+    if (sortBy === 'netR') return b.netR - a.netR || b.netUsd - a.netUsd;
+    if (sortBy === 'pf') return (b.profitFactor === Infinity ? 1e9 : b.profitFactor) - (a.profitFactor === Infinity ? 1e9 : a.profitFactor) || b.netUsd - a.netUsd;
+    if (sortBy === 'maxDdPct') return a.maxDdPct - b.maxDdPct || b.netUsd - a.netUsd;
+    if (sortBy === 'winRate') return b.winRate - a.winRate || b.netUsd - a.netUsd;
+    return b.netUsd - a.netUsd || a.maxDdPct - b.maxDdPct;
+  });
+
+  if (summary) {
+    summary.textContent = `來源候選：${state.comboPoolPairs.join('、')}（共 ${rows.length} 種排列組合）· 點任一列立即套用到上方資金曲線與明細`;
+  }
+
+  const activeKey = state.combos.filter(c => c.enabled).map(c => c.symbol).join(',');
+  rows.forEach((r, i) => {
+    const tr = document.createElement('tr');
+    tr.className = 'is-clickable' + (r.key === activeKey ? ' is-active-row' : '');
+    const pfStr = r.profitFactor === Infinity ? '∞' : r.profitFactor.toFixed(2);
+    tr.innerHTML = `
+      <td><strong>#${i + 1}</strong></td>
+      <td><strong>${r.pairs.join(' ＋ ')}</strong></td>
+      <td>${r.count} 種</td>
+      <td>${r.finalBalance.toFixed(2)} u</td>
+      <td class="${r.netUsd >= 0 ? 'pos' : 'neg'}"><strong>${fmtMoney(r.netUsd)}</strong> (${r.returnPct >= 0 ? '+' : ''}${r.returnPct.toFixed(1)}%)</td>
+      <td class="${r.netR >= 0 ? 'pos' : 'neg'}"><strong>${fmtR(r.netR)}</strong></td>
+      <td>${r.winRate.toFixed(1)}% <span class="muted">(${r.winsCount}/${r.lossesCount})</span></td>
+      <td>${pfStr}</td>
+      <td class="${r.maxDdPct <= 15 ? '' : 'neg'}">-${r.maxDdPct.toFixed(1)}% <span class="muted">(-${r.maxDdUsd.toFixed(1)}u)</span></td>
+      <td>${r.tradesCount} / <span class="muted">${r.skipsCount}</span></td>
+    `;
+    tr.addEventListener('click', () => {
+      const symSet = new Set(r.symbols);
+      for (const c of state.combos) c.enabled = symSet.has(c.symbol);
+      state.filterSymbol = 'ALL';
+      renderProductCheckStrip();
+      buildComboControls();
+      runPortfolioSimulation({ rerank: false });
+    });
+    tbody.append(tr);
+  });
 }
 
 // =====================================================================
@@ -799,11 +912,9 @@ function renderAll() {
   const actualStart = res.trades[0]?.entryTime
     ? Math.min(res.trades[0].entryTime, res.equityPoints[0]?.time ?? res.windowStart)
     : res.windowStart;
-  const scopeLabel = state.focusSymbol !== 'ALL'
-    ? `單獨檢視 ${state.combos.find(c => c.symbol === state.focusSymbol)?.pair || state.focusSymbol}`
-    : `${state.combos.filter(c => c.enabled).length} 商品組合（5 分 K）`;
+  const activePairs = res.pairs.length ? res.pairs.join(' + ') : '未勾選商品';
   setStatus(
-    `模擬區間（近 ${res.params.days} 天）：${fmtFull(actualStart)} ～ ${fmtFull(res.end)}（台灣）· ${scopeLabel} · 100% 對齊 MT5 EA v2.0`,
+    `模擬區間（近 ${res.params.days} 天）：${fmtFull(actualStart)} ～ ${fmtFull(res.end)}（台灣）· 目前組合（${res.pairs.length}）：${activePairs}`,
     'ok'
   );
 
@@ -1390,6 +1501,35 @@ function renderMt5Imported() {
 // =====================================================================
 // Controls & Data Loading
 // =====================================================================
+function renderProductCheckStrip() {
+  const host = $('product-check-group');
+  if (!host) return;
+  host.replaceChildren();
+  for (const combo of state.combos) {
+    const label = document.createElement('label');
+    label.className = 'prod-toggle-pill' + (combo.enabled ? ' is-checked' : '');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = combo.enabled;
+    cb.addEventListener('change', () => {
+      combo.enabled = cb.checked;
+      label.classList.toggle('is-checked', combo.enabled);
+      buildComboControls();
+      runPortfolioSimulation({ rerank: false });
+    });
+    const name = document.createElement('span');
+    name.textContent = combo.pair;
+    const rr = document.createElement('span');
+    rr.className = 'prod-toggle-rr';
+    rr.textContent = `1:${combo.rr}`;
+    label.append(cb, name, rr);
+    if (combo.symbol === 'XTIUSD') {
+      label.title = 'XTI/USD 僅供回測觀察，未加入 MT5 實盤自動交易';
+    }
+    host.append(label);
+  }
+}
+
 function buildComboControls() {
   const host = $('combo-config-bar');
   host.replaceChildren();
@@ -1404,7 +1544,8 @@ function buildComboControls() {
     cb.checked = combo.enabled;
     cb.addEventListener('change', () => {
       combo.enabled = cb.checked;
-      runPortfolioSimulation();
+      renderProductCheckStrip();
+      runPortfolioSimulation({ rerank: false });
     });
     const info = document.createElement('div');
     info.innerHTML = `<div class="combo-chip-name">${combo.pair}</div><div class="combo-chip-sub" title="${combo.label}">${combo.label}</div>`;
@@ -1418,7 +1559,8 @@ function buildComboControls() {
     }
     sel.addEventListener('change', () => {
       combo.rr = Number(sel.value);
-      runPortfolioSimulation();
+      renderProductCheckStrip();
+      runPortfolioSimulation({ rerank: state.comboRankings.length > 0 });
     });
 
     chip.append(left, sel);
@@ -1445,11 +1587,11 @@ function applyPreset(name) {
   document.querySelectorAll('.btn-preset').forEach(b => {
     b.classList.toggle('is-active', b.dataset.preset === name);
   });
-  runPortfolioSimulation();
+  runPortfolioSimulation({ rerank: state.comboRankings.length > 0 });
 }
 
 async function loadHistoricalData(daysNeeded = 20) {
-  setStatus('正在讀取近 20 天 5 分 K 歷史存檔與財經週曆…', 'busy');
+  setStatus('正在讀取 5 分 K 歷史存檔與財經週曆…', 'busy');
   $('btn-run').disabled = true;
   try {
     const [index, calResp] = await Promise.all([
@@ -1474,7 +1616,7 @@ async function loadHistoricalData(daysNeeded = 20) {
     }
     state.loadedDays = loadDays;
 
-    runPortfolioSimulation();
+    runPortfolioSimulation({ rerank: true });
   } catch (err) {
     setStatus(`資料載入失敗：${err.message}`, 'err');
   } finally {
@@ -1488,6 +1630,7 @@ function setLedgerTab(tab) {
     b.classList.toggle('is-active', b.dataset.ledgerTab === tab);
   });
   $('pane-trades').hidden = tab !== 'trades';
+  $('pane-combos').hidden = tab !== 'combos';
   $('pane-daily').hidden = tab !== 'daily';
   $('pane-skips').hidden = tab !== 'skips';
   $('pane-mt5').hidden = tab !== 'mt5';
@@ -1499,7 +1642,7 @@ function triggerSimulationWithDays() {
   if (days > state.loadedDays) {
     void loadHistoricalData(days);
   } else {
-    runPortfolioSimulation();
+    runPortfolioSimulation({ rerank: state.comboRankings.length > 0 });
   }
 }
 
@@ -1517,11 +1660,22 @@ function wireEvents() {
     btn.addEventListener('click', () => applyPreset(btn.dataset.preset));
   });
 
-  $('p-focus-symbol').addEventListener('change', e => {
-    state.focusSymbol = e.target.value;
-    state.filterSymbol = 'ALL';
-    runPortfolioSimulation();
+  $('btn-select-all').addEventListener('click', () => {
+    for (const c of state.combos) c.enabled = true;
+    renderProductCheckStrip();
+    buildComboControls();
+    runPortfolioSimulation({ rerank: false });
   });
+
+  $('btn-select-5').addEventListener('click', () => {
+    for (const c of state.combos) c.enabled = c.defaultEnabled !== false;
+    renderProductCheckStrip();
+    buildComboControls();
+    runPortfolioSimulation({ rerank: false });
+  });
+
+  $('btn-rank-combos').addEventListener('click', () => computeComboRankings(true));
+  $('combo-sort').addEventListener('change', () => renderComboRankingsTable());
 
   $('btn-run').addEventListener('click', () => triggerSimulationWithDays());
   $('p-days').addEventListener('change', () => triggerSimulationWithDays());
@@ -1537,7 +1691,7 @@ function wireEvents() {
     'p-daily-loss', 'p-max-hold', 'p-fee', 'p-slip', 'p-skip-news']) {
     $(id).addEventListener('change', () => {
       document.querySelectorAll('.btn-preset').forEach(b => b.classList.remove('is-active'));
-      runPortfolioSimulation();
+      runPortfolioSimulation({ rerank: state.comboRankings.length > 0 });
     });
   }
 
@@ -1594,6 +1748,7 @@ function wireEvents() {
   document.documentElement.setAttribute('data-theme', state.theme);
   $('theme-btn').textContent = state.theme === 'dark' ? '☀️ 淺色' : '🌙 深色';
 
+  renderProductCheckStrip();
   buildComboControls();
   initCharts();
   wireEvents();

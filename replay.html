@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="FX-analysis 自動化交易檢視室：以與 MT5 EA v2.0 100% 相同的 5 商品策略組合、以損定倉與風控規則，檢視真實資金曲線、逐筆 5 分 K 覆盤、風控跳過原因與 MT5 實戰報表對照。">
   <title>自動化交易檢視室 · FX-analysis</title>
-  <link rel="stylesheet" href="./replay-audit.css?v=20261206audit1">
+  <link rel="stylesheet" href="./replay-audit.css?v=20261206audit4">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit3"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit4"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -22,15 +22,6 @@
           <h1 class="brand-title">自動化交易檢視室</h1>
         </div>
         <span class="divider"></span>
-        <select id="p-focus-symbol" class="ctrl" aria-label="選擇商品">
-          <option value="ALL" selected>全部啟用商品（5 商品組合）</option>
-          <option value="XAUUSD">僅看 XAU/USD (1:3)</option>
-          <option value="XAGUSD">僅看 XAG/USD (1:3)</option>
-          <option value="BRUSD">僅看 XBR/USD (1:2)</option>
-          <option value="XNGUSD">僅看 XNG/USD (1:3)</option>
-          <option value="BTCUSD">僅看 BTC/USD (1:1)</option>
-          <option value="XTIUSD">僅看 XTI/USD (1:3 · 僅觀察)</option>
-        </select>
         <label class="top-group" style="gap:5px;font-size:12.5px;color:var(--muted);">
           近
           <input id="p-days" class="ctrl" type="number" min="1" max="60" step="1" value="20" style="width:62px;text-align:center;" aria-label="檢視天數 (1-60天)">
@@ -50,7 +41,7 @@
     </header>
 
     <main class="audit-main">
-      <!-- EA Parameter Mirror Panel -->
+      <!-- EA Parameter Mirror & Product Selection Panel -->
       <section class="settings-card">
         <div class="settings-head">
           <div class="settings-head-left">
@@ -60,6 +51,16 @@
             </span>
           </div>
           <button type="button" id="toggle-settings-btn" class="btn btn-sm">⚙ 展開 EA 參數</button>
+        </div>
+
+        <!-- Always-Visible Product Checkboxes & Combination Ranker -->
+        <div class="product-check-strip">
+          <div id="product-check-group" class="product-check-group" aria-label="勾選參與模擬與排列組合的商品"></div>
+          <div class="top-group">
+            <button type="button" id="btn-select-all" class="btn btn-sm">全選 (6)</button>
+            <button type="button" id="btn-select-5" class="btn btn-sm">實盤 5 主力</button>
+            <button type="button" id="btn-rank-combos" class="btn btn-sm btn-primary" title="自動把目前勾選的所有商品跑完所有排列組合並排出績效名次">🔀 排列組合排名</button>
+          </div>
         </div>
 
         <div id="settings-body" class="settings-body" hidden>
@@ -228,6 +229,7 @@
         <div class="ledger-head">
           <div class="chart-tabs">
             <button type="button" class="tab-btn is-active" data-ledger-tab="trades">成交明細 <span id="cnt-trades" class="badge-cnt">0</span></button>
+            <button type="button" class="tab-btn" data-ledger-tab="combos">🏆 排列組合排名 <span id="cnt-combos" class="badge-cnt">0</span></button>
             <button type="button" class="tab-btn" data-ledger-tab="daily">📅 每日損益 <span id="cnt-daily" class="badge-cnt">0</span></button>
             <button type="button" class="tab-btn" data-ledger-tab="skips">風控跳過紀錄 <span id="cnt-skips" class="badge-cnt">0</span></button>
             <button type="button" class="tab-btn" data-ledger-tab="mt5">MT5 實戰報表對照 <span id="cnt-mt5" class="badge-cnt">0</span></button>
@@ -236,7 +238,46 @@
             <select id="filter-date" class="ctrl" aria-label="篩選日期">
               <option value="ALL">全部日期</option>
             </select>
-            <span class="muted" style="font-size:12px;">點擊任一筆成交 → 開啟 5 分 K 覆盤圖</span>
+            <span class="muted" style="font-size:12px;">點擊成交看 K 線 ｜ 點擊組合一鍵套用</span>
+          </div>
+        </div>
+
+        <!-- Tab: Product Combination Ranking -->
+        <div id="pane-combos" hidden>
+          <div class="combo-rank-bar">
+            <span id="combo-rank-summary" class="muted">勾選想要比較的商品後，按上方「🔀 排列組合排名」即可計算全部子集合績效</span>
+            <div class="top-group">
+              <label for="combo-sort" class="muted">排序依據：</label>
+              <select id="combo-sort" class="ctrl" style="padding:4px 8px;">
+                <option value="netUsd" selected>總淨損益 (u) 最高</option>
+                <option value="calmar">風險報酬比（淨利 ÷ 最大回撤）</option>
+                <option value="netR">累計淨 R 最高</option>
+                <option value="pf">獲利因子 PF 最高</option>
+                <option value="maxDdPct">最大回撤最小</option>
+                <option value="winRate">勝率最高</option>
+              </select>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>名次</th>
+                  <th>商品組合</th>
+                  <th>商品數</th>
+                  <th>期末淨值</th>
+                  <th>總淨損益 (u / %)</th>
+                  <th>累計淨 R</th>
+                  <th>勝率</th>
+                  <th>獲利因子 PF</th>
+                  <th>最大回撤</th>
+                  <th>成交 / 跳過</th>
+                </tr>
+              </thead>
+              <tbody id="combos-tbody">
+                <tr><td colspan="10" class="empty-cell">點上方「🔀 排列組合排名」計算目前勾選商品的所有組合</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
 
