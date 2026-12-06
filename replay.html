@@ -8,9 +8,8 @@
   <link rel="stylesheet" href="./replay.css?v=20261205portfolio">
   <script defer src="./instruments.js?v=20261205timeline"></script>
   <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261204btc"></script>
-  <script defer src="./daily-rotation.js?v=20261204btc"></script>
-  <script defer src="./replay.js?v=20261205history"></script>
+  <script defer src="./range-scan.js?v=20261206retire"></script>
+  <script defer src="./replay.js?v=20261206retire"></script>
 </head>
 <body>
   <div class="tv-app" id="tv-app">
@@ -49,10 +48,6 @@
             <label class="tv-check"><input type="checkbox" id="ind-st"><span class="swatch teal"></span>SuperTrend (11, 2)</label>
             <label class="tv-check"><input type="checkbox" id="ind-bb"><span class="swatch slate"></span>布林通道 (20, 2σ)</label>
             <label class="tv-check"><input type="checkbox" id="ind-rsi" checked><span class="swatch orange"></span>RSI (14) 副圖</label>
-            <div class="tv-pop-sep"></div>
-            <div class="tv-pop-title">策略輔助</div>
-            <label class="tv-check"><input type="checkbox" id="rp-detect-signals" checked>即時偵測策略掛單訊號</label>
-            <label class="tv-check"><input type="checkbox" id="rp-pause-on-signal">出現新訊號時自動暫停</label>
           </div>
         </div>
         <button type="button" id="rp-pick-top" class="tv-btn tv-btn-accent" title="在圖表上點擊任一根 K 線作為覆盤起點 (剪刀工具)">✂ 選起點</button>
@@ -79,10 +74,6 @@
     <div class="tv-body">
       <!-- Left Vertical Drawing Toolbar -->
       <aside class="tv-left-rail" aria-label="畫線與測距工具列">
-        <button id="rp-review-open" class="tv-tool tv-review-open" type="button" title="全商品自動回顧" aria-haspopup="dialog" aria-controls="rp-review-dialog" aria-label="全商品自動回顧">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M8 16v-3m4 3V9m4 7v-5m4 5V6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-          <span>回顧</span>
-        </button>
         <span class="tv-rail-sep"></span>
         <button type="button" class="tv-tool is-active" data-tool="cursor" title="十字準星 / 拖曳看圖 (Esc)">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
@@ -172,7 +163,6 @@
               <button type="button" class="tv-tab" data-tab="orders" role="tab" aria-selected="false">掛單 <span id="tab-ord-count" class="tv-tab-cnt">0</span></button>
               <button type="button" class="tv-tab" data-tab="history" role="tab" aria-selected="false">歷史交易 <span id="tab-hist-count" class="tv-tab-cnt">0</span></button>
               <button type="button" class="tv-tab" data-tab="analytics" role="tab" aria-selected="false">績效分析 &amp; 資金曲線</button>
-              <button type="button" class="tv-tab" data-tab="rotation" role="tab" aria-selected="false">本商品策略 ＆ 自動掃描</button>
             </div>
             <div class="tv-drawer-metrics">
               <span>淨值 <b id="acc-equity">100.00 u</b> <em id="acc-ret" class="flat">(+0.0%)</em></span>
@@ -184,25 +174,6 @@
           </div>
 
           <div class="tv-drawer-body" id="rp-drawer-body">
-            <div class="tv-tab-pane" data-pane="rotation" hidden>
-              <div class="tv-rotation-controls">
-                <label>輪動風格
-                  <select id="rp-rotation-style" class="tv-pill-select">
-                    <option value="steady">高勝率穩健型</option>
-                    <option value="balanced">平衡型</option>
-                    <option value="aggressive">大波段進攻型</option>
-                  </select>
-                </label>
-                <label><input id="rp-rotation-auto" type="checkbox" checked> 跟隨 K 棒自動掃描</label>
-                <label><input id="rp-rotation-watch" type="checkbox"> 也掃描觀察策略</label>
-                <button id="rp-rotation-run" type="button" class="tv-btn tv-btn-xs">掃描當根</button>
-              </div>
-              <p id="rp-rotation-status" class="tv-rotation-status" role="status"></p>
-              <table id="rp-rotation-table" class="tv-table" hidden>
-                <thead><tr><th>商品</th><th>策略判定</th><th>策略與風報比</th><th>72h 勝率</th><th>淨 R（24h／72h）</th><th>當根掛單訊號</th></tr></thead>
-                <tbody id="rp-rotation-rows"></tbody>
-              </table>
-            </div>
             <!-- Positions Tab -->
             <div class="tv-tab-pane is-active" data-pane="positions">
               <table class="tv-table">
@@ -289,7 +260,7 @@
         </section>
       </main>
 
-      <!-- Right TradingView Order Ticket & Strategy Helper -->
+      <!-- Right TradingView Order Ticket -->
       <aside class="tv-right-panel" id="rp-right-panel" aria-label="模擬下單與倉位計算面板">
         <div class="tv-panel-section">
           <div class="tv-panel-head">
@@ -389,66 +360,12 @@
           </div>
         </div>
 
-        <div class="tv-panel-section tv-signals-section">
-          <div class="tv-panel-head">
-            <span>🎯 當根策略訊號偵測</span>
-            <span id="rp-sig-count" class="tv-muted-sm">0 筆</span>
-          </div>
-          <div id="rp-signals-list" class="tv-signals-list">
-            <div class="tv-empty-sm">播放或步進 K 線時，若出現 6 大高風報比掛單機會會顯示在此，點擊可直接帶入進場／SL／TP。</div>
-          </div>
-        </div>
-
         <div class="tv-hotkeys-foot">
           快捷鍵：<code>Space</code> 播放/暫停 · <code>←/→</code> 單步 · <code>J</code> 剪刀選起點 · <code>Esc</code> 十字線
         </div>
       </aside>
     </div>
   </div>
-  <dialog id="rp-review-dialog" class="tv-review-dialog" aria-labelledby="rp-review-title">
-    <div class="tv-review-head">
-      <h2 id="rp-review-title">全商品自動回顧</h2>
-      <button id="rp-review-close" type="button" class="tv-btn" aria-label="關閉自動回顧">✕</button>
-    </div>
-    <form id="rp-review-form" class="tv-rotation-controls">
-      <label>開始 <input id="rp-review-start" class="tv-pill-select" type="date" required></label>
-      <label>結束 <input id="rp-review-end" class="tv-pill-select" type="date" required></label>
-      <button id="rp-review-run" type="submit" class="tv-btn tv-btn-accent">執行自動回顧</button>
-    </form>
-    <p class="tv-rotation-status">日期採台灣時間（最多 90 天）。每個商品於訊號形成時比較全部 12 套方案，選出當時勝率最高的合格方案與倍率。近 72 小時至少平倉 3 筆、勝率 ≥75%，24／48 小時淨 R 不低於 0，72 小時淨 R 為正。</p>
-    <p id="rp-review-status" class="tv-rotation-status" role="status"></p>
-    <div id="rp-review-output" hidden>
-      <p id="rp-review-summary" class="tv-review-summary"></p>
-      <div class="tv-review-tables">
-        <table class="tv-table">
-          <caption>自動倍率逐小時進場績效（台灣時間）</caption>
-          <thead><tr><th scope="col">進場時段</th><th scope="col">已平倉</th><th scope="col">勝率</th><th scope="col">報酬率</th><th scope="col">平均 R</th></tr></thead>
-          <tbody id="rp-review-sessions"></tbody>
-        </table>
-        <table class="tv-table">
-          <caption>固定停利倍率比較</caption>
-          <thead><tr><th scope="col">停損：停利</th><th scope="col">已平倉</th><th scope="col">勝率</th><th scope="col">報酬率</th><th scope="col">平均 R</th><th scope="col">最大回撤</th><th scope="col">最高報酬時段</th></tr></thead>
-          <tbody id="rp-review-ratios"></tbody>
-        </table>
-      </div>
-      <p class="tv-rotation-status">勝率用合計勝筆除以合計平倉筆數。每筆 1R 固定為起始本金的 1%，可同時持有不同商品，每個商品同時只持有一筆。扣網站 Pro 手續費，未計滑價、強平及未平倉損益。</p>
-      <details class="tv-review-coverage" open>
-        <summary>各商品結束日最優方案與有效訊號</summary>
-        <p class="tv-rotation-status">用結束日最後一根已收盤 K 棒評估。只在掃描有有效訊號時顯示實際價位；72 小時淨報酬按每筆 1R 為起始本金 1% 換算。</p>
-        <table class="tv-table">
-          <thead><tr><th scope="col">商品</th><th scope="col">方案與風報比</th><th scope="col">72h 勝率</th><th scope="col">72h 淨報酬</th><th scope="col">進場</th><th scope="col">停損</th><th scope="col">停利</th></tr></thead>
-          <tbody id="rp-review-plans"></tbody>
-        </table>
-      </details>
-      <details class="tv-review-coverage">
-        <summary id="rp-review-coverage-title">查看商品涵蓋範圍</summary>
-        <table class="tv-table">
-          <thead><tr><th scope="col">商品</th><th scope="col">五分 K 來源與期間</th><th scope="col">勝／平倉</th><th scope="col">勝率</th><th scope="col">報酬率</th></tr></thead>
-          <tbody id="rp-review-products"></tbody>
-        </table>
-      </details>
-    </div>
-  </dialog>
   <dialog id="rp-date-dialog" class="tv-date-dialog" aria-labelledby="rp-date-title">
     <form id="rp-date-form">
       <h2 id="rp-date-title">跳到覆盤日期</h2>

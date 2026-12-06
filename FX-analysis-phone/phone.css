@@ -2,17 +2,12 @@
 .phone-view :is(
   .layout-menu-wrap,
   .desktop-phone-link,
-  .header-right :is(#guide-open, #header-auto-replay-link, a[href="#strategy-leaderboard"]),
-  #strategy-leaderboard,
-  .legacy-scans,
   .basic-scan,
   .header-actions,
   #replay-bar,
   #api-key-panel,
   .ohlc,
   #order-plan-bar,
-  #smc-bar,
-  #backtest-drawer,
   #osc-legend
 ) {
   display: none !important;

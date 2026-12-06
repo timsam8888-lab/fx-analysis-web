@@ -27,8 +27,6 @@ phone = replace(phone, '      <div class="header-right">', [
   '      <div class="header-right">',
   '        <a href="./FX-analysis-phone/#chart-stage" class="header-guide-btn">K 線</a>',
 ].join('\n'));
-phone = replace(phone, '<a href="#smart-rotation-panel" class="header-guide-btn">🎯 今日輪動</a>',
-  '<a href="./FX-analysis-phone/#smart-rotation-panel" class="header-guide-btn">今日輪動</a>');
 phone = replace(phone, '外匯 ＆ 貴金屬技術分析</h1>', 'FX-analysis 手機版</h1>');
 phone = replace(phone, '        <fieldset class="control indicator-control">', [
   '        <details class="phone-indicators">',
@@ -54,17 +52,6 @@ if (workspaceStart < 0 || workspaceEnd < 0) throw new Error('Phone chart section
 const workspace = phone.slice(workspaceStart, workspaceEnd);
 phone = replace(phone.slice(0, workspaceStart) + phone.slice(workspaceEnd),
   '    <section id="macro-radar"', workspace + '    <section id="macro-radar"');
-
-const rotationStart = phone.indexOf('    <section id="smart-rotation-panel"');
-const rotationEnd = phone.indexOf('    <section id="strategy-leaderboard"', rotationStart);
-if (rotationStart < 0 || rotationEnd < 0) throw new Error('Phone rotation section markers missing');
-let rotation = replace(phone.slice(rotationStart, rotationEnd),
-  '<option value="limit" selected>📌 掛單進出（方案 1～6）</option>',
-  '<option value="limit">📌 掛單進出（方案 1～6）</option>');
-rotation = replace(rotation, '<option value="all">🔀 全部（掛單＋市價 1～12）</option>',
-  '<option value="all" selected>🔀 全部（掛單＋市價 1～12）</option>');
-phone = replace(phone.slice(0, rotationStart) + phone.slice(rotationEnd),
-  '    <section class="workspace"', rotation + '    <section class="workspace"');
 
 writeFileSync(join(root, 'FX-analysis-phone', 'index.html'),
   replace(phone, '<!doctype html>', '<!doctype html>\n<!-- Generated from index.html by node scripts/build-phone.cjs -->'));

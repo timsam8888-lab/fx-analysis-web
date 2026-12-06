@@ -1,4 +1,4 @@
-name: Update strategy performance
+name: Update replay candles
 
 on:
   schedule:
@@ -7,19 +7,16 @@ on:
     branches: [main]
     paths:
       - instruments.js
-      - app.js
-      - range-scan.js
       - scripts/fetch-strategy-candles.py
       - scripts/save-replay-candles.mjs
-      - scripts/strategy-performance.cjs
-      - .github/workflows/strategy-performance.yml
+      - .github/workflows/replay-candles.yml
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: fx-strategy-performance
+  group: fx-replay-candles
   cancel-in-progress: false
 
 jobs:
@@ -27,7 +24,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - name: Check out strategy code
+      - name: Check out replay code
         uses: actions/checkout@v4
 
       - name: Set up Node.js
@@ -43,7 +40,7 @@ jobs:
       - name: Install candle downloader dependency
         run: python -m pip install --disable-pip-version-check websockets==15.0.1
 
-      - name: Recalculate and publish strategy performance
+      - name: Archive recent candles
         env:
           RUN_TWICE: ${{ github.event_name == 'schedule' }}
         run: |
@@ -52,18 +49,16 @@ jobs:
 
           update_snapshot() {
             python scripts/fetch-strategy-candles.py "$RUNNER_TEMP/strategy-candles.json"
-            node scripts/strategy-performance.cjs "$RUNNER_TEMP/strategy-candles.json" "$RUNNER_TEMP/strategy-performance.json"
             node scripts/save-replay-candles.mjs "$RUNNER_TEMP/strategy-candles.json" "$RUNNER_TEMP/strategy-data/replay-m5"
             (
               cd "$RUNNER_TEMP/strategy-data"
-              cp "$RUNNER_TEMP/strategy-performance.json" strategy-performance.json
-              git add strategy-performance.json replay-m5
+              git add replay-m5
               if git diff --cached --quiet; then
                 exit 0
               fi
               git config user.name "github-actions[bot]"
               git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-              git commit -m "Update strategy performance snapshot"
+              git commit -m "Update replay candles snapshot"
               if ! git push origin HEAD:refs/heads/strategy-data; then
                 git pull --rebase origin strategy-data
                 git push origin HEAD:refs/heads/strategy-data

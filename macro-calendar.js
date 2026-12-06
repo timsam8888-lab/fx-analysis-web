@@ -217,7 +217,7 @@
         pairRisk = {
           level: 'post',
           event: nearest,
-          text: `🎯 [${nearest.currency} ${nearest.titleZh}] 已公佈 ${minsAgo} 分鐘：若點差已恢復正常，可留意方案一／四／五回踩掛單（此時設硬停損才有效）`,
+          text: `🎯 [${nearest.currency} ${nearest.titleZh}] 已公佈 ${minsAgo} 分鐘：請留意事件後的流動性與報價變化`,
         };
       } else {
         const pairSoon = highEvents.find((e) => eventAffectsPair(e, pair) && (e.timestamp - nowSec) > 1800 && (e.timestamp - nowSec) <= 7200);
@@ -260,7 +260,7 @@
       const title = escapeHtml(summarizeClusterTitle(cluster));
       return {
         level: 'post',
-        bannerHtml: `<strong>🎯 數據洗盤後黃金狙擊窗（公佈後 ${minsAgo} 分鐘）</strong><span>${title} 第一波掃損已結束 — 點差恢復正常後，搭配<b>方案一 SMC／方案四 SMT／方案五 影線拒絕</b>掛單並設好硬停損最安全！</span>`,
+        bannerHtml: `<strong>🎯 數據公佈後（公佈後 ${minsAgo} 分鐘）</strong><span>${title} 公佈後仍可能出現較大的價格波動。</span>`,
         pairRisk,
       };
     }
