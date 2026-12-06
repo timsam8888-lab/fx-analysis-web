@@ -768,6 +768,75 @@ function testPctCurrentSwapAndPreRolloverFlatten() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Test 10: Multi-Rollover pct_current Swap with Distinct Prices per Rollover
+// ---------------------------------------------------------------------------
+function testPctCurrentMultiRolloverDistinctPrices() {
+  // Thu 2026-12-03 20:00Z -> Sat 2026-12-05 01:00Z (spans Thu 22:00Z [1x] and Fri 22:00Z [3x])
+  const startT = Math.floor(Date.UTC(2026, 11, 3, 20, 0, 0) / 1000);
+  const roll1 = Math.floor(Date.UTC(2026, 11, 3, 22, 0, 0) / 1000); // Thu 22:00Z (1x)
+  const roll2 = Math.floor(Date.UTC(2026, 11, 4, 22, 0, 0) / 1000); // Fri 22:00Z (3x)
+  const totalBars = 348; // 29 hours -> ends Sat 01:00Z
+  const btcBars = [];
+  for (let i = 0; i < totalBars; i++) {
+    const t = startT + i * STEP;
+    // Distinct price regime before roll1 ($90k), before roll2 ($108k), and after roll2 ($120k)
+    const px = t < roll1 ? 90000 : (t < roll2 ? 108000 : 120000);
+    btcBars.push([t, px, px + 50, px - 50, px, 100]);
+  }
+  const entryT = btcBars[2][0]; // Thu 20:10Z
+  const customSig = new Map([
+    [entryT, { id: 'H4_emaPullback', i: 1, side: 1, stop: 88000, entryIdx: 2, entryTime: entryT, stratName: 'H4 EMA20 順勢回踩' }],
+  ]);
+  const combo = {
+    symbol: 'BTCUSD',
+    pair: 'BTC/USD',
+    strategies: ['H4_emaPullback'],
+    rr: 20, // TP = 130,000 so it exits strictly by maxHoldMin after roll2 at $120,000
+    digits: 2,
+    maxHoldMin: 28 * 60, // exits Sat 00:10Z at $120,000
+    customSignals: customSig,
+  };
+  const btcSwap = {
+    BTCUSD: { mode: 'pct_current', longAnnualPct: -15.5, shortAnnualPct: 2.0, daysPerYear: 360, is24x7: false, tripleSwapUtcDay: 5 },
+  };
+  const res = simulatePortfolio([combo], {
+    ...DEFAULT_PARAMS,
+    capital: 3000,
+    riskPct: 1.0,
+    maxTotalOpenRiskPct: 1.0,
+    maxOpenPos: 1,
+    maxLot: 0.01,
+    feePer01: 0,
+    slipBps: 0,
+    wfEnable: false,
+    swapRatesBySymbol: btcSwap,
+    brokerRolloverUtcHour: 22,
+  }, {
+    rawBarsBySymbol: new Map([['BTCUSD', btcBars]]),
+    windowStart: startT,
+    end: startT + totalBars * STEP,
+  });
+
+  assert.equal(res.trades.length, 1);
+  const tr = res.trades[0];
+  assert.equal(tr.overnights, 2);
+  assert.equal(tr.swapDays, 4); // Thu 1x + Fri 3x
+  const expectedSwap = (90000 * (-0.155 / 360) * 0.01 * 1) + (108000 * (-0.155 / 360) * 0.01 * 3);
+  const wrongExitPriceSwap = 120000 * (-0.155 / 360) * 0.01 * 4;
+  assert.ok(Math.abs(tr.swapUsd - expectedSwap) < 1e-9, `Expected per-rollover swap ${expectedSwap}, got ${tr.swapUsd}`);
+  assert.ok(Math.abs(tr.swapUsd - wrongExitPriceSwap) > 0.2, 'Per-rollover swap must not retroactively reprice earlier rollovers at exit price');
+  assert.equal(res.signalReconciled, true);
+
+  console.log('✅ Test 10 PASS (Multi-Rollover pct_current Distinct Per-Rollover Pricing):', {
+    overnights: tr.overnights,
+    swapDays: tr.swapDays,
+    expectedSwapUsd: expectedSwap.toFixed(4),
+    actualSwapUsd: tr.swapUsd.toFixed(4),
+    avoidedWrongExitSwapUsd: wrongExitPriceSwap.toFixed(4),
+  });
+}
+
 test1000uDrawdownAcceptance();
 testMidnightOpenExitCausality();
 testPrefixInvariance();
@@ -778,4 +847,5 @@ testSameSymbolMultiCombo();
 testHtfCausalityAndCustomMaxHold();
 testOvernightSwapAccounting();
 testPctCurrentSwapAndPreRolloverFlatten();
+testPctCurrentMultiRolloverDistinctPrices();
 console.log('\n🎉 ALL AUDIT ENGINE ACCEPTANCE TESTS PASSED!');

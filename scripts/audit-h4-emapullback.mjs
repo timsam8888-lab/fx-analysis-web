@@ -5,6 +5,7 @@ import {
   DAY, STEP, TZ_OFFSET_SEC,
   normalizeRows,
   parseMt5Csv,
+  getSwapRolloverEvents,
   simulatePortfolio,
 } from '../replay-audit-engine.mjs';
 import { buildHtfSignalMaps } from './analyze-htf-portfolio.mjs';
@@ -259,7 +260,8 @@ export function runH4EmaPullbackAudit(barsBySym, opts) {
   console.log(`\n## 純 H4 \`emaPullback\` 1% 單槽 — Pro 實盤隔夜費與日切前平倉對照審計報告\n`);
   console.log(`- **候選規格**：6 商品（早期段 5 商品不含 BTC）純 H4 \`emaPullback\`（EMA20/50 同向＋EMA50 5 根斜率＋回踩收盤站回，停損 1.5×ATR14，固定 1:2.0，原出場最長持倉 120h），起始 \`${opts.capital}u\` Pro 標準倉、\`0.01\` 手、\`1.0%\` 單槽（\`maxOpenPos=1\`）、含成本總風險上限 \`≤ ${opts.maxRiskPct.toFixed(2)}%\`。`);
   console.log(`- **帳戶風控參數（獨立顯示）**：單日虧損熔斷線 \`-${opts.dailyLossPct.toFixed(1)}%\`（帳戶風控機制，非凍結滾動報酬門檻）。`);
-  console.log(`- **隔夜費口徑**：${swapSource}；券商日切 \`UTC+${opts.offset}\` 午夜（\`${String(rolloverUtcHour).padStart(2, '0')}:00 UTC\`），非 BTC 商品週三三倍計費、BTC 週五三倍計費、週末不重複計費。`);
+  console.log(`- **佣金與滑價口徑**：5 種大宗商品依規格表採 \`6 USD/手\`（\`0.60u/0.1手\`）＋滑價 \`${opts.slipBps}bps\`；**BTCUSD 規格表未列佣金，目前沿用共用假設 \`6 USD/手\`，仍待實盤成交紀錄確認**。`);
+  console.log(`- **隔夜費口徑**：${swapSource}；券商日切 \`UTC+${opts.offset}\` 午夜（\`${String(rolloverUtcHour).padStart(2, '0')}:00 UTC\`），非 BTC 商品週三三倍計費、BTC 週五三倍計費、週末不重複計費；BTC \`pct_current\` 依**各次日切當時可取得之最新 M5 收盤價**逐次獨立累計。`);
   console.log(`- **日切前平倉對照口徑**：在日切前 \`${opts.flattenBeforeMin}\` 分鐘起（\`${flattenUtcStr}\` = 券商 \`${flattenBrokerStr}\`，位於 BTC \`23:55\` 與大宗商品 \`23:59\` 收盤前）對持倉於 K 棒開盤平倉（\`日切前平倉\`），同視窗內不再新開倉（\`日切前禁開倉\`）。`);
   console.log(`- **三段期間**：較早段 \`${fmtTw(earlierStart)}\` ～ \`${fmtTw(earlierEnd)}\`（${earlyDays.toFixed(1)} 天）｜ 最近段 \`${fmtTw(recentStart)}\` ～ \`${fmtTw(recentEnd)}\`（${opts.recent} 天）${hasEarly5 ? `｜ 5 商品早期段 \`${fmtTw(early5Start)}\` ～ \`${fmtTw(early5End)}\`（${early5Days.toFixed(1)} 天）` : ''}\n`);
 
@@ -366,6 +368,116 @@ export function runH4EmaPullbackAudit(barsBySym, opts) {
       const swTotal = r.totalSwapUsd + r.openSwapUsd;
       console.log(`| ${p.name} | ${mLbl} | ${r.trades.length} | ${flatClosed} / ${flatBlocked} | ${r.totalOvernightTrades} / ${r.totalSwapDays}d | ${fmtUsd(swTotal)} | ${fmtPct(r.returnPct)} | ${fmtDd(r.maxDdPct)} | ${fmtCellW(r)} |`);
     }
+  }
+
+  // Section 6b: Residual Overnight Trade Audit in Pre-Rollover Flatten Mode
+  const fmtUtcShort = ts => new Date(ts * 1000).toISOString().replace('T', ' ').slice(0, 16) + 'Z';
+  const fmtBrokerShort = ts => new Date((ts + opts.offset * 3600) * 1000).toISOString().replace('T', ' ').slice(11, 16) + ` UTC+${opts.offset}`;
+  const findLastBarBefore = (bars, beforeTs, afterTs) => {
+    let lo = 0, hi = bars.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (bars[mid][0] < beforeTs) lo = mid + 1;
+      else hi = mid;
+    }
+    const idx = lo - 1;
+    if (idx >= 0 && bars[idx][0] >= afterTs) return bars[idx][0];
+    return null;
+  };
+
+  const residualRows = [];
+  let causeEarlyClose = 0, causeLogic = 0, causeOther = 0;
+  for (const p of periodList) {
+    for (const tr of p.flat.trades) {
+      if (!(tr.overnights > 0)) continue;
+      const spec = swapSpecs[tr.symbol];
+      const evs = getSwapRolloverEvents(tr.entryTime, tr.exitTime, {
+        rolloverUtcHour,
+        is24x7: spec?.is24x7 ?? false,
+        tripleSwapUtcDay: spec?.tripleSwapUtcDay,
+      });
+      const firstRoll = evs[0]?.rolloverTs;
+      const winStart = firstRoll != null ? firstRoll - opts.flattenBeforeMin * 60 : null;
+      const bars = barsBySym.get(tr.symbol) || [];
+      const lastBarBeforeRoll = firstRoll != null ? findLastBarBefore(bars, firstRoll, firstRoll - DAY) : null;
+      let cause = '其他';
+      if (lastBarBeforeRoll == null || (winStart != null && lastBarBeforeRoll < winStart)) {
+        cause = '提早收市/視窗無K棒';
+        causeEarlyClose++;
+      } else if (lastBarBeforeRoll >= winStart) {
+        cause = '視窗內有K棒但未平倉(待查邏輯)';
+        causeLogic++;
+      } else {
+        causeOther++;
+      }
+      residualRows.push({
+        period: p.name,
+        sym: tr.symbol,
+        side: tr.side > 0 ? '多' : '空',
+        entry: fmtUtcShort(tr.entryTime),
+        firstRoll: firstRoll != null ? fmtUtcShort(firstRoll) : '—',
+        lastBar: lastBarBeforeRoll != null ? `${fmtUtcShort(lastBarBeforeRoll)} (${fmtBrokerShort(lastBarBeforeRoll)})` : '無',
+        exit: fmtUtcShort(tr.exitTime),
+        reason: tr.reason,
+        swapDays: tr.swapDays,
+        swapUsd: tr.swapUsd,
+        cause,
+      });
+    }
+  }
+
+  console.log(`\n### 六-B、日切前平倉仍跨夜筆逐筆明細（三段合計 ${residualRows.length} 筆：提早收市/視窗無K棒 ${causeEarlyClose} 筆、邏輯異常 ${causeLogic} 筆、其他 ${causeOther} 筆）\n`);
+  if (residualRows.length === 0) {
+    console.log(`- 三段皆無殘留跨夜筆數。\n`);
+  } else {
+    console.log(`| 期間 | 商品 | 方向 | 進場 (UTC) | 首個跨過日切 (UTC) | 日切前最後可成交 M5 | 實際出場 (UTC) | 出場原因 | 計費日 / 隔夜費 | 歸因 |`);
+    console.log(`|---|---|---|---|---|---|---|---|---:|---|`);
+    for (const r of residualRows) {
+      console.log(`| ${r.period} | \`${r.sym}\` | ${r.side} | ${r.entry} | ${r.firstRoll} | ${r.lastBar} | ${r.exit} | ${r.reason} | ${r.swapDays}d / ${fmtUsd(r.swapUsd)} | ${r.cause} |`);
+    }
+  }
+
+  // Section 6c: Recent 180d Entry-Cohort Attribution (Common vs Orig-only vs Flatten-only)
+  const entryKey = t => `${t.symbol}|${t.entryTime}|${t.side}`;
+  const origRMap = new Map(h4Swap1x.R.trades.map(t => [entryKey(t), t]));
+  const flatRMap = new Map(h4Flatten1x.R.trades.map(t => [entryKey(t), t]));
+
+  const aggTrades = list => {
+    const pre = list.reduce((s, t) => s + (t.netUsd - (t.swapUsd || 0)), 0);
+    const sw = list.reduce((s, t) => s + (t.swapUsd || 0), 0);
+    const net = list.reduce((s, t) => s + t.netUsd, 0);
+    return { n: list.length, pre, sw, net };
+  };
+
+  const commonOrig = [], commonFlat = [], origOnly = [], flatOnly = [];
+  for (const [k, tOrig] of origRMap) {
+    if (flatRMap.has(k)) {
+      commonOrig.push(tOrig);
+      commonFlat.push(flatRMap.get(k));
+    } else {
+      origOnly.push(tOrig);
+    }
+  }
+  for (const [k, tFlat] of flatRMap) {
+    if (!origRMap.has(k)) flatOnly.push(tFlat);
+  }
+
+  const cO = aggTrades(commonOrig);
+  const cF = aggTrades(commonFlat);
+  const oOnly = aggTrades(origOnly);
+  const fOnly = aggTrades(flatOnly);
+  const totO = aggTrades(h4Swap1x.R.trades);
+  const totF = aggTrades(h4Flatten1x.R.trades);
+
+  console.log(`\n### 六-C、最近 180 天損益拆解：共有進場 vs 僅原出場 vs 提早釋放單槽新增\n`);
+  console.log(`| 進場分群 | 筆數 | 原出場 扣費前 / 隔夜費 / 淨損益 | 日切前平倉 扣費前 / 隔夜費 / 淨損益 | 淨損益差額 (平倉 − 原出場) |`);
+  console.log(`|---|---:|---:|---:|---:|`);
+  console.log(`| 1. 兩模式共有進場（純比較提早出場 vs 省隔夜費） | ${cO.n} | ${fmtUsd(cO.pre)} / ${fmtUsd(cO.sw)} / ${fmtUsd(cO.net)} | ${fmtUsd(cF.pre)} / ${fmtUsd(cF.sw)} / ${fmtUsd(cF.net)} | ${fmtUsd(cF.net - cO.net)} |`);
+  console.log(`| 2. 僅原出場成交（日切禁開或單槽佔用差異） | ${oOnly.n} | ${fmtUsd(oOnly.pre)} / ${fmtUsd(oOnly.sw)} / ${fmtUsd(oOnly.net)} | — | ${fmtUsd(-oOnly.net)} |`);
+  console.log(`| 3. 僅日切前平倉新增（提早空出單槽所多做） | ${fOnly.n} | — | ${fmtUsd(fOnly.pre)} / ${fmtUsd(fOnly.sw)} / ${fmtUsd(fOnly.net)} | ${fmtUsd(fOnly.net)} |`);
+  console.log(`| **最近 180 天已平倉合計（對帳驗證）** | **${totO.n} → ${totF.n}** | **${fmtUsd(totO.pre)} / ${fmtUsd(totO.sw)} / ${fmtUsd(totO.net)}** | **${fmtUsd(totF.pre)} / ${fmtUsd(totF.sw)} / ${fmtUsd(totF.net)}** | **${fmtUsd(totF.net - totO.net)}** |`);
+  if (Math.abs((cO.net + oOnly.net) - totO.net) > 1e-6 || Math.abs((cF.net + fOnly.net) - totF.net) > 1e-6) {
+    throw new Error('最近 180 天進場分群拆解對帳異常');
   }
 
   // Section 7: Freeze readiness verdict (strict 7 / 30 / 90d >= 0.0% gates)

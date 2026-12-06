@@ -77,12 +77,14 @@
     "mode": "pct_current",
     "digits": 2,
     "contractSize": 1,
+    "commissionUsdPerLot": null,
+    "commissionAssumptionUsdPerLot": 6,
     "tradingHoursBroker": "Sun-Sat 00:03-23:55",
     "longAnnualPct": -15.5,
     "shortAnnualPct": 2.0,
     "daysPerYear": 360,
     "is24x7": false,
     "tripleSwapUtcDay": 5,
-    "note": "Pro實盤按百分比(當前價/360): 多 -15.5%/年 / 空 +2.0%/年 (週一~四1×、週五3×、週末0×)"
+    "note": "Pro實盤按百分比(逐次日切當時價/360): 多 -15.5%/年 / 空 +2.0%/年 (週一~四1×、週五3×、週末0×；規格表未列佣金，目前沿用共用假設 6 USD/手待成交紀錄確認)"
   }
 }

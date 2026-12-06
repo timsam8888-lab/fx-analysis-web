@@ -421,24 +421,34 @@ export function findWorstRollingWindow(dailyPoints, days) {
  * Default broker server time is UTC+2 -> rollover occurs at 22:00 UTC (00:00 UTC+2).
  * For 5-day CFD markets (non-BTC), Wednesday 22:00 UTC carries 3x swap and Sat/Sun are 0x.
  */
-export function countSwapRollovers(entryTime, exitTime, opts = {}) {
-  if (!(exitTime > entryTime)) return { overnights: 0, swapDays: 0 };
+/**
+ * Returns individual broker overnight rollover events strictly crossed during (entryTime, exitTime].
+ * Each event has { rolloverTs, utcDay, mult } where mult is 3 on tripleSwapUtcDay and 1 otherwise.
+ */
+export function getSwapRolloverEvents(entryTime, exitTime, opts = {}) {
+  if (!(exitTime > entryTime)) return [];
   const rolloverUtcHour = Number.isFinite(opts.rolloverUtcHour) ? opts.rolloverUtcHour : 22;
   const is24x7 = Boolean(opts.is24x7);
   const tripleSwapUtcDay = opts.tripleSwapUtcDay === undefined ? (is24x7 ? null : 3) : opts.tripleSwapUtcDay;
   const offset = rolloverUtcHour * 3600;
   let r = Math.floor((entryTime - offset) / DAY) * DAY + offset + DAY;
-  let overnights = 0;
-  let swapDays = 0;
+  const events = [];
   while (r <= exitTime) {
     const utcDay = new Date(r * 1000).getUTCDay();
     if (is24x7 || (utcDay !== 6 && utcDay !== 0)) {
-      overnights++;
-      swapDays += (tripleSwapUtcDay != null && utcDay === tripleSwapUtcDay) ? 3 : 1;
+      const mult = (tripleSwapUtcDay != null && utcDay === tripleSwapUtcDay) ? 3 : 1;
+      events.push({ rolloverTs: r, utcDay, mult });
     }
     r += DAY;
   }
-  return { overnights, swapDays };
+  return events;
+}
+
+export function countSwapRollovers(entryTime, exitTime, opts = {}) {
+  const events = getSwapRolloverEvents(entryTime, exitTime, opts);
+  let swapDays = 0;
+  for (let i = 0; i < events.length; i++) swapDays += events[i].mult;
+  return { overnights: events.length, swapDays };
 }
 
 /**
@@ -553,20 +563,33 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     const spec = swapRatesBySymbol ? swapRatesBySymbol[pos.symbol] : null;
     const is24x7 = spec?.is24x7 ?? (PRODUCTS[pos.symbol]?.group === 'btc');
     const tripleSwapUtcDay = spec?.tripleSwapUtcDay === undefined ? (is24x7 ? null : 3) : spec.tripleSwapUtcDay;
-    const { overnights, swapDays } = countSwapRollovers(pos.entryTime, asOfSec, {
+    const events = getSwapRolloverEvents(pos.entryTime, asOfSec, {
       rolloverUtcHour,
       is24x7,
       tripleSwapUtcDay,
     });
+    const overnights = events.length;
+    let swapDays = 0;
+    for (let i = 0; i < overnights; i++) swapDays += events[i].mult;
     if (!spec || swapDays === 0) return { overnights, swapDays, swapUsd: 0 };
-    let ratePerLotDay = 0;
+
     if (spec.mode === 'pct_current') {
       const annualPct = pos.side > 0 ? (spec.longAnnualPct || 0) : (spec.shortAnnualPct || 0);
-      const px = Number.isFinite(refPrice) && refPrice > 0 ? refPrice : pos.entry;
-      ratePerLotDay = px * pos.units * (annualPct / 100) / (spec.daysPerYear || 360);
-    } else {
-      ratePerLotDay = pos.side > 0 ? (spec.longUsdPerLotDay || 0) : (spec.shortUsdPerLotDay || 0);
+      const daysPerYear = spec.daysPerYear || 360;
+      const bars = rawBarsBySymbol.get(pos.symbol) || [];
+      let swapUsd = 0;
+      for (let i = 0; i < overnights; i++) {
+        const ev = events[i];
+        const idx = lowerBoundBar(bars, ev.rolloverTs) - 1;
+        const pxAtRoll = (idx >= 0 && bars[idx][4] > 0)
+          ? bars[idx][4]
+          : (Number.isFinite(refPrice) && refPrice > 0 ? refPrice : pos.entry);
+        swapUsd += pxAtRoll * pos.units * (annualPct / 100) / daysPerYear * pos.lots * ev.mult;
+      }
+      return { overnights, swapDays, swapUsd };
     }
+
+    const ratePerLotDay = pos.side > 0 ? (spec.longUsdPerLotDay || 0) : (spec.shortUsdPerLotDay || 0);
     return { overnights, swapDays, swapUsd: ratePerLotDay * pos.lots * swapDays };
   }
 
