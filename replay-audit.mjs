@@ -44,7 +44,8 @@ const DEFAULT_COMBOS = [
     rr: 3,
     score: 99.4,
     digits: 3,
-    label: '三根同色反轉＋Z分數均值回歸',
+    defaultEnabled: false,
+    label: '三根同色反轉＋Z分數均值回歸（未啟用實盤）',
   },
   {
     symbol: 'XNGUSD',
@@ -158,7 +159,8 @@ const state = {
   activeTab: 'trades', // 'trades' | 'daily' | 'skips' | 'mt5'
   filterSymbol: 'ALL',
   filterDate: 'ALL',
-  combos: DEFAULT_COMBOS.map(c => ({ ...c, enabled: true })),
+  focusSymbol: 'ALL',
+  combos: DEFAULT_COMBOS.map(c => ({ ...c, enabled: c.defaultEnabled !== false })),
   rawBarsBySymbol: new Map(), // symbol -> normalized [t,o,h,l,c,v][]
   signalCache: new Map(),     // cacheKey -> precomputed signals
   macroEvents: [],
@@ -406,8 +408,11 @@ function getPrecomputedSignals(combo, bars, commissionPerLot, slipRate) {
 }
 
 function readParams() {
+  const rawDays = Math.round(Number($('p-days').value) || 20);
+  const days = Math.max(1, Math.min(60, rawDays));
+  $('p-days').value = days;
   return {
-    days: Number($('p-days').value) || 20,
+    days,
     capital: Math.max(10, Number($('p-capital').value) || 500),
     accountType: $('p-account-type').value, // 'standard' | 'cent'
     sizingMode: $('p-sizing-mode').value,   // 'pct' | 'usd'
@@ -436,7 +441,9 @@ function runPortfolioSimulation() {
   const minLot = p.accountType === 'cent' ? 0.0001 : 0.01;
   const volStep = p.accountType === 'cent' ? 0.0001 : 0.01;
   const volDecimals = p.accountType === 'cent' ? 4 : 2;
-  const enabledCombos = state.combos.filter(c => c.enabled);
+  const enabledCombos = state.focusSymbol !== 'ALL'
+    ? state.combos.filter(c => c.symbol === state.focusSymbol)
+    : state.combos.filter(c => c.enabled);
 
   // Index bars & precomputed signals per enabled symbol
   const barIndexMap = new Map(); // symbol -> Map(time -> idx)
@@ -789,8 +796,14 @@ function renderAll() {
   if (!res) return;
 
   // 0. Update range status with exact start & end dates
+  const actualStart = res.trades[0]?.entryTime
+    ? Math.min(res.trades[0].entryTime, res.equityPoints[0]?.time ?? res.windowStart)
+    : res.windowStart;
+  const scopeLabel = state.focusSymbol !== 'ALL'
+    ? `單獨檢視 ${state.combos.find(c => c.symbol === state.focusSymbol)?.pair || state.focusSymbol}`
+    : `${state.combos.filter(c => c.enabled).length} 商品組合（5 分 K）`;
   setStatus(
-    `模擬區間：${fmtFull(res.windowStart)} ～ ${fmtFull(res.end)}（台灣）· 6 商品 5 分 K · 100% 對齊 MT5 EA v2.0`,
+    `模擬區間（近 ${res.params.days} 天）：${fmtFull(actualStart)} ～ ${fmtFull(res.end)}（台灣）· ${scopeLabel} · 100% 對齊 MT5 EA v2.0`,
     'ok'
   );
 
@@ -1450,7 +1463,7 @@ async function loadHistoricalData(daysNeeded = 20) {
     const latestCommon = Math.min(...ranges) + STEP;
     state.latestEnd = latestCommon;
 
-    const loadDays = Math.max(20, daysNeeded);
+    const loadDays = Math.max(20, Math.min(60, daysNeeded));
     const blocks = await readRecentReplayRange(latestCommon - (loadDays + 18) * DAY, latestCommon, { strict: false });
 
     state.rawBarsBySymbol.clear();
@@ -1480,6 +1493,16 @@ function setLedgerTab(tab) {
   $('pane-mt5').hidden = tab !== 'mt5';
 }
 
+function triggerSimulationWithDays() {
+  const days = Math.max(1, Math.min(60, Math.round(Number($('p-days').value) || 20)));
+  $('p-days').value = days;
+  if (days > state.loadedDays) {
+    void loadHistoricalData(days);
+  } else {
+    runPortfolioSimulation();
+  }
+}
+
 function wireEvents() {
   $('theme-btn').addEventListener('click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark'));
 
@@ -1494,8 +1517,20 @@ function wireEvents() {
     btn.addEventListener('click', () => applyPreset(btn.dataset.preset));
   });
 
-  $('btn-run').addEventListener('click', () => runPortfolioSimulation());
-  $('p-days').addEventListener('change', () => runPortfolioSimulation());
+  $('p-focus-symbol').addEventListener('change', e => {
+    state.focusSymbol = e.target.value;
+    state.filterSymbol = 'ALL';
+    runPortfolioSimulation();
+  });
+
+  $('btn-run').addEventListener('click', () => triggerSimulationWithDays());
+  $('p-days').addEventListener('change', () => triggerSimulationWithDays());
+  $('p-days').addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      triggerSimulationWithDays();
+    }
+  });
 
   for (const id of ['p-capital', 'p-account-type', 'p-sizing-mode', 'p-risk-pct', 'p-fixed-usd',
     'p-skip-minlot', 'p-minlot-tol', 'p-max-lot', 'p-max-pos', 'p-max-per-sym',

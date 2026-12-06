@@ -7,7 +7,7 @@
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit1">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit2"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit3"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -22,13 +22,20 @@
           <h1 class="brand-title">自動化交易檢視室</h1>
         </div>
         <span class="divider"></span>
-        <select id="p-days" class="ctrl" aria-label="檢視天數">
-          <option value="1">近 1 天</option>
-          <option value="3">近 3 天</option>
-          <option value="7">近 7 天</option>
-          <option value="14">近 14 天</option>
-          <option value="20" selected>近 20 天</option>
+        <select id="p-focus-symbol" class="ctrl" aria-label="選擇商品">
+          <option value="ALL" selected>全部啟用商品（5 商品組合）</option>
+          <option value="XAUUSD">僅看 XAU/USD (1:3)</option>
+          <option value="XAGUSD">僅看 XAG/USD (1:3)</option>
+          <option value="BRUSD">僅看 XBR/USD (1:2)</option>
+          <option value="XNGUSD">僅看 XNG/USD (1:3)</option>
+          <option value="BTCUSD">僅看 BTC/USD (1:1)</option>
+          <option value="XTIUSD">僅看 XTI/USD (1:3 · 僅觀察)</option>
         </select>
+        <label class="top-group" style="gap:5px;font-size:12.5px;color:var(--muted);">
+          近
+          <input id="p-days" class="ctrl" type="number" min="1" max="60" step="1" value="20" style="width:62px;text-align:center;" aria-label="檢視天數 (1-60天)">
+          天
+        </label>
         <button type="button" id="btn-run" class="btn btn-primary">重新模擬</button>
       </div>
 
