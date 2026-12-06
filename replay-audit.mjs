@@ -1,0 +1,1386 @@
+import { DAY, STEP, PRODUCTS, STRATEGIES, normalizeRows, buildSignals } from './replay-combo-engine.mjs?v=4';
+import { walkForwardSignals } from './replay-advanced.mjs?v=3';
+import { readRecentReplayIndex, readRecentReplayRange } from './replay-recent.mjs?v=1';
+
+const LC = window.LightweightCharts;
+const $ = id => document.getElementById(id);
+
+const DEFAULT_COMBOS = [
+  {
+    symbol: 'XAUUSD',
+    pair: 'XAU/USD',
+    mt5Symbol: 'XAUUSD',
+    strategies: ['range', 'macd', 'asia'],
+    rr: 3,
+    score: 98.9,
+    digits: 2,
+    label: '20根區間突破＋MACD＋亞洲箱突破',
+  },
+  {
+    symbol: 'XAGUSD',
+    pair: 'XAG/USD',
+    mt5Symbol: 'XAGUSD',
+    strategies: ['pull', 'range', 'goldRsi', 'goldCross'],
+    rr: 3,
+    score: 99.9,
+    digits: 3,
+    label: '均線回踩突破＋20根突破＋EMA/RSI/Stoch＋EMA9/21',
+  },
+  {
+    symbol: 'BRUSD',
+    pair: 'XBR/USD',
+    mt5Symbol: 'XBRUSD',
+    strategies: ['sma', 'walkMl'],
+    rr: 2,
+    score: 99.3,
+    digits: 3,
+    label: 'SMA10/30交叉＋逐日機器學習',
+  },
+  {
+    symbol: 'XNGUSD',
+    pair: 'XNG/USD',
+    mt5Symbol: 'XNGUSD',
+    strategies: ['oilRsi', 'crows', 'vwap', 'zrev'],
+    rr: 3,
+    score: 99.4,
+    digits: 4,
+    label: 'RSI30/70＋三根同色＋VWAP耗竭＋Z分數回歸',
+  },
+  {
+    symbol: 'BTCUSD',
+    pair: 'BTC/USD',
+    mt5Symbol: 'BTCUSD',
+    strategies: ['btcBand', 'cofi', 'walkMl'],
+    rr: 1,
+    score: 96.2,
+    digits: 2,
+    label: '布林RSI/EMA＋CofiBit＋逐日機器學習',
+  },
+];
+
+const PRESETS = {
+  '500u-demo': {
+    capital: 500,
+    accountType: 'standard',
+    sizingMode: 'pct',
+    riskPct: 3.0,
+    fixedRiskUsd: 15.0,
+    skipMinLot: true,
+    minLotTol: 1.5,
+    maxLot: 0.10,
+    maxOpenPos: 2,
+    maxPerSym: 1,
+    dailyLossPct: 10.0,
+    maxHoldMin: 240,
+  },
+  '3000u-strict': {
+    capital: 3000,
+    accountType: 'standard',
+    sizingMode: 'pct',
+    riskPct: 1.0,
+    fixedRiskUsd: 30.0,
+    skipMinLot: true,
+    minLotTol: 1.0,
+    maxLot: 0.10,
+    maxOpenPos: 2,
+    maxPerSym: 1,
+    dailyLossPct: 5.0,
+    maxHoldMin: 240,
+  },
+  '100u-cent': {
+    capital: 100,
+    accountType: 'cent',
+    sizingMode: 'pct',
+    riskPct: 1.0,
+    fixedRiskUsd: 1.0,
+    skipMinLot: true,
+    minLotTol: 1.0,
+    maxLot: 0.10,
+    maxOpenPos: 2,
+    maxPerSym: 1,
+    dailyLossPct: 5.0,
+    maxHoldMin: 240,
+  },
+  '100u-std': {
+    capital: 100,
+    accountType: 'standard',
+    sizingMode: 'pct',
+    riskPct: 5.0,
+    fixedRiskUsd: 5.0,
+    skipMinLot: true,
+    minLotTol: 1.5,
+    maxLot: 0.05,
+    maxOpenPos: 2,
+    maxPerSym: 1,
+    dailyLossPct: 15.0,
+    maxHoldMin: 240,
+  },
+};
+
+const THEMES = {
+  dark: {
+    bg: '#131926',
+    text: '#cbd5e1',
+    grid: '#1e293b',
+    border: '#243045',
+    up: '#10b981',
+    down: '#f43f5e',
+    areaLine: '#14b8a6',
+    areaTop: 'rgba(20, 184, 166, 0.34)',
+    areaBottom: 'rgba(20, 184, 166, 0.02)',
+  },
+  light: {
+    bg: '#ffffff',
+    text: '#334155',
+    grid: '#e2e8f0',
+    border: '#cbd5e1',
+    up: '#059669',
+    down: '#e11d48',
+    areaLine: '#0d9488',
+    areaTop: 'rgba(13, 148, 136, 0.25)',
+    areaBottom: 'rgba(13, 148, 136, 0.02)',
+  },
+};
+
+const state = {
+  theme: 'dark',
+  chartView: 'equity', // 'equity' | 'trade'
+  activeTab: 'trades', // 'trades' | 'skips' | 'mt5'
+  filterSymbol: 'ALL',
+  combos: DEFAULT_COMBOS.map(c => ({ ...c, enabled: true })),
+  rawBarsBySymbol: new Map(), // symbol -> normalized [t,o,h,l,c,v][]
+  signalCache: new Map(),     // cacheKey -> precomputed signals
+  macroEvents: [],
+  latestEnd: 0,
+  loadedDays: 0,
+  simResult: null,
+  selectedTradeIdx: -1,
+  replaySlice: [],
+  replayCursor: 0,
+  replayTimer: null,
+  mt5Trades: [],
+};
+
+const taipeiFmt = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+const fmtTime = sec => (Number.isFinite(sec) ? taipeiFmt.format(sec * 1000) : '—');
+const fmtMoney = v => `${v >= 0 ? '+' : ''}${v.toFixed(2)} u`;
+const fmtR = v => `${v >= 0 ? '+' : ''}${v.toFixed(2)}R`;
+const fmtPrice = (v, digits = 2) => (Number.isFinite(v) ? v.toFixed(digits) : '—');
+
+function setStatus(text, mode = 'ok') {
+  const dot = $('status-dot');
+  const el = $('status-text');
+  if (el) el.textContent = text;
+  if (dot) {
+    dot.className = 'status-dot' + (mode === 'busy' ? ' busy' : mode === 'err' ? ' err' : '');
+  }
+}
+
+// =====================================================================
+// Charts Setup (LightweightCharts v5)
+// =====================================================================
+let equityChart = null;
+let equitySeries = null;
+let equityBaseline = null;
+
+let tradeChart = null;
+let candleSeries = null;
+let candleMarkers = null;
+let tradePriceLines = [];
+
+function getThemeColors() {
+  return THEMES[state.theme] || THEMES.dark;
+}
+
+function initCharts() {
+  const t = getThemeColors();
+  const baseOpts = {
+    layout: { background: { color: t.bg }, textColor: t.text, fontSize: 11.5 },
+    grid: { vertLines: { color: t.grid }, horzLines: { color: t.grid } },
+    rightPriceScale: { borderColor: t.border },
+    timeScale: {
+      borderColor: t.border,
+      timeVisible: true,
+      secondsVisible: false,
+      tickMarkFormatter: time => fmtTime(time),
+    },
+    localization: {
+      timeFormatter: time => fmtTime(time),
+    },
+    crosshair: { mode: LC.CrosshairMode.Normal },
+    autoSize: true,
+  };
+
+  equityChart = LC.createChart($('equity-chart'), baseOpts);
+  equitySeries = equityChart.addSeries(LC.AreaSeries, {
+    lineColor: t.areaLine,
+    topColor: t.areaTop,
+    bottomColor: t.areaBottom,
+    lineWidth: 2,
+    priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
+  });
+
+  tradeChart = LC.createChart($('trade-chart'), baseOpts);
+  candleSeries = tradeChart.addSeries(LC.CandlestickSeries, {
+    upColor: t.up,
+    downColor: t.down,
+    borderUpColor: t.up,
+    borderDownColor: t.down,
+    wickUpColor: t.up,
+    wickDownColor: t.down,
+  });
+  candleMarkers = LC.createSeriesMarkers(candleSeries, []);
+}
+
+function applyTheme(next) {
+  state.theme = next === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', state.theme);
+  $('theme-btn').textContent = state.theme === 'dark' ? '☀️ 淺色' : '🌙 深色';
+  try { localStorage.setItem('fx_replay_theme_v1', state.theme); } catch {}
+  const t = getThemeColors();
+  const opts = {
+    layout: { background: { color: t.bg }, textColor: t.text },
+    grid: { vertLines: { color: t.grid }, horzLines: { color: t.grid } },
+    rightPriceScale: { borderColor: t.border },
+    timeScale: { borderColor: t.border },
+  };
+  equityChart?.applyOptions(opts);
+  equitySeries?.applyOptions({ lineColor: t.areaLine, topColor: t.areaTop, bottomColor: t.areaBottom });
+  tradeChart?.applyOptions(opts);
+  candleSeries?.applyOptions({
+    upColor: t.up, downColor: t.down, borderUpColor: t.up, borderDownColor: t.down,
+    wickUpColor: t.up, wickDownColor: t.down,
+  });
+}
+
+function switchChartView(view) {
+  state.chartView = view;
+  $('view-equity-btn').classList.toggle('is-active', view === 'equity');
+  $('view-trade-btn').classList.toggle('is-active', view === 'trade');
+  $('equity-chart').hidden = view !== 'equity';
+  $('trade-chart').hidden = view !== 'trade';
+  $('trade-replay-bar').hidden = view !== 'trade';
+  $('trade-meta-strip').hidden = view !== 'trade' || state.selectedTradeIdx < 0;
+  $('chart-empty').hidden = !(view === 'trade' && state.selectedTradeIdx < 0);
+  if (view === 'equity') {
+    stopReplay();
+    equityChart?.timeScale().fitContent();
+  } else if (state.selectedTradeIdx >= 0) {
+    renderSelectedTradeChart(false);
+  }
+}
+
+// =====================================================================
+// News & Signal Engine (100% matching replay-combo-engine.mjs + EA v2.0)
+// =====================================================================
+function eventAffectsPair(ev, pair) {
+  const p = String(pair || '').toUpperCase();
+  if (p === 'XAU/USD' || p === 'XAG/USD') {
+    return ev.currency === 'USD' || ev.category === 'rate';
+  }
+  const [base, quote] = p.split('/');
+  return Boolean(ev.currency && (ev.currency === base || ev.currency === quote));
+}
+
+function getNewsPause(pair, sec) {
+  const halfHour = 30 * 60;
+  for (const ev of state.macroEvents) {
+    if (ev.impact !== 'high' || !Number.isFinite(ev.timestamp)) continue;
+    if (!eventAffectsPair(ev, pair)) continue;
+    if (sec >= ev.timestamp - halfHour && sec < ev.timestamp + halfHour) {
+      return `${ev.currency} ${ev.titleZh || ev.title || '重大數據'}`;
+    }
+  }
+  return null;
+}
+
+function getPrecomputedSignals(combo, bars, commissionPerLot, slipRate) {
+  const key = `${combo.symbol}:${bars.length}:${bars.at(-1)?.[0]}:${commissionPerLot}:${slipRate}`;
+  if (state.signalCache.has(key)) return state.signalCache.get(key);
+
+  const product = PRODUCTS[combo.symbol];
+  const allOrder = Object.keys(STRATEGIES);
+  const stratOrder = new Map(allOrder.map((id, idx) => [id, idx]));
+
+  const normalIds = combo.strategies.filter(id => id !== 'walkMl' && id !== 'bookImbalance');
+  const raw = buildSignals(bars, normalIds);
+  if (combo.strategies.includes('walkMl') && bars.length > 60) {
+    const fee = product.units ? commissionPerLot / product.units : 0;
+    const feeRate = fee / bars[0][4] + slipRate;
+    raw.push(...walkForwardSignals(bars, feeRate));
+  }
+
+  // Group by bar index i and apply exact conflict resolution from replay-combo-engine.mjs
+  const byBar = new Map();
+  for (const s of raw) {
+    if (!byBar.has(s.i)) byBar.set(s.i, []);
+    byBar.get(s.i).push(s);
+  }
+
+  // Map entryBarTime -> chosen signal
+  const byEntryTime = new Map();
+  for (const [i, candidates] of byBar) {
+    const entryIdx = i + 1;
+    if (entryIdx >= bars.length) continue;
+    if (bars[entryIdx][0] !== bars[i][0] + STEP) continue;
+
+    candidates.sort((a, b) => (stratOrder.get(a.id) ?? 999) - (stratOrder.get(b.id) ?? 999));
+    let chosen = null;
+    let agreedSide = null;
+    let conflict = false;
+    for (const c of candidates) {
+      if (agreedSide != null && c.side !== agreedSide) {
+        conflict = true;
+        break;
+      }
+      agreedSide = c.side;
+      if (!chosen) chosen = c;
+    }
+    if (conflict || !chosen) continue;
+
+    const entryTime = bars[entryIdx][0];
+    byEntryTime.set(entryTime, {
+      ...chosen,
+      entryIdx,
+      entryTime,
+      stratName: STRATEGIES[chosen.id]?.name || chosen.id,
+    });
+  }
+
+  state.signalCache.set(key, byEntryTime);
+  return byEntryTime;
+}
+
+function readParams() {
+  return {
+    days: Number($('p-days').value) || 20,
+    capital: Math.max(10, Number($('p-capital').value) || 500),
+    accountType: $('p-account-type').value, // 'standard' | 'cent'
+    sizingMode: $('p-sizing-mode').value,   // 'pct' | 'usd'
+    riskPct: Math.max(0.1, Number($('p-risk-pct').value) || 3.0),
+    fixedRiskUsd: Math.max(0.5, Number($('p-fixed-usd').value) || 15.0),
+    skipMinLot: $('p-skip-minlot').checked,
+    minLotTol: Math.max(1.0, Number($('p-minlot-tol').value) || 1.5),
+    maxLot: Math.max(0.01, Number($('p-max-lot').value) || 0.10),
+    maxOpenPos: Math.max(1, Number($('p-max-pos').value) || 2),
+    maxPerSym: Math.max(1, Number($('p-max-per-sym').value) || 1),
+    dailyLossPct: Math.max(0, Number($('p-daily-loss').value) || 10.0),
+    maxHoldMin: Math.max(0, Number($('p-max-hold').value) || 240),
+    feePer01: Math.max(0, Number($('p-fee').value) || 0.60),
+    slipBps: Math.max(0, Number($('p-slip').value) || 1.0),
+    skipNews: $('p-skip-news').checked,
+  };
+}
+
+function runPortfolioSimulation() {
+  if (!state.rawBarsBySymbol.size || !state.latestEnd) return;
+  const p = readParams();
+  const end = state.latestEnd;
+  const windowStart = end - p.days * DAY;
+  const commissionPerLot = p.feePer01 * 10;
+  const slipRate = p.slipBps / 10000;
+  const minLot = p.accountType === 'cent' ? 0.0001 : 0.01;
+  const volStep = p.accountType === 'cent' ? 0.0001 : 0.01;
+  const volDecimals = p.accountType === 'cent' ? 4 : 2;
+  const enabledCombos = state.combos.filter(c => c.enabled);
+
+  // Index bars & precomputed signals per enabled symbol
+  const barIndexMap = new Map(); // symbol -> Map(time -> idx)
+  const signalsBySym = new Map();
+  const allTimesSet = new Set();
+
+  for (const combo of enabledCombos) {
+    const bars = state.rawBarsBySymbol.get(combo.symbol) || [];
+    const idxMap = new Map();
+    for (let i = 0; i < bars.length; i++) {
+      const t = bars[i][0];
+      idxMap.set(t, i);
+      if (t >= windowStart && t < end) allTimesSet.add(t);
+    }
+    barIndexMap.set(combo.symbol, idxMap);
+    signalsBySym.set(combo.symbol, getPrecomputedSignals(combo, bars, commissionPerLot, slipRate));
+  }
+
+  const timeline = [...allTimesSet].sort((a, b) => a - b);
+
+  let balance = p.capital;
+  let peakEquity = p.capital;
+  let maxDdUsd = 0;
+  let maxDdPct = 0;
+  let dayKey = -1;
+  let dayStartEquity = p.capital;
+  let dailyHalted = false;
+
+  const openPositions = []; // active trades
+  const closedTrades = [];
+  const skippedSignals = [];
+  const equityPoints = [{ time: windowStart, value: p.capital }];
+
+  const perProduct = new Map();
+  for (const combo of state.combos) {
+    perProduct.set(combo.symbol, {
+      combo,
+      trades: 0,
+      wins: 0,
+      netUsd: 0,
+      netR: 0,
+      skips: 0,
+      totalHoldMin: 0,
+    });
+  }
+
+  function calcUnrealized(t) {
+    let upnl = 0;
+    for (const pos of openPositions) {
+      const bars = state.rawBarsBySymbol.get(pos.symbol);
+      const idx = barIndexMap.get(pos.symbol)?.get(t);
+      const px = idx != null ? bars[idx][1] : pos.lastPrice;
+      upnl += (px - pos.entry) * pos.side * pos.units * pos.lots;
+    }
+    return upnl;
+  }
+
+  function closePosition(pos, exitPrice, exitTime, exitIdx, reason) {
+    const grossUsd = (exitPrice - pos.entry) * pos.side * pos.units * pos.lots;
+    const commUsd = commissionPerLot * pos.lots;
+    const slipUsd = ((pos.entry + exitPrice) / 2) * slipRate * pos.units * pos.lots;
+    const netUsd = grossUsd - commUsd - slipUsd;
+    const rMultiple = pos.plannedRiskUsd > 0 ? netUsd / pos.plannedRiskUsd : 0;
+
+    balance += netUsd;
+    peakEquity = Math.max(peakEquity, balance);
+    const ddUsd = peakEquity - balance;
+    const ddPct = peakEquity > 0 ? (ddUsd / peakEquity) * 100 : 0;
+    if (ddUsd > maxDdUsd) maxDdUsd = ddUsd;
+    if (ddPct > maxDdPct) maxDdPct = ddPct;
+
+    const holdMin = Math.max(5, Math.round((exitTime - pos.entryTime) / 60));
+    const trade = {
+      id: closedTrades.length + 1,
+      symbol: pos.symbol,
+      pair: pos.pair,
+      digits: pos.digits,
+      side: pos.side,
+      stratKey: pos.stratKey,
+      stratName: pos.stratName,
+      rr: pos.rr,
+      lots: pos.lots,
+      volDecimals,
+      entry: pos.entry,
+      sl: pos.sl,
+      tp: pos.tp,
+      exit: exitPrice,
+      entryTime: pos.entryTime,
+      exitTime,
+      entryIdx: pos.entryIdx,
+      exitIdx,
+      holdMin,
+      reason,
+      plannedRiskUsd: pos.plannedRiskUsd,
+      netUsd,
+      rMultiple,
+      balanceAfter: balance,
+    };
+    closedTrades.push(trade);
+    equityPoints.push({ time: exitTime, value: Number(balance.toFixed(2)) });
+
+    const stat = perProduct.get(pos.symbol);
+    if (stat) {
+      stat.trades++;
+      if (netUsd > 0) stat.wins++;
+      stat.netUsd += netUsd;
+      stat.netR += rMultiple;
+      stat.totalHoldMin += holdMin;
+    }
+  }
+
+  function checkBarOpenExit(pos, bar, barIdx) {
+    const [t, open] = bar;
+    let exitPrice = null;
+    let reason = '';
+
+    if (pos.side > 0 ? open <= pos.sl : open >= pos.sl) {
+      exitPrice = open;
+      reason = '停損 SL (跳空)';
+    } else if (pos.side > 0 ? open >= pos.tp : open <= pos.tp) {
+      exitPrice = pos.tp;
+      reason = '止盈 TP';
+    } else if (pos.maxHoldTime > 0 && t >= pos.maxHoldTime) {
+      exitPrice = open;
+      reason = `${Math.round(p.maxHoldMin / 60)}h 時間平倉`;
+    }
+
+    if (exitPrice != null) {
+      closePosition(pos, exitPrice, t, barIdx, reason);
+      return true;
+    }
+    return false;
+  }
+
+  function checkIntraBarExit(pos, bar, barIdx) {
+    const [t, , high, low, close] = bar;
+    pos.lastPrice = close;
+    let exitPrice = null;
+    let reason = '';
+
+    if (pos.side > 0 ? low <= pos.sl : high >= pos.sl) {
+      exitPrice = pos.sl;
+      reason = '停損 SL';
+    } else if (pos.side > 0 ? high >= pos.tp : low <= pos.tp) {
+      exitPrice = pos.tp;
+      reason = '止盈 TP';
+    }
+
+    if (exitPrice != null) {
+      closePosition(pos, exitPrice, t + STEP, barIdx, reason);
+      return true;
+    }
+    return false;
+  }
+
+  for (const t of timeline) {
+    // 1. UTC Day tracker
+    const currentDay = Math.floor(t / DAY);
+    const curEqStart = balance + calcUnrealized(t);
+    if (currentDay !== dayKey) {
+      dayKey = currentDay;
+      dayStartEquity = Math.max(balance, curEqStart);
+      dailyHalted = false;
+    }
+
+    // 2. Check bar-OPEN exits (gap SL/TP or max-hold timeout at open t)
+    for (let i = openPositions.length - 1; i >= 0; i--) {
+      const pos = openPositions[i];
+      const idx = barIndexMap.get(pos.symbol)?.get(t);
+      if (idx == null) continue;
+      const bar = state.rawBarsBySymbol.get(pos.symbol)[idx];
+      if (checkBarOpenExit(pos, bar, idx)) {
+        openPositions.splice(i, 1);
+      }
+    }
+
+    // Check daily drawdown at bar open t before opening new positions
+    const curEquity = balance + calcUnrealized(t);
+    if (p.dailyLossPct > 0 && dayStartEquity > 0) {
+      const ddToday = ((dayStartEquity - curEquity) / dayStartEquity) * 100;
+      if (ddToday >= p.dailyLossPct) dailyHalted = true;
+    }
+
+    // 3. Evaluate new signals firing at bar open t (positions still open at t remain occupied!)
+    for (const combo of enabledCombos) {
+      const sig = signalsBySym.get(combo.symbol)?.get(t);
+      if (!sig) continue;
+
+      const bars = state.rawBarsBySymbol.get(combo.symbol);
+      const entryBar = bars[sig.entryIdx];
+      const entryPrice = entryBar[1];
+      const sl = sig.stop;
+      const riskDist = (entryPrice - sl) * sig.side;
+      if (!(riskDist > entryPrice * 1e-10)) continue;
+
+      const recordSkip = (category, detail) => {
+        skippedSignals.push({
+          time: t,
+          symbol: combo.symbol,
+          pair: combo.pair,
+          side: sig.side,
+          stratName: sig.stratName,
+          rr: combo.rr,
+          entry: entryPrice,
+          sl,
+          digits: combo.digits,
+          category,
+          detail,
+        });
+        const stat = perProduct.get(combo.symbol);
+        if (stat) stat.skips++;
+      };
+
+      if (dailyHalted) {
+        recordSkip('單日虧損熔斷', `當日已達 -${p.dailyLossPct}% 停手線`);
+        continue;
+      }
+
+      if (p.skipNews) {
+        const news = getNewsPause(combo.pair, t);
+        if (news) {
+          recordSkip('重大新聞避險', news);
+          continue;
+        }
+      }
+
+      const symOpen = openPositions.filter(x => x.symbol === combo.symbol).length;
+      if (symOpen >= p.maxPerSym) {
+        recordSkip('同商品持倉中', `${combo.pair} 已有持倉`);
+        continue;
+      }
+
+      if (openPositions.length >= p.maxOpenPos) {
+        recordSkip('達最大同時持倉', `目前已有 ${openPositions.length}/${p.maxOpenPos} 筆持倉`);
+        continue;
+      }
+
+      // Position sizing (exact MT5 CalculateLots mirror)
+      const units = PRODUCTS[combo.symbol].units;
+      const liveEquity = Math.max(0, balance + calcUnrealized(t));
+      const riskMoney = p.sizingMode === 'usd' ? p.fixedRiskUsd : liveEquity * (p.riskPct / 100);
+      const lossPerLot = riskDist * units;
+      if (!(riskMoney > 0 && lossPerLot > 0)) continue;
+
+      let rawLots = riskMoney / lossPerLot;
+      if (rawLots < minLot) {
+        const minLotRisk = minLot * lossPerLot;
+        const limitUsd = riskMoney * p.minLotTol;
+        if (p.skipMinLot && minLotRisk > limitUsd) {
+          recordSkip(
+            '最小手數風險超標',
+            `${minLot} 手風險 $${minLotRisk.toFixed(2)} > 上限 $${limitUsd.toFixed(2)}`
+          );
+          continue;
+        }
+        rawLots = minLot;
+      }
+      const stepped = Math.floor(rawLots / volStep) * volStep;
+      const lots = Number(Math.max(minLot, Math.min(p.maxLot, stepped)).toFixed(volDecimals));
+      const plannedRiskUsd = lots * lossPerLot;
+      const tp = entryPrice + sig.side * riskDist * combo.rr;
+
+      openPositions.push({
+        symbol: combo.symbol,
+        pair: combo.pair,
+        digits: combo.digits,
+        units,
+        side: sig.side,
+        stratKey: sig.id,
+        stratName: sig.stratName,
+        rr: combo.rr,
+        lots,
+        entry: entryPrice,
+        sl,
+        tp,
+        entryTime: t,
+        entryIdx: sig.entryIdx,
+        maxHoldTime: p.maxHoldMin > 0 ? t + p.maxHoldMin * 60 : 0,
+        plannedRiskUsd,
+        lastPrice: entryBar[4],
+      });
+    }
+
+    // 4. Check intra-bar SL / TP exits during [t, t + STEP) for all open positions
+    for (let i = openPositions.length - 1; i >= 0; i--) {
+      const pos = openPositions[i];
+      const idx = barIndexMap.get(pos.symbol)?.get(t);
+      if (idx == null) continue;
+      const bar = state.rawBarsBySymbol.get(pos.symbol)[idx];
+      if (checkIntraBarExit(pos, bar, idx)) {
+        openPositions.splice(i, 1);
+      }
+    }
+  }
+
+  // Deduplicate timestamps for LightweightCharts (strictly increasing time)
+  const dedupEquity = [];
+  for (const pt of equityPoints) {
+    if (dedupEquity.length && dedupEquity.at(-1).time === pt.time) {
+      dedupEquity[dedupEquity.length - 1].value = pt.value;
+    } else if (!dedupEquity.length || pt.time > dedupEquity.at(-1).time) {
+      dedupEquity.push({ ...pt });
+    }
+  }
+  if (!dedupEquity.length || dedupEquity.at(-1).time < end) {
+    dedupEquity.push({ time: end, value: Number(balance.toFixed(2)) });
+  }
+
+  const wins = closedTrades.filter(x => x.netUsd > 0);
+  const losses = closedTrades.filter(x => x.netUsd <= 0);
+  const grossWin = wins.reduce((s, x) => s + x.netUsd, 0);
+  const grossLoss = Math.abs(losses.reduce((s, x) => s + x.netUsd, 0));
+  const netUsd = balance - p.capital;
+  const netR = closedTrades.reduce((s, x) => s + x.rMultiple, 0);
+  const avgHoldMin = closedTrades.length
+    ? Math.round(closedTrades.reduce((s, x) => s + x.holdMin, 0) / closedTrades.length)
+    : 0;
+
+  state.simResult = {
+    params: p,
+    windowStart,
+    end,
+    finalBalance: balance,
+    openCount: openPositions.length,
+    netUsd,
+    returnPct: (netUsd / p.capital) * 100,
+    netR,
+    trades: closedTrades,
+    winsCount: wins.length,
+    lossesCount: losses.length,
+    winRate: closedTrades.length ? (wins.length / closedTrades.length) * 100 : 0,
+    profitFactor: grossLoss > 0 ? grossWin / grossLoss : (grossWin > 0 ? Infinity : 0),
+    maxDdUsd,
+    maxDdPct,
+    avgHoldMin,
+    skips: skippedSignals,
+    perProduct,
+    equityPoints: dedupEquity,
+  };
+
+  state.selectedTradeIdx = closedTrades.length ? closedTrades.length - 1 : -1;
+  renderAll();
+}
+
+// =====================================================================
+// Rendering UI
+// =====================================================================
+function renderAll() {
+  const res = state.simResult;
+  if (!res) return;
+
+  // 1. KPIs
+  $('kpi-equity').textContent = `${res.finalBalance.toFixed(2)} u`;
+  $('kpi-equity').className = `kpi-val ${res.netUsd >= 0 ? 'pos' : 'neg'}`;
+  $('kpi-ret').textContent = `起始 ${res.params.capital} u · ${res.returnPct >= 0 ? '+' : ''}${res.returnPct.toFixed(1)}%`;
+
+  $('kpi-netu').textContent = fmtMoney(res.netUsd);
+  $('kpi-netu').className = `kpi-val ${res.netUsd >= 0 ? 'pos' : 'neg'}`;
+  $('kpi-netu-sub').textContent = `已含手續費 & 滑價${res.openCount ? ` · 未平倉 ${res.openCount}` : ''}`;
+
+  $('kpi-netr').textContent = fmtR(res.netR);
+  $('kpi-netr').className = `kpi-val ${res.netR >= 0 ? 'pos' : 'neg'}`;
+  $('kpi-netr-sub').textContent = res.trades.length ? `平均每筆 ${fmtR(res.netR / res.trades.length)}` : '尚無平倉';
+
+  $('kpi-wr').textContent = res.trades.length ? `${res.winRate.toFixed(1)}%` : '—';
+  $('kpi-wr-sub').textContent = `${res.winsCount} 勝 / ${res.lossesCount} 負`;
+
+  $('kpi-pf').textContent = res.profitFactor === Infinity ? '∞' : res.profitFactor.toFixed(2);
+  $('kpi-pf').className = `kpi-val ${res.profitFactor >= 1.5 ? 'pos' : res.profitFactor >= 1 ? '' : 'neg'}`;
+  $('kpi-pf-sub').textContent = res.profitFactor >= 1.5 ? '正期望強健' : (res.profitFactor >= 1 ? '小幅正期望' : '需調整風控');
+
+  $('kpi-dd').textContent = `-${res.maxDdPct.toFixed(1)}%`;
+  $('kpi-dd').className = `kpi-val ${res.maxDdPct <= 10 ? '' : 'neg'}`;
+  $('kpi-dd-sub').textContent = `最大回撤 -${res.maxDdUsd.toFixed(2)} u`;
+
+  $('kpi-count').textContent = `${res.trades.length} 筆`;
+  $('kpi-hold').textContent = `平均持倉 ${res.avgHoldMin} 分鐘`;
+
+  $('kpi-skips').textContent = `${res.skips.length} 筆`;
+  $('kpi-skips-sub').textContent = res.skips.length ? '點下方「風控跳過」看原因' : '無任何訊號被攔截';
+
+  // 2. Equity Chart
+  equitySeries.setData(res.equityPoints);
+  if (equityBaseline) {
+    equitySeries.removePriceLine(equityBaseline);
+    equityBaseline = null;
+  }
+  equityBaseline = equitySeries.createPriceLine({
+    price: res.params.capital,
+    color: '#64748b',
+    lineWidth: 1,
+    lineStyle: LC.LineStyle.Dashed,
+    title: `起始 ${res.params.capital}u`,
+  });
+  equityChart.timeScale().fitContent();
+
+  // 3. Per-product sidebar
+  renderProductCards();
+
+  // 4. Tables
+  renderTradesTable();
+  renderSkipsTable();
+
+  if (state.chartView === 'trade' && state.selectedTradeIdx >= 0) {
+    renderSelectedTradeChart(false);
+  }
+}
+
+function renderProductCards() {
+  const res = state.simResult;
+  const host = $('product-list');
+  host.replaceChildren();
+
+  const allCard = document.createElement('div');
+  allCard.className = 'prod-card' + (state.filterSymbol === 'ALL' ? ' is-selected' : '');
+  allCard.innerHTML = `
+    <div class="prod-card-top">
+      <span class="prod-sym">全部 5 商品合計</span>
+      <span class="prod-pnl ${res.netUsd >= 0 ? 'pos' : 'neg'}">${fmtMoney(res.netUsd)}</span>
+    </div>
+    <div class="prod-metrics">
+      <span>${res.trades.length} 筆 · 勝率 ${res.winRate.toFixed(1)}%</span>
+      <span>${fmtR(res.netR)} · 跳過 ${res.skips.length}</span>
+    </div>
+  `;
+  allCard.addEventListener('click', () => {
+    state.filterSymbol = 'ALL';
+    renderProductCards();
+    renderTradesTable();
+    renderSkipsTable();
+  });
+  host.append(allCard);
+
+  for (const combo of state.combos) {
+    const stat = res.perProduct.get(combo.symbol);
+    const wr = stat.trades ? ((stat.wins / stat.trades) * 100).toFixed(1) + '%' : '—';
+    const card = document.createElement('div');
+    card.className = 'prod-card' + (state.filterSymbol === combo.symbol ? ' is-selected' : '');
+    if (!combo.enabled) card.style.opacity = '0.45';
+    card.innerHTML = `
+      <div class="prod-card-top">
+        <div>
+          <span class="prod-sym">${combo.pair}</span>
+          <span class="prod-rr">1:${combo.rr}</span>
+        </div>
+        <span class="prod-pnl ${stat.netUsd > 0 ? 'pos' : stat.netUsd < 0 ? 'neg' : 'muted'}">${fmtMoney(stat.netUsd)}</span>
+      </div>
+      <div class="prod-metrics">
+        <span>${stat.trades} 筆 · 勝率 ${wr}</span>
+        <span>${fmtR(stat.netR)} · 跳過 ${stat.skips}</span>
+      </div>
+      <div class="prod-combo" title="${combo.label}">${combo.label}</div>
+    `;
+    card.addEventListener('click', () => {
+      state.filterSymbol = state.filterSymbol === combo.symbol ? 'ALL' : combo.symbol;
+      renderProductCards();
+      renderTradesTable();
+      renderSkipsTable();
+    });
+    host.append(card);
+  }
+}
+
+function renderTradesTable() {
+  const res = state.simResult;
+  const tbody = $('trades-tbody');
+  const filtered = res.trades.filter(t => state.filterSymbol === 'ALL' || t.symbol === state.filterSymbol);
+  $('cnt-trades').textContent = filtered.length;
+  tbody.replaceChildren();
+
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="12" class="empty-cell">此區間與風控條件下無成交紀錄 — 請查看「風控跳過紀錄」分頁了解原因</td></tr>';
+    return;
+  }
+
+  // Show newest first
+  const rows = [...filtered].reverse();
+  for (const t of rows) {
+    const idx = res.trades.indexOf(t);
+    const tr = document.createElement('tr');
+    tr.className = 'is-clickable' + (idx === state.selectedTradeIdx ? ' is-active-row' : '');
+    const reasonClass = t.reason.includes('止盈') ? 'pill-tp' : (t.reason.includes('停損') ? 'pill-sl' : 'pill-time');
+    tr.innerHTML = `
+      <td>#${t.id}</td>
+      <td><strong>${t.pair}</strong></td>
+      <td>${t.stratName}</td>
+      <td><span class="pill ${t.side > 0 ? 'pill-buy' : 'pill-sell'}">${t.side > 0 ? '做多' : '做空'}</span></td>
+      <td>${t.lots.toFixed(t.volDecimals)}</td>
+      <td>${fmtTime(t.entryTime)} → ${fmtTime(t.exitTime)}</td>
+      <td>${fmtPrice(t.entry, t.digits)}</td>
+      <td>${fmtPrice(t.sl, t.digits)} / ${fmtPrice(t.tp, t.digits)}</td>
+      <td>${fmtPrice(t.exit, t.digits)}</td>
+      <td><span class="pill ${reasonClass}">${t.reason}</span></td>
+      <td class="${t.netUsd >= 0 ? 'pos' : 'neg'}"><strong>${fmtMoney(t.netUsd)}</strong> (${fmtR(t.rMultiple)})</td>
+      <td>${t.balanceAfter.toFixed(2)} u</td>
+    `;
+    tr.addEventListener('click', () => {
+      state.selectedTradeIdx = idx;
+      switchChartView('trade');
+      renderSelectedTradeChart(false);
+      renderTradesTable();
+    });
+    tbody.append(tr);
+  }
+}
+
+function renderSkipsTable() {
+  const res = state.simResult;
+  const filtered = res.skips.filter(s => state.filterSymbol === 'ALL' || s.symbol === state.filterSymbol);
+  $('cnt-skips').textContent = filtered.length;
+
+  // Category breakdown pills
+  const counts = new Map();
+  for (const s of filtered) counts.set(s.category, (counts.get(s.category) || 0) + 1);
+  const summaryEl = $('skip-summary-bar');
+  summaryEl.replaceChildren();
+  if (!counts.size) {
+    summaryEl.innerHTML = '<span class="muted">無風控跳過紀錄</span>';
+  } else {
+    for (const [cat, cnt] of [...counts.entries()].sort((a, b) => b[1] - a[1])) {
+      const span = document.createElement('span');
+      span.className = 'skip-tag';
+      span.innerHTML = `<strong>${cat}</strong>：${cnt} 筆`;
+      summaryEl.append(span);
+    }
+  }
+
+  const tbody = $('skips-tbody');
+  tbody.replaceChildren();
+  if (!filtered.length) {
+    tbody.innerHTML = '<tr><td colspan="7" class="empty-cell">此區間內沒有被風控攔截的訊號</td></tr>';
+    return;
+  }
+
+  for (const s of [...filtered].reverse().slice(0, 300)) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${fmtTime(s.time)}</td>
+      <td><strong>${s.pair}</strong></td>
+      <td>${s.stratName} (1:${s.rr})</td>
+      <td><span class="pill ${s.side > 0 ? 'pill-buy' : 'pill-sell'}">${s.side > 0 ? '做多' : '做空'}</span></td>
+      <td>${fmtPrice(s.entry, s.digits)} / SL ${fmtPrice(s.sl, s.digits)}</td>
+      <td><span class="pill pill-skip">${s.category}</span></td>
+      <td class="muted">${s.detail}</td>
+    `;
+    tbody.append(tr);
+  }
+}
+
+// =====================================================================
+// Single-Trade 5m K-Bar Replay View
+// =====================================================================
+function stopReplay() {
+  if (state.replayTimer) {
+    clearInterval(state.replayTimer);
+    state.replayTimer = null;
+  }
+  const btn = $('rp-play');
+  if (btn) btn.textContent = '▶ 重播';
+}
+
+function clearTradePriceLines() {
+  for (const line of tradePriceLines) {
+    try { candleSeries.removePriceLine(line); } catch {}
+  }
+  tradePriceLines = [];
+}
+
+function renderSelectedTradeChart(startFromEntry = false) {
+  stopReplay();
+  const res = state.simResult;
+  if (!res || state.selectedTradeIdx < 0 || state.selectedTradeIdx >= res.trades.length) return;
+  const trade = res.trades[state.selectedTradeIdx];
+  const bars = state.rawBarsBySymbol.get(trade.symbol) || [];
+  if (!bars.length) return;
+
+  const fromIdx = Math.max(0, trade.entryIdx - 40);
+  const toIdx = Math.min(bars.length - 1, trade.exitIdx + 20);
+  state.replaySlice = bars.slice(fromIdx, toIdx + 1).map(b => ({
+    time: b[0], open: b[1], high: b[2], low: b[3], close: b[4],
+  }));
+
+  const entryRel = trade.entryIdx - fromIdx;
+  const exitRel = trade.exitIdx - fromIdx;
+  state.replayCursor = startFromEntry ? entryRel : state.replaySlice.length - 1;
+
+  candleSeries.applyOptions({
+    priceFormat: {
+      type: 'price',
+      precision: trade.digits,
+      minMove: Number((10 ** -trade.digits).toFixed(trade.digits)),
+    },
+  });
+
+  clearTradePriceLines();
+  tradePriceLines.push(
+    candleSeries.createPriceLine({
+      price: trade.entry, color: '#3b82f6', lineWidth: 1.5, lineStyle: LC.LineStyle.Dashed, title: `進場 ${fmtPrice(trade.entry, trade.digits)}`,
+    }),
+    candleSeries.createPriceLine({
+      price: trade.sl, color: '#f43f5e', lineWidth: 1.5, lineStyle: LC.LineStyle.Solid, title: `SL ${fmtPrice(trade.sl, trade.digits)}`,
+    }),
+    candleSeries.createPriceLine({
+      price: trade.tp, color: '#10b981', lineWidth: 1.5, lineStyle: LC.LineStyle.Solid, title: `TP ${fmtPrice(trade.tp, trade.digits)} (1:${trade.rr})`,
+    }),
+  );
+
+  $('trade-meta-strip').hidden = false;
+  $('chart-empty').hidden = true;
+  $('trade-meta-text').innerHTML =
+    `<strong>#${trade.id} ${trade.pair}</strong> · ${trade.stratName} · ` +
+    `<span class="pill ${trade.side > 0 ? 'pill-buy' : 'pill-sell'}">${trade.side > 0 ? '做多' : '做空'} ${trade.lots.toFixed(trade.volDecimals)} 手</span> · ` +
+    `1:${trade.rr} · <span class="${trade.netUsd >= 0 ? 'pos' : 'neg'}"><strong>${fmtMoney(trade.netUsd)} (${fmtR(trade.rMultiple)})</strong></span> · ${trade.reason}（持倉 ${trade.holdMin}m）`;
+
+  drawReplayFrame(trade, entryRel, exitRel);
+  tradeChart.timeScale().fitContent();
+}
+
+function drawReplayFrame(trade, entryRel, exitRel) {
+  const visible = state.replaySlice.slice(0, state.replayCursor + 1);
+  candleSeries.setData(visible);
+
+  const markers = [];
+  if (state.replayCursor >= entryRel && visible[entryRel]) {
+    markers.push({
+      time: visible[entryRel].time,
+      position: trade.side > 0 ? 'belowBar' : 'aboveBar',
+      color: '#3b82f6',
+      shape: trade.side > 0 ? 'arrowUp' : 'arrowDown',
+      text: `${trade.side > 0 ? 'BUY' : 'SELL'} ${trade.stratName}`,
+    });
+  }
+  if (state.replayCursor >= exitRel && visible[exitRel]) {
+    markers.push({
+      time: visible[exitRel].time,
+      position: trade.side > 0 ? 'aboveBar' : 'belowBar',
+      color: trade.netUsd >= 0 ? '#10b981' : '#f43f5e',
+      shape: 'circle',
+      text: `${trade.reason} ${fmtR(trade.rMultiple)}`,
+    });
+  }
+  candleMarkers.setMarkers(markers);
+  $('rp-progress').textContent = `${state.replayCursor + 1} / ${state.replaySlice.length} 根`;
+}
+
+function stepReplay(delta) {
+  const res = state.simResult;
+  if (!res || state.selectedTradeIdx < 0 || !state.replaySlice.length) return;
+  const trade = res.trades[state.selectedTradeIdx];
+  const fromIdx = Math.max(0, trade.entryIdx - 40);
+  const entryRel = trade.entryIdx - fromIdx;
+  const exitRel = trade.exitIdx - fromIdx;
+  state.replayCursor = Math.max(entryRel, Math.min(state.replaySlice.length - 1, state.replayCursor + delta));
+  drawReplayFrame(trade, entryRel, exitRel);
+  if (state.replayCursor >= state.replaySlice.length - 1) stopReplay();
+}
+
+function toggleReplayPlay() {
+  if (state.replayTimer) {
+    stopReplay();
+    return;
+  }
+  const res = state.simResult;
+  if (!res || state.selectedTradeIdx < 0) return;
+  const trade = res.trades[state.selectedTradeIdx];
+  const fromIdx = Math.max(0, trade.entryIdx - 40);
+  const entryRel = trade.entryIdx - fromIdx;
+  if (state.replayCursor >= state.replaySlice.length - 1) {
+    state.replayCursor = entryRel;
+  }
+  $('rp-play').textContent = '⏸ 暫停';
+  state.replayTimer = setInterval(() => stepReplay(1), 280);
+}
+
+// =====================================================================
+// MT5 Report Importer (HTML Statement or CSV)
+// =====================================================================
+function parseMt5Report(text, fileName) {
+  const trades = [];
+  if (/\.csv$/i.test(fileName) || !/<table|<tr/i.test(text)) {
+    const lines = text.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+    const sep = lines[0]?.includes('\t') ? '\t' : ',';
+    const headers = (lines[0] || '').toLowerCase().split(sep).map(s => s.trim());
+    const col = (...names) => headers.findIndex(h => names.some(n => h.includes(n)));
+    const iSym = col('symbol', '商品', '品種');
+    const iType = col('type', '類型', '方向');
+    const iVol = col('volume', '手數', '交易量');
+    const iTime = col('time', '時間');
+    const iPrice = col('price', '價');
+    const iProfit = col('profit', '盈利', '損益', '獲利');
+    const iComm = col('commission', '手續費', '佣金');
+    const iSwap = col('swap', '隔夜', '庫存費');
+
+    for (let i = 1; i < lines.length; i++) {
+      const cols = lines[i].split(sep).map(s => s.trim().replace(/^"|"$/g, ''));
+      const sym = cols[iSym] || '';
+      const type = (cols[iType] || '').toLowerCase();
+      const profit = Number((cols[iProfit] || '0').replace(/\s+/g, ''));
+      if (!sym || !(type.includes('buy') || type.includes('sell')) || !Number.isFinite(profit)) continue;
+      const comm = iComm >= 0 ? Number((cols[iComm] || '0').replace(/\s+/g, '')) || 0 : 0;
+      const swap = iSwap >= 0 ? Number((cols[iSwap] || '0').replace(/\s+/g, '')) || 0 : 0;
+      trades.push({
+        time: cols[iTime] || '—',
+        symbol: sym,
+        type: type.includes('buy') ? 'BUY' : 'SELL',
+        volume: cols[iVol] || '—',
+        price: cols[iPrice] || '—',
+        net: profit + comm + swap,
+      });
+    }
+    return trades;
+  }
+
+  // Parse MT5 exported HTML ReportHistory (Positions table)
+  const doc = new DOMParser().parseFromString(text, 'text/html');
+  const rows = [...doc.querySelectorAll('tr')];
+  let inPositions = false;
+  let colMap = null;
+
+  for (const tr of rows) {
+    const cells = [...tr.querySelectorAll('td,th')].map(c => c.textContent.trim());
+    if (!cells.length) continue;
+    const joined = cells.join(' ').toLowerCase();
+
+    if (cells.length <= 2 && (joined.includes('positions') || joined.includes('持倉') || joined.includes('倉位'))) {
+      inPositions = true;
+      colMap = null;
+      continue;
+    }
+    if (cells.length <= 2 && (joined.includes('orders') || joined.includes('deals') || joined.includes('委託') || joined.includes('成交') || joined.includes('訂單'))) {
+      if (inPositions && trades.length) break;
+      inPositions = false;
+      continue;
+    }
+    if (!inPositions) continue;
+
+    if (!colMap && (joined.includes('symbol') || joined.includes('品種') || joined.includes('商品')) && (joined.includes('profit') || joined.includes('盈利') || joined.includes('獲利'))) {
+      const lower = cells.map(s => s.toLowerCase());
+      const find = (...keys) => lower.findIndex(h => keys.some(k => h.includes(k)));
+      colMap = {
+        time: find('time', '時間'),
+        symbol: find('symbol', '品種', '商品'),
+        type: find('type', '類型'),
+        vol: find('volume', '交易量', '手數'),
+        price: find('price', '價'),
+        comm: find('commission', '手續費', '佣金'),
+        swap: find('swap', '隔夜', '庫存費'),
+        profit: lower.lastIndexOf(lower.find(h => h.includes('profit') || h.includes('盈利') || h.includes('獲利'))),
+      };
+      continue;
+    }
+
+    if (colMap && cells.length >= 8) {
+      const sym = cells[colMap.symbol] || '';
+      const type = (cells[colMap.type] || '').toLowerCase();
+      if (!sym || !(type === 'buy' || type === 'sell')) continue;
+      const num = idx => (idx >= 0 && cells[idx] ? Number(cells[idx].replace(/\s+/g, '')) || 0 : 0);
+      const net = num(colMap.profit) + num(colMap.comm) + num(colMap.swap);
+      trades.push({
+        time: cells[colMap.time] || '—',
+        symbol: sym,
+        type: type.toUpperCase(),
+        volume: cells[colMap.vol] || '—',
+        price: cells[colMap.price] || '—',
+        net,
+      });
+    }
+  }
+  return trades;
+}
+
+function renderMt5Imported() {
+  const trades = state.mt5Trades;
+  $('cnt-mt5').textContent = trades.length;
+  const kpiWrap = $('mt5-kpi-row');
+  const tbody = $('mt5-tbody');
+  tbody.replaceChildren();
+
+  if (!trades.length) {
+    kpiWrap.hidden = true;
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">尚未匯入 MT5 報表 — 在 MT5「歷史」分頁按右鍵 → 報告 → HTML 儲存後匯入即可比對實戰績效</td></tr>';
+    return;
+  }
+
+  const wins = trades.filter(t => t.net > 0);
+  const net = trades.reduce((s, t) => s + t.net, 0);
+  const gWin = wins.reduce((s, t) => s + t.net, 0);
+  const gLoss = Math.abs(trades.filter(t => t.net <= 0).reduce((s, t) => s + t.net, 0));
+  const pf = gLoss > 0 ? (gWin / gLoss).toFixed(2) : '∞';
+  const wr = ((wins.length / trades.length) * 100).toFixed(1);
+
+  kpiWrap.hidden = false;
+  kpiWrap.innerHTML = `
+    <div class="kpi-card"><span class="kpi-label">MT5 實戰總筆數</span><strong class="kpi-val">${trades.length} 筆</strong></div>
+    <div class="kpi-card"><span class="kpi-label">MT5 實戰勝率</span><strong class="kpi-val">${wr}%</strong><span class="kpi-sub">${wins.length} 勝 / ${trades.length - wins.length} 負</span></div>
+    <div class="kpi-card"><span class="kpi-label">MT5 實戰淨損益</span><strong class="kpi-val ${net >= 0 ? 'pos' : 'neg'}">${fmtMoney(net)}</strong></div>
+    <div class="kpi-card"><span class="kpi-label">MT5 獲利因子 PF</span><strong class="kpi-val">${pf}</strong></div>
+  `;
+
+  for (const t of [...trades].reverse()) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${t.time}</td>
+      <td><strong>${t.symbol}</strong></td>
+      <td><span class="pill ${t.type === 'BUY' ? 'pill-buy' : 'pill-sell'}">${t.type}</span></td>
+      <td>${t.volume}</td>
+      <td>${t.price}</td>
+      <td class="${t.net >= 0 ? 'pos' : 'neg'}"><strong>${fmtMoney(t.net)}</strong></td>
+    `;
+    tbody.append(tr);
+  }
+}
+
+// =====================================================================
+// Controls & Data Loading
+// =====================================================================
+function buildComboControls() {
+  const host = $('combo-config-bar');
+  host.replaceChildren();
+  for (const combo of state.combos) {
+    const chip = document.createElement('div');
+    chip.className = 'combo-chip';
+
+    const left = document.createElement('label');
+    left.className = 'combo-chip-left';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = combo.enabled;
+    cb.addEventListener('change', () => {
+      combo.enabled = cb.checked;
+      runPortfolioSimulation();
+    });
+    const info = document.createElement('div');
+    info.innerHTML = `<div class="combo-chip-name">${combo.pair}</div><div class="combo-chip-sub" title="${combo.label}">${combo.label}</div>`;
+    left.append(cb, info);
+
+    const sel = document.createElement('select');
+    sel.className = 'ctrl';
+    sel.style.padding = '3px 6px';
+    for (const rr of [1, 1.3, 1.5, 1.7, 2, 3]) {
+      sel.add(new Option(`1:${rr}`, rr, false, rr === combo.rr));
+    }
+    sel.addEventListener('change', () => {
+      combo.rr = Number(sel.value);
+      runPortfolioSimulation();
+    });
+
+    chip.append(left, sel);
+    host.append(chip);
+  }
+}
+
+function applyPreset(name) {
+  const cfg = PRESETS[name];
+  if (!cfg) return;
+  $('p-capital').value = cfg.capital;
+  $('p-account-type').value = cfg.accountType;
+  $('p-sizing-mode').value = cfg.sizingMode;
+  $('p-risk-pct').value = cfg.riskPct;
+  $('p-fixed-usd').value = cfg.fixedRiskUsd;
+  $('p-skip-minlot').checked = cfg.skipMinLot;
+  $('p-minlot-tol').value = cfg.minLotTol;
+  $('p-max-lot').value = cfg.maxLot;
+  $('p-max-pos').value = cfg.maxOpenPos;
+  $('p-max-per-sym').value = cfg.maxPerSym;
+  $('p-daily-loss').value = cfg.dailyLossPct;
+  $('p-max-hold').value = cfg.maxHoldMin;
+
+  document.querySelectorAll('.btn-preset').forEach(b => {
+    b.classList.toggle('is-active', b.dataset.preset === name);
+  });
+  runPortfolioSimulation();
+}
+
+async function loadHistoricalData(daysNeeded = 20) {
+  setStatus('正在讀取近 20 天 5 分 K 歷史存檔與財經週曆…', 'busy');
+  $('btn-run').disabled = true;
+  try {
+    const [index, calResp] = await Promise.all([
+      readRecentReplayIndex(),
+      fetch('./economic-calendar.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null),
+    ]);
+    state.macroEvents = Array.isArray(calResp?.events) ? calResp.events : [];
+
+    const ranges = state.combos.map(c => index.coverage?.[c.symbol]?.[1]).filter(Number.isFinite);
+    if (!ranges.length) throw new Error('找不到 5 分 K 歷史存檔索引');
+    const latestCommon = Math.min(...ranges) + STEP;
+    state.latestEnd = latestCommon;
+
+    const loadDays = Math.max(20, daysNeeded);
+    const blocks = await readRecentReplayRange(latestCommon - (loadDays + 18) * DAY, latestCommon, { strict: false });
+
+    state.rawBarsBySymbol.clear();
+    state.signalCache.clear();
+    for (const combo of state.combos) {
+      const merged = blocks.flatMap(b => b[combo.symbol] ?? []);
+      state.rawBarsBySymbol.set(combo.symbol, normalizeRows(merged, latestCommon));
+    }
+    state.loadedDays = loadDays;
+
+    runPortfolioSimulation();
+    setStatus(`已同步 5 商品 5 分 K · 數據截止 ${fmtTime(latestCommon)}（台灣）· 100% 對齊 MT5 EA v2.0`, 'ok');
+  } catch (err) {
+    setStatus(`資料載入失敗：${err.message}`, 'err');
+  } finally {
+    $('btn-run').disabled = false;
+  }
+}
+
+function wireEvents() {
+  $('theme-btn').addEventListener('click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark'));
+
+  $('toggle-settings-btn').addEventListener('click', () => {
+    const body = $('settings-body');
+    const collapsed = !body.hidden;
+    body.hidden = collapsed;
+    $('toggle-settings-btn').textContent = collapsed ? '⚙ 展開 EA 參數' : '⚙ 收合 EA 參數';
+  });
+
+  document.querySelectorAll('.btn-preset').forEach(btn => {
+    btn.addEventListener('click', () => applyPreset(btn.dataset.preset));
+  });
+
+  $('btn-run').addEventListener('click', () => runPortfolioSimulation());
+  $('p-days').addEventListener('change', () => runPortfolioSimulation());
+
+  for (const id of ['p-capital', 'p-account-type', 'p-sizing-mode', 'p-risk-pct', 'p-fixed-usd',
+    'p-skip-minlot', 'p-minlot-tol', 'p-max-lot', 'p-max-pos', 'p-max-per-sym',
+    'p-daily-loss', 'p-max-hold', 'p-fee', 'p-slip', 'p-skip-news']) {
+    $(id).addEventListener('change', () => {
+      document.querySelectorAll('.btn-preset').forEach(b => b.classList.remove('is-active'));
+      runPortfolioSimulation();
+    });
+  }
+
+  $('view-equity-btn').addEventListener('click', () => switchChartView('equity'));
+  $('view-trade-btn').addEventListener('click', () => switchChartView('trade'));
+
+  $('rp-prev-trade').addEventListener('click', () => {
+    if (!state.simResult?.trades.length) return;
+    state.selectedTradeIdx = Math.max(0, state.selectedTradeIdx - 1);
+    renderSelectedTradeChart(false);
+    renderTradesTable();
+  });
+  $('rp-next-trade').addEventListener('click', () => {
+    if (!state.simResult?.trades.length) return;
+    state.selectedTradeIdx = Math.min(state.simResult.trades.length - 1, state.selectedTradeIdx + 1);
+    renderSelectedTradeChart(false);
+    renderTradesTable();
+  });
+  $('rp-start-entry').addEventListener('click', () => renderSelectedTradeChart(true));
+  $('rp-prev-bar').addEventListener('click', () => stepReplay(-1));
+  $('rp-play').addEventListener('click', () => toggleReplayPlay());
+  $('rp-next-bar').addEventListener('click', () => stepReplay(1));
+  $('rp-show-full').addEventListener('click', () => renderSelectedTradeChart(false));
+
+  document.querySelectorAll('[data-ledger-tab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.ledgerTab;
+      state.activeTab = tab;
+      document.querySelectorAll('[data-ledger-tab]').forEach(b => b.classList.toggle('is-active', b === btn));
+      $('pane-trades').hidden = tab !== 'trades';
+      $('pane-skips').hidden = tab !== 'skips';
+      $('pane-mt5').hidden = tab !== 'mt5';
+    });
+  });
+
+  $('mt5-file').addEventListener('change', async e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    state.mt5Trades = parseMt5Report(text, file.name);
+    renderMt5Imported();
+    $('mt5-import-status').textContent = state.mt5Trades.length
+      ? `已匯入 ${file.name}：解析出 ${state.mt5Trades.length} 筆平倉紀錄`
+      : `找不到已平倉紀錄，請確認是由 MT5「歷史」分頁右鍵匯出的 HTML 報告或 CSV`;
+  });
+}
+
+// Boot
+(() => {
+  try {
+    const saved = localStorage.getItem('fx_replay_theme_v1');
+    if (saved === 'light' || saved === 'dark') state.theme = saved;
+  } catch {}
+  document.documentElement.setAttribute('data-theme', state.theme);
+  $('theme-btn').textContent = state.theme === 'dark' ? '☀️ 淺色' : '🌙 深色';
+
+  buildComboControls();
+  initCharts();
+  wireEvents();
+  applyPreset('500u-demo');
+  void loadHistoricalData(20);
+})();

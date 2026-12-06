@@ -70,7 +70,7 @@ const newBox = () => ({ high: -Infinity, low: Infinity, count: 0, side: 0, extre
 const top = bars => Math.max(...bars.map(b => b[2]));
 const bottom = bars => Math.min(...bars.map(b => b[3]));
 
-function buildSignals(bars, ids) {
+export function buildSignals(bars, ids) {
   const signals = [];
   const e = {}, features = {};
   const periods = [9, 10, 12, 14, 18, 20, 21, 24, 26, 30, 50];
