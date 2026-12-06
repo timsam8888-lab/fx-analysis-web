@@ -3,384 +3,547 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="FX-analysis TradingView 風格歷史 K 線覆盤室：剪刀點圖選起點、畫線與多空部位尺工具、市價／限價模擬下單、移至保本、部分平倉與資金曲線績效分析。">
-  <title>歷史覆盤室 · FX-analysis Replay Studio</title>
-  <link rel="stylesheet" href="./replay.css?v=20261205portfolio">
-  <script defer src="./instruments.js?v=20261205timeline"></script>
-  <script defer src="./lightweight-charts.js"></script>
-  <script defer src="./range-scan.js?v=20261206retire"></script>
-  <script defer src="./replay.js?v=20261206retire"></script>
+  <meta name="description" content="FX-analysis 自動化交易檢視室：以與 MT5 EA v2.0 100% 相同的 5 商品策略組合、以損定倉與風控規則，檢視真實資金曲線、逐筆 5 分 K 覆盤、風控跳過原因與 MT5 實戰報表對照。">
+  <title>自動化交易檢視室 · FX-analysis</title>
+  <link rel="stylesheet" href="./replay-audit.css?v=20261206audit5">
+  <script src="./lightweight-charts.js"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206retrainfix"></script>
 </head>
 <body>
-  <div class="tv-app" id="tv-app">
-    <!-- Top TradingView-style Header Toolbar -->
-    <header class="tv-topbar" aria-label="覆盤頂部工具列">
-      <div class="tv-top-group">
-        <a href="./" class="tv-btn tv-back-link" title="返回 FX-analysis 主頁">← 返回主頁</a>
-        <a class="tv-btn tv-btn-accent" href="./replay-auto.html">自動交易復盤</a>
-        <span class="tv-divider"></span>
-        <div class="tv-brand">
-          <span class="tv-brand-badge">FX</span>
-          <h1 class="tv-brand-title">歷史覆盤室</h1>
+  <div class="audit-app">
+    <!-- Top Header -->
+    <header class="audit-topbar">
+      <div class="top-group">
+        <a href="./" class="btn">← 返回主頁</a>
+        <a href="./replay-auto.html" class="btn">策略組合回測</a>
+        <span class="divider"></span>
+        <div class="brand">
+          <span class="brand-badge">AUTO</span>
+          <h1 class="brand-title">自動化交易檢視室</h1>
         </div>
-        <span class="tv-divider"></span>
-        <div class="tv-select-box">
-          <select id="rp-pair" aria-label="選擇商品"></select>
-        </div>
-        <div class="tv-tf-group" id="rp-tf-group" role="group" aria-label="K 線週期">
-          <button type="button" class="tv-tf-btn" data-tf="1m">1m</button>
-          <button type="button" class="tv-tf-btn" data-tf="3m">3m</button>
-          <button type="button" class="tv-tf-btn is-active" data-tf="5m">5m</button>
-          <button type="button" class="tv-tf-btn" data-tf="15m">15m</button>
-          <button type="button" class="tv-tf-btn" data-tf="30m">30m</button>
-          <button type="button" class="tv-tf-btn" data-tf="1h">1h</button>
-          <button type="button" class="tv-tf-btn" data-tf="4h">4h</button>
-          <button type="button" class="tv-tf-btn" data-tf="1d">1D</button>
-        </div>
-        <span class="tv-divider"></span>
-        <div class="tv-popover-wrap">
-          <button type="button" id="rp-ind-btn" class="tv-btn" aria-expanded="false">指標 ▾</button>
-          <div id="rp-ind-menu" class="tv-popover" hidden>
-            <div class="tv-pop-title">技術指標疊加</div>
-            <label class="tv-check"><input type="checkbox" id="ind-ema20" checked><span class="swatch blue"></span>EMA 20</label>
-            <label class="tv-check"><input type="checkbox" id="ind-ema50"><span class="swatch cyan"></span>EMA 50</label>
-            <label class="tv-check"><input type="checkbox" id="ind-ema200" checked><span class="swatch amber"></span>EMA 200</label>
-            <label class="tv-check"><input type="checkbox" id="ind-st"><span class="swatch teal"></span>SuperTrend (11, 2)</label>
-            <label class="tv-check"><input type="checkbox" id="ind-bb"><span class="swatch slate"></span>布林通道 (20, 2σ)</label>
-            <label class="tv-check"><input type="checkbox" id="ind-rsi" checked><span class="swatch orange"></span>RSI (14) 副圖</label>
-          </div>
-        </div>
-        <button type="button" id="rp-pick-top" class="tv-btn tv-btn-accent" title="在圖表上點擊任一根 K 線作為覆盤起點 (剪刀工具)">✂ 選起點</button>
-        <button type="button" id="rp-date-jump" class="tv-btn" aria-haspopup="dialog" disabled>跳到日期</button>
-        <button type="button" id="rp-load-more" class="tv-btn" title="往前補載更早的歷史 K 棒">＋更早 K 棒</button>
+        <span class="divider"></span>
+        <label class="top-group" style="gap:5px;font-size:12.5px;color:var(--muted);">
+          近
+          <input id="p-days" class="ctrl" type="number" min="1" max="180" step="1" value="20" style="width:62px;text-align:center;" aria-label="檢視天數 (1-180天)">
+          天
+        </label>
+        <button type="button" id="btn-run" class="btn btn-primary">重新模擬</button>
       </div>
 
-      <div class="tv-top-group tv-top-right">
-        <div class="tv-select-box tv-select-sm">
-          <select id="rp-source" aria-label="資料來源">
-            <option value="archive" selected>歷史資料庫</option>
-            <option value="live">近期行情 · biquote</option>
-            <option value="oanda">OANDA · 使用首頁 Token</option>
-            <option value="demo">離線示範</option>
-          </select>
-        </div>
-        <button type="button" id="rp-reset-view" class="tv-btn" title="重設圖表縮放">重設縮放</button>
-        <button type="button" id="rp-toggle-right" class="tv-btn is-active" title="開關右側下單面板">下單面板</button>
-        <button type="button" id="rp-theme-btn" class="tv-btn" title="切換深色 / 淺色主題">☀️ 淺色</button>
+      <div class="top-group">
+        <button type="button" class="btn btn-preset is-active" data-preset="500u-demo" title="500u · 2% 風險 · 容忍 1.5x · 熔斷 8%">500u 模擬倉</button>
+        <button type="button" class="btn btn-preset" data-preset="3000u-strict" title="3000u · 1% 風險 · 容忍 1.0x · 熔斷 5%">3000u 嚴格版</button>
+        <button type="button" class="btn btn-preset" data-preset="100u-cent" title="100u 美分倉 · 1% 風險 · 最小 0.0001 手 · 熔斷 5%">100u 美分倉</button>
+        <button type="button" class="btn btn-preset" data-preset="100u-std" title="100u 標準倉 · 5% 風險 · 容忍 1.5x · 熔斷 15%">100u 標準倉</button>
+        <span class="divider"></span>
+        <button type="button" id="theme-btn" class="btn">☀️ 淺色</button>
       </div>
     </header>
 
-    <!-- Main 3-Column TradingView Workspace -->
-    <div class="tv-body">
-      <!-- Left Vertical Drawing Toolbar -->
-      <aside class="tv-left-rail" aria-label="畫線與測距工具列">
-        <span class="tv-rail-sep"></span>
-        <button type="button" class="tv-tool is-active" data-tool="cursor" title="十字準星 / 拖曳看圖 (Esc)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M3 12h18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-        </button>
-        <button type="button" class="tv-tool" data-tool="scissors" title="剪刀選起點：點圖上任一 K 棒切斷未來 (J)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6.5" cy="7.5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="6.5" cy="16.5" r="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8.7 8.8 19 17M8.7 15.2 19 7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-        </button>
-        <span class="tv-rail-sep"></span>
-        <button type="button" class="tv-tool" data-tool="trendline" title="趨勢線 (2 點畫線)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="17.5" r="2" fill="currentColor"/><circle cx="18.5" cy="6.5" r="2" fill="currentColor"/><path d="M7 16.2 17 7.8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-        </button>
-        <button type="button" class="tv-tool" data-tool="hline" title="水平支撐／壓力線 (點 1 下)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/></svg>
-        </button>
-        <button type="button" class="tv-tool" data-tool="rect" title="矩形區間 / 供需箱體 (點 2 下)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="6" width="16" height="12" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
-        </button>
-        <span class="tv-rail-sep"></span>
-        <button type="button" class="tv-tool" data-tool="long-rr" title="多單部位尺 Long Position (點進場價，再點停損價)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="9" fill="#089981" fill-opacity=".35" stroke="#089981" stroke-width="1.4"/><rect x="4" y="13" width="16" height="7" fill="#f23645" fill-opacity=".35" stroke="#f23645" stroke-width="1.4"/><path d="M4 13h16" stroke="currentColor" stroke-width="1.5"/></svg>
-        </button>
-        <button type="button" class="tv-tool" data-tool="short-rr" title="空單部位尺 Short Position (點進場價，再點停損價)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="7" fill="#f23645" fill-opacity=".35" stroke="#f23645" stroke-width="1.4"/><rect x="4" y="11" width="16" height="9" fill="#089981" fill-opacity=".35" stroke="#089981" stroke-width="1.4"/><path d="M4 11h16" stroke="currentColor" stroke-width="1.5"/></svg>
-        </button>
-        <span class="tv-rail-sep"></span>
-        <button type="button" class="tv-tool" id="rp-magnet-btn" title="磁吸模式：自動吸附 K 棒開高低收價位">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v7a5 5 0 0 0 10 0V5M7 8h3M14 8h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-        </button>
-        <button type="button" class="tv-tool" id="rp-undo-draw" title="復原上一筆畫線 (Ctrl+Z)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7 4 12l5 5M5 12h9a5 5 0 0 1 0 10h-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
-        <button type="button" class="tv-tool" id="rp-clear-draw" title="清除全部畫線">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M9 7V5h6v2M8 7l1 12h6l1-12" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
-      </aside>
-
-      <!-- Center Chart + Bottom Journal Drawer -->
-      <main class="tv-center">
-        <div class="tv-chart-stage" id="rp-chart-stage">
-          <!-- Top-Left TradingView OHLC HUD -->
-          <div class="tv-hud" id="rp-hud">
-            <div class="tv-hud-line">
-              <strong id="hud-pair">USD/JPY</strong>
-              <span id="hud-tf" class="tv-hud-tf">5m</span>
-              <span id="hud-clock" class="tv-hud-clock">—</span>
-              <span id="hud-ohlc" class="tv-hud-ohlc">O — H — L — C —</span>
-            </div>
-            <div class="tv-hud-sub" id="hud-status">正在載入歷史 K 線…</div>
+    <main class="audit-main">
+      <!-- EA Parameter Mirror & Product Selection Panel -->
+      <section class="settings-card">
+        <div class="settings-head">
+          <div class="settings-head-left">
+            <span class="status-pill">
+              <span id="status-dot" class="status-dot busy"></span>
+              <span id="status-text">正在讀取 5 分 K 歷史資料…</span>
+            </span>
           </div>
-
-          <!-- Active Tool Hint Banner -->
-          <div class="tv-tool-banner" id="rp-tool-banner" hidden></div>
-
-          <!-- Lightweight Charts Host -->
-          <div id="rp-chart" class="tv-chart-host"></div>
-          <!-- Synced Drawing & Scissors Canvas Overlay -->
-          <canvas id="rp-overlay" class="tv-overlay-canvas"></canvas>
-
-          <!-- Loading / Notice Toast -->
-          <div id="rp-toast" class="tv-toast" hidden></div>
-
-          <!-- Floating TradingView Bar Replay Controller -->
-          <div class="tv-replay-pill" id="rp-replay-pill" aria-label="K 線重播控制列">
-            <button type="button" id="rp-pick-bar" class="tv-pill-btn" title="剪刀選起點 (J)">✂</button>
-            <button type="button" id="rp-jump-start" class="tv-pill-btn" title="回到起點">⏮</button>
-            <button type="button" id="rp-prev" class="tv-pill-btn" title="退回上一根 K 線 (←)">◀</button>
-            <button type="button" id="rp-play" class="tv-pill-btn tv-pill-play" title="播放 / 暫停 (Space)">▶</button>
-            <button type="button" id="rp-next" class="tv-pill-btn" title="前進下一根 K 線 (→)">▶|</button>
-            <button type="button" id="rp-skip5" class="tv-pill-btn" title="快進 5 根 K 線">+5</button>
-            <select id="rp-speed" class="tv-pill-select" aria-label="播放速度">
-              <option value="1200">0.5x</option>
-              <option value="650" selected>1x</option>
-              <option value="320">2x</option>
-              <option value="160">4x</option>
-              <option value="80">8x</option>
-            </select>
-            <input id="rp-slider" class="tv-pill-slider" type="range" min="1" max="100" value="50" aria-label="覆盤進度條">
-            <span id="rp-progress" class="tv-pill-progress">— / —</span>
+          <div class="top-group">
+            <button type="button" id="btn-clear-mt5-bars" class="btn btn-sm" hidden title="清除已保存在瀏覽器的 MT5 匯入歷史">清除匯入 K 線</button>
+            <button type="button" id="toggle-settings-btn" class="btn btn-sm">⚙ 展開 EA 參數</button>
           </div>
         </div>
 
-        <!-- Bottom TradingView Paper Trading & Analytics Drawer -->
-        <section class="tv-bottom-drawer" id="rp-bottom-drawer" aria-label="模擬帳戶持倉與績效面板">
-          <div class="tv-drawer-bar">
-            <div class="tv-tabs" role="tablist">
-              <button type="button" class="tv-tab is-active" data-tab="positions" role="tab" aria-selected="true">持倉 <span id="tab-pos-count" class="tv-tab-cnt">0</span></button>
-              <button type="button" class="tv-tab" data-tab="orders" role="tab" aria-selected="false">掛單 <span id="tab-ord-count" class="tv-tab-cnt">0</span></button>
-              <button type="button" class="tv-tab" data-tab="history" role="tab" aria-selected="false">歷史交易 <span id="tab-hist-count" class="tv-tab-cnt">0</span></button>
-              <button type="button" class="tv-tab" data-tab="analytics" role="tab" aria-selected="false">績效分析 &amp; 資金曲線</button>
-            </div>
-            <div class="tv-drawer-metrics">
-              <span>淨值 <b id="acc-equity">100.00 u</b> <em id="acc-ret" class="flat">(+0.0%)</em></span>
-              <span>餘額 <b id="acc-balance">100.00 u</b></span>
-              <span>浮動 <b id="acc-upnl">0.00 u</b></span>
-              <span>已用保證金 <b id="acc-margin">0.00 u</b></span>
-              <button type="button" id="rp-drawer-toggle" class="tv-btn tv-btn-xs" title="收合 / 展開底部面板">▾</button>
-            </div>
+        <!-- Always-Visible Product Checkboxes & Combination Ranker -->
+        <div class="product-check-strip">
+          <div id="product-check-group" class="product-check-group" aria-label="勾選參與模擬與排列組合的商品"></div>
+          <div class="top-group">
+            <button type="button" id="btn-select-all" class="btn btn-sm">全選 (6)</button>
+            <button type="button" id="btn-select-5" class="btn btn-sm">實盤 3 主力</button>
+            <button type="button" id="btn-rank-combos" class="btn btn-sm btn-primary" title="自動把目前勾選的所有商品跑完所有排列組合並排出績效名次">🔀 排列組合排名</button>
+            <button type="button" id="btn-retrain-180" class="btn btn-sm btn-primary" style="background:#0d9488;border-color:#0d9488;" title="用你匯入的 180 天歷史做『前 120 天訓練 → 後 60 天樣本外盲測』，幫每個商品重新找出經得起半年考驗的新策略配方">🧬 180天策略重訓</button>
           </div>
+        </div>
 
-          <div class="tv-drawer-body" id="rp-drawer-body">
-            <!-- Positions Tab -->
-            <div class="tv-tab-pane is-active" data-pane="positions">
-              <table class="tv-table">
-                <thead>
-                  <tr>
-                    <th>商品</th>
-                    <th>方向</th>
-                    <th>手數 / 押金</th>
-                    <th>進場價</th>
-                    <th>現價</th>
-                    <th>停損 SL</th>
-                    <th>停利 TP</th>
-                    <th>浮動損益 (u / R)</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody id="rp-pos-tbody">
-                  <tr class="tv-empty-row"><td colspan="9">目前無持倉 — 可在右側面板下單或用左側「部位尺」直接規劃進場</td></tr>
-                </tbody>
-              </table>
-            </div>
-
-            <!-- Pending Orders Tab -->
-            <div class="tv-tab-pane" data-pane="orders" hidden>
-              <table class="tv-table">
-                <thead>
-                  <tr>
-                    <th>商品</th>
-                    <th>類型</th>
-                    <th>手數 / 押金</th>
-                    <th>掛單價</th>
-                    <th>停損 SL</th>
-                    <th>停利 TP</th>
-                    <th>建立時間</th>
-                    <th>操作</th>
-                  </tr>
-                </thead>
-                <tbody id="rp-ord-tbody">
-                  <tr class="tv-empty-row"><td colspan="8">目前無未成交限價掛單</td></tr>
-                </tbody>
-              </table>
-            </div>
-
-            <!-- Trade History Tab -->
-            <div class="tv-tab-pane" data-pane="history" hidden>
-              <table class="tv-table">
-                <thead>
-                  <tr>
-                    <th>#</th>
-                    <th>商品</th>
-                    <th>方向</th>
-                    <th>進場時間 → 出場時間</th>
-                    <th>進場價</th>
-                    <th>出場價</th>
-                    <th>出場原因</th>
-                    <th>手數</th>
-                    <th>損益 (u / R)</th>
-                  </tr>
-                </thead>
-                <tbody id="rp-hist-tbody">
-                  <tr class="tv-empty-row"><td colspan="9">尚無平倉交易紀錄</td></tr>
-                </tbody>
-              </table>
-            </div>
-
-            <!-- Analytics & Equity Curve Tab -->
-            <div class="tv-tab-pane" data-pane="analytics" hidden>
-              <div class="tv-analytics-grid">
-                <div class="tv-kpi-grid" id="rp-kpi-grid">
-                  <div class="tv-kpi"><span>總交易筆數</span><strong id="kpi-trades">0</strong></div>
-                  <div class="tv-kpi"><span>勝率</span><strong id="kpi-winrate">—</strong></div>
-                  <div class="tv-kpi"><span>獲利因子 PF</span><strong id="kpi-pf">—</strong></div>
-                  <div class="tv-kpi"><span>累計 R 倍數</span><strong id="kpi-netr">0.00 R</strong></div>
-                  <div class="tv-kpi"><span>淨損益</span><strong id="kpi-netu">0.00 u</strong></div>
-                  <div class="tv-kpi"><span>最大回撤 MDD</span><strong id="kpi-mdd">0.0%</strong></div>
-                </div>
-                <div class="tv-curve-box">
-                  <div class="tv-curve-title">資金淨值曲線 (u)</div>
-                  <div id="rp-equity-svg" class="tv-curve-svg">完成至少 1 筆交易後顯示曲線</div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-      </main>
-
-      <!-- Right TradingView Order Ticket -->
-      <aside class="tv-right-panel" id="rp-right-panel" aria-label="模擬下單與倉位計算面板">
-        <div class="tv-panel-section">
-          <div class="tv-panel-head">
-            <span title="模擬盈虧按 Pro 零點差計算。外匯、金銀、能源來回 0.60 pip，BTC/USD 每 0.1 手來回 0.60 u">模擬帳戶設定（Pro）</span>
-            <button type="button" id="rp-reset-acc" class="tv-link-btn" title="重置帳戶餘額與紀錄">重置帳戶</button>
-          </div>
-          <div class="tv-grid-2">
-            <label class="tv-field">
-              <span>起始本金 (u)</span>
-              <input id="rp-init-equity" type="number" min="10" max="1000000" step="10" value="100">
+        <!-- Walk-Forward Scientific Daily Selector Bar -->
+        <div class="product-check-strip" style="background:rgba(20, 184, 166, 0.06);">
+          <div class="top-group" style="gap:10px;flex-wrap:wrap;">
+            <label class="prod-toggle-pill" id="wf-toggle-pill" title="開啟後，模擬器在歷史上的『每一天開盤前』只准偷看過去 N 天已平倉交易（零未來函數），用貝氏信賴下界 LCB + 指數衰減 EWMA 自動選出當天有統計勝算的前 K 個商品交易！">
+              <input type="checkbox" id="p-wf-enable">
+              <span>🧠 啟用「逐日滾動科學選品（Walk-Forward 零未來函數）」</span>
             </label>
-            <label class="tv-field">
-              <span>槓桿倍數</span>
-              <select id="rp-leverage">
-                <option value="500" selected>1:500</option>
-                <option value="200">1:200</option>
-                <option value="100">1:100</option>
-                <option value="50">1:50</option>
+            <label class="muted" style="font-size:12px;">
+              回看
+              <select id="p-wf-lookback" class="ctrl" style="padding:3px 6px;">
+                <option value="3">過去 3 天</option>
+                <option value="5">過去 5 天</option>
+                <option value="7">過去 7 天</option>
+                <option value="10">過去 10 天</option>
+                <option value="14" selected>過去 14 天</option>
+                <option value="21">過去 21 天</option>
+                <option value="30">過去 30 天</option>
               </select>
             </label>
+            <label class="muted" style="font-size:12px;">
+              每日挑前
+              <select id="p-wf-topk" class="ctrl" style="padding:3px 6px;">
+                <option value="1">1 個最強</option>
+                <option value="2">2 個最強</option>
+                <option value="3" selected>3 個最強</option>
+                <option value="4">4 個最強</option>
+              </select>
+              （且 LCB &gt; 0）
+            </label>
+            <button type="button" id="btn-open-wf-audit" class="btn btn-sm btn-primary" title="驗證『前一天選出來的商品，隔天到底有沒有真的賺錢、有沒有跑贏沒選的』">🔬 隔日成效驗證</button>
+          </div>
+          <div id="wf-today-pick" style="font-size:12.5px;font-weight:600;">計算今日科學推薦中…</div>
+        </div>
+
+        <!-- 6 Dedicated MT5 5m CSV Import Slots -->
+        <div class="product-check-strip" style="background:var(--panel-2);padding:7px 14px;">
+          <div class="top-group" style="gap:7px;flex-wrap:wrap;width:100%;">
+            <span class="muted" style="font-size:12px;font-weight:600;">MT5 5分K補歷史：</span>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 XAU/USD <span id="slot-status-XAUUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
+              <input type="file" class="mt5-slot-input" data-symbol="XAUUSD" accept=".csv,.txt" hidden>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 XAG/USD <span id="slot-status-XAGUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
+              <input type="file" class="mt5-slot-input" data-symbol="XAGUSD" accept=".csv,.txt" hidden>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 XBR/USD <span id="slot-status-BRUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
+              <input type="file" class="mt5-slot-input" data-symbol="BRUSD" accept=".csv,.txt" hidden>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 XTI/USD <span id="slot-status-XTIUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
+              <input type="file" class="mt5-slot-input" data-symbol="XTIUSD" accept=".csv,.txt" hidden>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 XNG/USD <span id="slot-status-XNGUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
+              <input type="file" class="mt5-slot-input" data-symbol="XNGUSD" accept=".csv,.txt" hidden>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 BTC/USD <span id="slot-status-BTCUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
+              <input type="file" class="mt5-slot-input" data-symbol="BTCUSD" accept=".csv,.txt" hidden>
+            </label>
           </div>
         </div>
 
-        <div class="tv-panel-section">
-          <div class="tv-side-tabs" role="group" aria-label="買賣方向">
-            <button type="button" id="ord-side-buy" class="tv-side-btn is-buy is-active">
-              <span>做多 BUY</span>
-              <strong id="ord-ask-price">—</strong>
-            </button>
-            <button type="button" id="ord-side-sell" class="tv-side-btn is-sell">
-              <span>做空 SELL</span>
-              <strong id="ord-bid-price">—</strong>
-            </button>
+        <div id="settings-body" class="settings-body" hidden>
+          <div class="param-grid">
+            <div class="field">
+              <label for="p-capital">起始本金 (u)</label>
+              <input id="p-capital" class="ctrl" type="number" min="10" step="10" value="500">
+            </div>
+            <div class="field">
+              <label for="p-account-type">帳戶規格（最小手數）</label>
+              <select id="p-account-type" class="ctrl">
+                <option value="standard" selected>標準倉 (0.01 手)</option>
+                <option value="cent">美分倉 (0.0001 手)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="p-sizing-mode">倉位計算模式</label>
+              <select id="p-sizing-mode" class="ctrl">
+                <option value="pct" selected>淨值風險百分比 (%)</option>
+                <option value="usd">固定風險金額 (u)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="p-risk-pct">單筆風險百分比 (%)</label>
+              <input id="p-risk-pct" class="ctrl" type="number" min="0.1" max="20" step="0.5" value="3.0">
+            </div>
+            <div class="field">
+              <label for="p-fixed-usd">固定風險金額 (u)</label>
+              <input id="p-fixed-usd" class="ctrl" type="number" min="1" step="1" value="15">
+            </div>
+            <div class="field">
+              <label for="p-minlot-tol">最小手數風險容忍倍數</label>
+              <input id="p-minlot-tol" class="ctrl" type="number" min="1.0" max="5.0" step="0.1" value="1.5">
+            </div>
+            <div class="field">
+              <label for="p-max-lot">單筆最大手數上限</label>
+              <input id="p-max-lot" class="ctrl" type="number" min="0.01" step="0.01" value="0.10">
+            </div>
+            <div class="field">
+              <label for="p-max-pos">最大同時持倉數</label>
+              <input id="p-max-pos" class="ctrl" type="number" min="1" max="10" step="1" value="2">
+            </div>
+            <div class="field">
+              <label for="p-max-per-sym">單商品最大持倉</label>
+              <input id="p-max-per-sym" class="ctrl" type="number" min="1" max="3" step="1" value="1">
+            </div>
+            <div class="field">
+              <label for="p-daily-loss">單日虧損熔斷 (%)</label>
+              <input id="p-daily-loss" class="ctrl" type="number" min="0" max="50" step="1" value="10">
+            </div>
+            <div class="field">
+              <label for="p-max-hold">最大持倉時間 (分鐘)</label>
+              <input id="p-max-hold" class="ctrl" type="number" min="0" step="30" value="240">
+            </div>
+            <div class="field">
+              <label for="p-fee">來回手續費 (u / 0.1 手)</label>
+              <input id="p-fee" class="ctrl" type="number" min="0" step="0.05" value="0.60">
+            </div>
+            <div class="field">
+              <label for="p-slip">來回滑價 (基點 bps)</label>
+              <input id="p-slip" class="ctrl" type="number" min="0" step="0.5" value="1.0">
+            </div>
+            <div class="field field-check">
+              <input id="p-skip-minlot" type="checkbox" checked>
+              <label for="p-skip-minlot">最小手數超標自動跳過</label>
+            </div>
+            <div class="field field-check">
+              <input id="p-skip-news" type="checkbox" checked>
+              <label for="p-skip-news">重大新聞前後 30 分暫停</label>
+            </div>
           </div>
 
-          <div class="tv-type-tabs" role="group" aria-label="委託類型">
-            <button type="button" id="ord-type-market" class="tv-type-btn is-active">市價 Market</button>
-            <button type="button" id="ord-type-limit" class="tv-type-btn">限價 Limit</button>
+          <!-- 5-Product Strategy Combos -->
+          <div id="combo-config-bar" class="combo-config-bar"></div>
+        </div>
+      </section>
+
+      <!-- KPI Strip -->
+      <section class="kpi-grid" aria-label="自動化交易核心績效">
+        <div class="kpi-card">
+          <span class="kpi-label">期末模擬淨值</span>
+          <strong id="kpi-equity" class="kpi-val">—</strong>
+          <span id="kpi-ret" class="kpi-sub">—</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">總淨損益 (u)</span>
+          <strong id="kpi-netu" class="kpi-val">—</strong>
+          <span id="kpi-netu-sub" class="kpi-sub">—</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">累計淨 R 倍數</span>
+          <strong id="kpi-netr" class="kpi-val">—</strong>
+          <span id="kpi-netr-sub" class="kpi-sub">—</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">勝率</span>
+          <strong id="kpi-wr" class="kpi-val">—</strong>
+          <span id="kpi-wr-sub" class="kpi-sub">—</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">獲利因子 (PF)</span>
+          <strong id="kpi-pf" class="kpi-val">—</strong>
+          <span id="kpi-pf-sub" class="kpi-sub">—</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">最大資金回撤</span>
+          <strong id="kpi-dd" class="kpi-val">—</strong>
+          <span id="kpi-dd-sub" class="kpi-sub">—</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">總平倉筆數</span>
+          <strong id="kpi-count" class="kpi-val">—</strong>
+          <span id="kpi-hold" class="kpi-sub">—</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">風控跳過訊號</span>
+          <strong id="kpi-skips" class="kpi-val warn">—</strong>
+          <span id="kpi-skips-sub" class="kpi-sub">—</span>
+        </div>
+      </section>
+
+      <!-- Chart Stage + 5-Product Breakdown -->
+      <section class="stage-grid">
+        <div class="chart-panel">
+          <div class="chart-head">
+            <div class="chart-tabs">
+              <button type="button" id="view-equity-btn" class="tab-btn is-active">📈 資金曲線（Equity）</button>
+              <button type="button" id="view-trade-btn" class="tab-btn">🕯️ 單筆 5 分 K 覆盤圖</button>
+            </div>
+            <div id="trade-replay-bar" class="replay-bar" hidden>
+              <button type="button" id="rp-prev-trade" class="btn btn-sm" title="上一筆交易">← 上一筆</button>
+              <button type="button" id="rp-next-trade" class="btn btn-sm" title="下一筆交易">下一筆 →</button>
+              <span class="divider"></span>
+              <button type="button" id="rp-start-entry" class="btn btn-sm" title="回到進場當根 K 棒">⏮ 進場點</button>
+              <button type="button" id="rp-prev-bar" class="btn btn-sm">◀</button>
+              <button type="button" id="rp-play" class="btn btn-sm btn-primary">▶ 重播</button>
+              <button type="button" id="rp-next-bar" class="btn btn-sm">▶|</button>
+              <button type="button" id="rp-show-full" class="btn btn-sm">顯示全程</button>
+              <span id="rp-progress" class="muted" style="font-size:11.5px;">—</span>
+            </div>
           </div>
 
-          <div class="tv-form-stack">
-            <label class="tv-field" id="ord-entry-wrap">
-              <span>進場價格 <em id="ord-entry-mode-note">（依當前收盤市價）</em></span>
-              <input id="ord-entry" type="number" step="any" placeholder="市價自動帶入" readonly>
-            </label>
+          <div id="trade-meta-strip" class="trade-meta-strip" hidden>
+            <div id="trade-meta-text">—</div>
+            <span class="muted">藍線＝進場 ｜ 紅線＝硬停損 SL ｜ 綠線＝停利 TP</span>
+          </div>
 
-            <div class="tv-grid-2">
-              <label class="tv-field">
-                <span>單筆風險 (%)</span>
-                <select id="ord-risk-pct">
-                  <option value="1">1%</option>
-                  <option value="2">2%</option>
-                  <option value="3">3%</option>
-                  <option value="5" selected>5%</option>
-                  <option value="10">10%</option>
-                </select>
-              </label>
-              <label class="tv-field">
-                <span>風報比快捷</span>
-                <div class="tv-rr-btns">
-                  <button type="button" class="tv-rr-chip" data-rr="1">1R</button>
-                  <button type="button" class="tv-rr-chip is-active" data-rr="1.5">1.5R</button>
-                  <button type="button" class="tv-rr-chip" data-rr="2">2R</button>
-                  <button type="button" class="tv-rr-chip" data-rr="3">3R</button>
-                </div>
-              </label>
+          <div class="chart-host-wrap">
+            <div id="equity-chart" class="chart-host"></div>
+            <div id="trade-chart" class="chart-host" hidden></div>
+            <div id="chart-empty" class="chart-empty" hidden>點擊下方「成交明細」中的任一筆交易，即可在 5 分 K 線圖上檢視進場、SL、TP 並逐根重播</div>
+          </div>
+        </div>
+
+        <aside class="products-panel" aria-label="6 商品分項績效">
+          <div class="products-head">
+            <span>6 商品績效拆解</span>
+            <span class="muted" style="font-weight:400;font-size:11.5px;">點擊可篩選明細</span>
+          </div>
+          <div id="product-list" class="product-list"></div>
+        </aside>
+      </section>
+
+      <!-- Bottom Audit Ledger -->
+      <section class="ledger-panel">
+        <div class="ledger-head">
+          <div class="chart-tabs">
+            <button type="button" class="tab-btn is-active" data-ledger-tab="trades">成交明細 <span id="cnt-trades" class="badge-cnt">0</span></button>
+            <button type="button" class="tab-btn" data-ledger-tab="wf-audit">🔬 隔日成效驗證 <span id="cnt-wf-audit" class="badge-cnt">0</span></button>
+            <button type="button" class="tab-btn" data-ledger-tab="retrain">🧬 策略重訓 <span id="cnt-retrain" class="badge-cnt">0</span></button>
+            <button type="button" class="tab-btn" data-ledger-tab="combos">🏆 排列組合排名 <span id="cnt-combos" class="badge-cnt">0</span></button>
+            <button type="button" class="tab-btn" data-ledger-tab="daily">📅 每日損益 <span id="cnt-daily" class="badge-cnt">0</span></button>
+            <button type="button" class="tab-btn" data-ledger-tab="skips">風控跳過紀錄 <span id="cnt-skips" class="badge-cnt">0</span></button>
+            <button type="button" class="tab-btn" data-ledger-tab="mt5">MT5 實戰報表對照 <span id="cnt-mt5" class="badge-cnt">0</span></button>
+          </div>
+          <div class="top-group">
+            <select id="filter-date" class="ctrl" aria-label="篩選日期">
+              <option value="ALL">全部日期</option>
+            </select>
+            <span class="muted" style="font-size:12px;">點擊成交看 K 線 ｜ 點擊組合一鍵套用</span>
+          </div>
+        </div>
+
+        <!-- Tab: 180-Day Long-Term Strategy Retrainer (Train/Test Out-of-Sample) -->
+        <div id="pane-retrain" hidden>
+          <div class="wf-audit-intro" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <div>
+              <strong>🧬 長週期策略重訓器（前 2/3 訓練 → 後 1/3 樣本外盲測）：</strong>
+              嚴格切分「訓練期」與「完全沒看過的樣本外驗證期」，幫 6 個商品重新篩選所有策略 × 盈虧比（1:1 / 1:2 / 1:3），只留下經得起半年考驗的雙期正期望新配方。
             </div>
-
-            <div class="tv-grid-2">
-              <label class="tv-field">
-                <span>🛑 停損價 SL</span>
-                <input id="ord-sl" type="number" step="any" placeholder="自動依 ATR 估算">
-              </label>
-              <label class="tv-field">
-                <span>🎯 停利價 TP</span>
-                <input id="ord-tp" type="number" step="any" placeholder="自動依 3R 估算">
-              </label>
+            <div class="top-group">
+              <button type="button" id="btn-run-retrain" class="btn btn-sm btn-primary">▶ 開始重訓</button>
+              <button type="button" id="btn-apply-retrain" class="btn btn-sm btn-primary" style="background:#0d9488;border-color:#0d9488;" disabled>✅ 一鍵套用通過驗證的新配方</button>
+              <button type="button" id="btn-reset-combos" class="btn btn-sm">↩ 還原預設舊配方</button>
             </div>
+          </div>
+          <div id="retrain-status-bar" class="combo-rank-bar">
+            <span id="retrain-summary" class="muted">按下「▶ 開始重訓」（或上方「🧬 180天策略重訓」），將使用你目前已匯入的完整 5 分 K 歷史進行前 120 天訓練、後 60 天樣本外盲測。</span>
+          </div>
+          <div class="table-wrap">
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>商品</th>
+                  <th>舊配方（20天）</th>
+                  <th>新訓練配方（策略 × 盈虧比）</th>
+                  <th>訓練期（前2/3）淨 R / 勝率</th>
+                  <th>樣本外盲測（後1/3）淨 R / 勝率</th>
+                  <th>全期合計淨 R</th>
+                  <th>驗證結論</th>
+                </tr>
+              </thead>
+              <tbody id="retrain-tbody">
+                <tr><td colspan="7" class="empty-cell">尚未執行重訓 — 點擊上方「▶ 開始重訓」即可開始</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
 
-            <div class="tv-calc-card" id="ord-calc-card">
-              <div class="tv-calc-row"><span>建議投入保證金</span><strong id="calc-margin" class="accent">— u</strong></div>
-              <div class="tv-calc-row"><span>手數 / 總倉位</span><span id="calc-lots">— 手 · — u</span></div>
-              <div class="tv-calc-row"><span>打到停利預計賺</span><span id="calc-reward" class="good">+— u</span></div>
-              <div class="tv-calc-row"><span>打到停損預計虧</span><span id="calc-risk" class="bad">−— u</span></div>
+        <!-- Tab: Next-Day Walk-Forward Effectiveness Audit -->
+        <div id="pane-wf-audit" hidden>
+          <div class="wf-audit-intro">
+            <strong>🔬 隔日實戰成效驗證（零未來函數 · 樣本外 Out-of-Sample）：</strong>
+            每天開盤前只看「過去 N 天已平倉交易」挑出 LCB &gt; 0 的商品（入選組），然後直接追蹤<strong>隔天 24 小時</strong>「入選組」vs「被淘汰組」的真實 1R 淨損益，檢驗選品到底有沒有預測力。
+          </div>
+          <div id="wf-audit-kpis" class="wf-kpi-strip"></div>
+
+          <div class="wf-section-head">
+            <span>📊 回看天數 × 挑前 K 個「隔日實戰」參數矩陣（點擊任一列即可一鍵套用）</span>
+            <span class="muted" style="font-size:11.5px;">依「入選組隔日累計淨 R」排序</span>
+          </div>
+          <div class="table-wrap" style="max-height:260px;overflow-y:auto;border-bottom:1px solid var(--border);">
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>名次</th>
+                  <th>選品設定（回看 × 挑前 K）</th>
+                  <th>入選組隔日累計淨 R</th>
+                  <th>淘汰組隔日累計淨 R</th>
+                  <th>每日超額勝算（入選 − 淘汰）</th>
+                  <th>隔日正報酬日勝率</th>
+                  <th>選品綜合有效率</th>
+                  <th>空手避險（天 / 擋下 R）</th>
+                </tr>
+              </thead>
+              <tbody id="wf-matrix-tbody">
+                <tr><td colspan="8" class="empty-cell">正在計算各回看週期的隔日實戰績效…</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="wf-section-head">
+            <span>📅 逐日「選前推斷 → 隔天實戰結果」對照表</span>
+            <span class="muted" style="font-size:11.5px;">點擊任一日期可跳轉查看當日成交明細</span>
+          </div>
+          <div class="table-wrap">
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>交易日期（台灣）</th>
+                  <th>開盤前科學推斷入選（LCB）</th>
+                  <th>隔日入選組實際（淨 R / 筆數）</th>
+                  <th>隔日淘汰組實際（淨 R / 筆數）</th>
+                  <th>單品平均超額（ΔR）</th>
+                  <th>隔日成效判定</th>
+                </tr>
+              </thead>
+              <tbody id="wf-daily-tbody">
+                <tr><td colspan="6" class="empty-cell">正在計算逐日隔日成效…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Tab: Product Combination Ranking -->
+        <div id="pane-combos" hidden>
+          <div class="combo-rank-bar">
+            <span id="combo-rank-summary" class="muted">勾選想要比較的商品後，按上方「🔀 排列組合排名」即可計算全部子集合績效</span>
+            <div class="top-group">
+              <label for="combo-sort" class="muted">排序依據：</label>
+              <select id="combo-sort" class="ctrl" style="padding:4px 8px;">
+                <option value="netUsd" selected>總淨損益 (u) 最高</option>
+                <option value="calmar">風險報酬比（淨利 ÷ 最大回撤）</option>
+                <option value="netR">累計淨 R 最高</option>
+                <option value="pf">獲利因子 PF 最高</option>
+                <option value="maxDdPct">最大回撤最小</option>
+                <option value="winRate">勝率最高</option>
+              </select>
             </div>
+          </div>
+          <div class="table-wrap">
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>名次</th>
+                  <th>商品組合</th>
+                  <th>商品數</th>
+                  <th>期末淨值</th>
+                  <th>總淨損益 (u / %)</th>
+                  <th>累計淨 R</th>
+                  <th>勝率</th>
+                  <th>獲利因子 PF</th>
+                  <th>最大回撤</th>
+                  <th>成交 / 跳過</th>
+                </tr>
+              </thead>
+              <tbody id="combos-tbody">
+                <tr><td colspan="10" class="empty-cell">點上方「🔀 排列組合排名」計算目前勾選商品的所有組合</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
 
-            <button type="button" id="ord-submit" class="tv-submit-btn is-buy">市價做多 BUY</button>
+        <!-- Tab 1: Closed Trades -->
+        <div id="pane-trades" class="table-wrap">
+          <table class="audit-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>商品</th>
+                <th>觸發策略</th>
+                <th>方向</th>
+                <th>手數</th>
+                <th>進場日期時間 → 出場時間（台灣）</th>
+                <th>進場價</th>
+                <th>SL / TP</th>
+                <th>出場價</th>
+                <th>出場原因</th>
+                <th>淨損益 (u / R)</th>
+                <th>平倉後淨值</th>
+              </tr>
+            </thead>
+            <tbody id="trades-tbody">
+              <tr><td colspan="12" class="empty-cell">正在模擬計算…</td></tr>
+            </tbody>
+          </table>
+        </div>
 
-            <div class="tv-quick-pos" id="rp-quick-pos" hidden>
-              <div class="tv-panel-head"><span>目前持倉快捷控制</span></div>
-              <div class="tv-quick-pos-btns">
-                <button type="button" id="qp-be" class="tv-btn tv-btn-xs">移至保本 BE</button>
-                <button type="button" id="qp-half" class="tv-btn tv-btn-xs">平倉 50%</button>
-                <button type="button" id="qp-close" class="tv-btn tv-btn-xs tv-btn-danger">全部平倉</button>
+        <!-- Tab 2: Daily PnL Breakdown -->
+        <div id="pane-daily" class="table-wrap" hidden>
+          <table class="audit-table">
+            <thead>
+              <tr>
+                <th>日期（台灣）</th>
+                <th>當日科學入選商品</th>
+                <th>成交筆數（勝 / 負）</th>
+                <th>當日勝率</th>
+                <th>當日淨 R</th>
+                <th>當日淨損益 (u)</th>
+                <th>當日報酬 (%)</th>
+                <th>當日收盤淨值</th>
+                <th>當日跳過</th>
+              </tr>
+            </thead>
+            <tbody id="daily-tbody"></tbody>
+          </table>
+        </div>
+
+        <!-- Tab 3: Skipped Signals -->
+        <div id="pane-skips" hidden>
+          <div id="skip-summary-bar" class="skip-summary-bar"></div>
+          <div class="table-wrap">
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>日期時間（台灣）</th>
+                  <th>商品</th>
+                  <th>策略</th>
+                  <th>方向</th>
+                  <th>參考進場 / SL</th>
+                  <th>跳過原因</th>
+                  <th>詳細數值</th>
+                </tr>
+              </thead>
+              <tbody id="skips-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Tab 3: MT5 Report Import -->
+        <div id="pane-mt5" class="mt5-import-box" hidden>
+          <div class="mt5-dropzone">
+            <div>
+              <strong>匯入你的 MT5 模擬倉 / 實盤歷史報表</strong>
+              <div id="mt5-import-status" class="muted" style="font-size:12px;margin-top:3px;">
+                在電腦版 MT5 下方「歷史」分頁按右鍵 →「報告」→「HTML」存檔後上傳，即可與系統理論模擬績效直接對照。
               </div>
             </div>
+            <label class="btn btn-primary" style="cursor:pointer;">
+              選擇 MT5 HTML / CSV 報表
+              <input id="mt5-file" type="file" accept=".html,.htm,.csv,.txt" hidden>
+            </label>
+          </div>
+          <div id="mt5-kpi-row" class="mt5-kpi-row" hidden></div>
+          <div class="table-wrap">
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>開倉時間</th>
+                  <th>商品</th>
+                  <th>方向</th>
+                  <th>手數</th>
+                  <th>價格</th>
+                  <th>實戰淨損益 (含佣金/隔夜費)</th>
+                </tr>
+              </thead>
+              <tbody id="mt5-tbody">
+                <tr><td colspan="6" class="empty-cell">尚未匯入 MT5 報表 — 在 MT5「歷史」分頁按右鍵 → 報告 → HTML 儲存後匯入即可比對實戰績效</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
-
-        <div class="tv-hotkeys-foot">
-          快捷鍵：<code>Space</code> 播放/暫停 · <code>←/→</code> 單步 · <code>J</code> 剪刀選起點 · <code>Esc</code> 十字線
-        </div>
-      </aside>
-    </div>
+      </section>
+    </main>
   </div>
-  <dialog id="rp-date-dialog" class="tv-date-dialog" aria-labelledby="rp-date-title">
-    <form id="rp-date-form">
-      <h2 id="rp-date-title">跳到覆盤日期</h2>
-      <label class="tv-field" for="rp-date-input">
-        <span>日期（與圖表時區相同）</span>
-        <input id="rp-date-input" type="date" required>
-      </label>
-      <p id="rp-date-range"></p>
-      <p>從所選日期的第一根可用 K 棒開始。遇休市會順延，並重置本次模擬帳戶的持倉、掛單與交易紀錄。</p>
-      <p id="rp-date-error" role="status" hidden></p>
-      <div class="tv-date-actions">
-        <button type="button" id="rp-date-cancel" class="tv-btn">取消</button>
-        <button type="submit" class="tv-btn tv-btn-accent">跳到日期並開始覆盤</button>
-      </div>
-    </form>
-  </dialog>
 </body>
 </html>
