@@ -7,7 +7,7 @@
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit4">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit4"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit5"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -31,7 +31,7 @@
       </div>
 
       <div class="top-group">
-        <button type="button" class="btn btn-preset is-active" data-preset="500u-demo" title="500u · 3% 風險 · 容忍 1.5x · 熔斷 10%">500u 模擬倉</button>
+        <button type="button" class="btn btn-preset is-active" data-preset="500u-demo" title="500u · 2% 風險 · 容忍 1.5x · 熔斷 8%">500u 模擬倉</button>
         <button type="button" class="btn btn-preset" data-preset="3000u-strict" title="3000u · 1% 風險 · 容忍 1.0x · 熔斷 5%">3000u 嚴格版</button>
         <button type="button" class="btn btn-preset" data-preset="100u-cent" title="100u 美分倉 · 1% 風險 · 最小 0.0001 手 · 熔斷 5%">100u 美分倉</button>
         <button type="button" class="btn btn-preset" data-preset="100u-std" title="100u 標準倉 · 5% 風險 · 容忍 1.5x · 熔斷 15%">100u 標準倉</button>
@@ -58,7 +58,7 @@
           <div id="product-check-group" class="product-check-group" aria-label="勾選參與模擬與排列組合的商品"></div>
           <div class="top-group">
             <button type="button" id="btn-select-all" class="btn btn-sm">全選 (6)</button>
-            <button type="button" id="btn-select-5" class="btn btn-sm">實盤 5 主力</button>
+            <button type="button" id="btn-select-5" class="btn btn-sm">實盤 3 主力</button>
             <button type="button" id="btn-rank-combos" class="btn btn-sm btn-primary" title="自動把目前勾選的所有商品跑完所有排列組合並排出績效名次">🔀 排列組合排名</button>
           </div>
         </div>
