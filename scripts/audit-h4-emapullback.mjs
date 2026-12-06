@@ -402,7 +402,7 @@ export function runH4EmaPullbackAudit(barsBySym, opts) {
       const lastBarBeforeRoll = firstRoll != null ? findLastBarBefore(bars, firstRoll, firstRoll - DAY) : null;
       let cause = '其他';
       if (lastBarBeforeRoll == null || (winStart != null && lastBarBeforeRoll < winStart)) {
-        cause = '提早收市/視窗無K棒';
+        cause = '平倉視窗無 M5 棒';
         causeEarlyClose++;
       } else if (lastBarBeforeRoll >= winStart) {
         cause = '視窗內有K棒但未平倉(待查邏輯)';
@@ -426,7 +426,7 @@ export function runH4EmaPullbackAudit(barsBySym, opts) {
     }
   }
 
-  console.log(`\n### 六-B、日切前平倉仍跨夜筆逐筆明細（三段合計 ${residualRows.length} 筆：提早收市/視窗無K棒 ${causeEarlyClose} 筆、邏輯異常 ${causeLogic} 筆、其他 ${causeOther} 筆）\n`);
+  console.log(`\n### 六-B、日切前平倉仍跨夜筆逐筆明細（三段合計 ${residualRows.length} 筆：平倉視窗無 M5 棒 ${causeEarlyClose} 筆、邏輯異常 ${causeLogic} 筆、其他 ${causeOther} 筆；是否為節假日提早收市需另對照券商交易日曆）\n`);
   if (residualRows.length === 0) {
     console.log(`- 三段皆無殘留跨夜筆數。\n`);
   } else {
@@ -469,10 +469,10 @@ export function runH4EmaPullbackAudit(barsBySym, opts) {
   const totO = aggTrades(h4Swap1x.R.trades);
   const totF = aggTrades(h4Flatten1x.R.trades);
 
-  console.log(`\n### 六-C、最近 180 天損益拆解：共有進場 vs 僅原出場 vs 提早釋放單槽新增\n`);
+  console.log(`\n### 六-C、最近 180 天損益拆解：相同進場訊號 vs 僅原出場 vs 提早釋放單槽新增\n`);
   console.log(`| 進場分群 | 筆數 | 原出場 扣費前 / 隔夜費 / 淨損益 | 日切前平倉 扣費前 / 隔夜費 / 淨損益 | 淨損益差額 (平倉 − 原出場) |`);
   console.log(`|---|---:|---:|---:|---:|`);
-  console.log(`| 1. 兩模式共有進場（純比較提早出場 vs 省隔夜費） | ${cO.n} | ${fmtUsd(cO.pre)} / ${fmtUsd(cO.sw)} / ${fmtUsd(cO.net)} | ${fmtUsd(cF.pre)} / ${fmtUsd(cF.sw)} / ${fmtUsd(cF.net)} | ${fmtUsd(cF.net - cO.net)} |`);
+  console.log(`| 1. 相同進場訊號的淨損益對照（含各自淨值手數與出場差異） | ${cO.n} | ${fmtUsd(cO.pre)} / ${fmtUsd(cO.sw)} / ${fmtUsd(cO.net)} | ${fmtUsd(cF.pre)} / ${fmtUsd(cF.sw)} / ${fmtUsd(cF.net)} | ${fmtUsd(cF.net - cO.net)} |`);
   console.log(`| 2. 僅原出場成交（日切禁開或單槽佔用差異） | ${oOnly.n} | ${fmtUsd(oOnly.pre)} / ${fmtUsd(oOnly.sw)} / ${fmtUsd(oOnly.net)} | — | ${fmtUsd(-oOnly.net)} |`);
   console.log(`| 3. 僅日切前平倉新增（提早空出單槽所多做） | ${fOnly.n} | — | ${fmtUsd(fOnly.pre)} / ${fmtUsd(fOnly.sw)} / ${fmtUsd(fOnly.net)} | ${fmtUsd(fOnly.net)} |`);
   console.log(`| **最近 180 天已平倉合計（對帳驗證）** | **${totO.n} → ${totF.n}** | **${fmtUsd(totO.pre)} / ${fmtUsd(totO.sw)} / ${fmtUsd(totO.net)}** | **${fmtUsd(totF.pre)} / ${fmtUsd(totF.sw)} / ${fmtUsd(totF.net)}** | **${fmtUsd(totF.net - totO.net)}** |`);
