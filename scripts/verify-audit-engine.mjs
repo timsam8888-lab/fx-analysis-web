@@ -698,6 +698,76 @@ function testOvernightSwapAccounting() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Test 9: MT5 pct_current Swap Mode (BTC) & Pre-Rollover Flatten / Blackout
+// ---------------------------------------------------------------------------
+function testPctCurrentSwapAndPreRolloverFlatten() {
+  // Wed 2026-12-02 20:00Z -> Thu 01:00Z (60 M5 bars, crosses 20:55Z flatten & 22:00Z rollover)
+  const startW = Math.floor(Date.UTC(2026, 11, 2, 20, 0, 0) / 1000);
+  const btcBars = [];
+  for (let i = 0; i < 60; i++) {
+    const t = startW + i * STEP;
+    btcBars.push([t, 90000, 90050, 89950, 90000, 100]);
+  }
+  const entryT1 = btcBars[2][0];  // 20:10Z (before 20:55Z flatten window)
+  const entryT2 = btcBars[18][0]; // 21:30Z (inside 20:55Z..22:00Z blackout window)
+  const customSig = new Map([
+    [entryT1, { id: 'H4_emaPullback', i: 1, side: 1, stop: 89000, entryIdx: 2, entryTime: entryT1, stratName: 'H4 EMA20 順勢回踩' }],
+    [entryT2, { id: 'H4_emaPullback', i: 17, side: 1, stop: 89000, entryIdx: 18, entryTime: entryT2, stratName: 'H4 EMA20 順勢回踩' }],
+  ]);
+  const combo = {
+    symbol: 'BTCUSD',
+    pair: 'BTC/USD',
+    strategies: ['H4_emaPullback'],
+    rr: 2,
+    digits: 2,
+    maxHoldMin: 240,
+    customSignals: customSig,
+  };
+  const btcSwap = {
+    BTCUSD: { mode: 'pct_current', longAnnualPct: -15.5, shortAnnualPct: 2.0, daysPerYear: 360, is24x7: true, tripleSwapUtcDay: null },
+  };
+  const baseP = {
+    ...DEFAULT_PARAMS,
+    capital: 3000,
+    riskPct: 1.0,
+    maxTotalOpenRiskPct: 1.0,
+    maxOpenPos: 1,
+    maxLot: 0.01,
+    feePer01: 0,
+    slipBps: 0,
+    wfEnable: false,
+    swapRatesBySymbol: btcSwap,
+    brokerRolloverUtcHour: 22,
+  };
+  const ctx = { rawBarsBySymbol: new Map([['BTCUSD', btcBars]]), windowStart: startW, end: startW + 60 * STEP };
+
+  // 1. Original exit crosses 22:00Z -> charges 1 day pct_current swap = 90000 * 1 * (-0.155) / 360 * 0.01 = -0.3875 USD
+  const resOrig = simulatePortfolio([combo], baseP, ctx);
+  assert.equal(resOrig.trades.length, 1);
+  assert.equal(resOrig.trades[0].overnights, 1);
+  const expectedBtcSwap = 90000 * (-0.155 / 360) * 0.01;
+  assert.ok(Math.abs(resOrig.trades[0].swapUsd - expectedBtcSwap) < 1e-9, `Expected BTC pct_current swap ${expectedBtcSwap}, got ${resOrig.trades[0].swapUsd}`);
+  assert.equal(resOrig.signalReconciled, true);
+
+  // 2. Flatten 65m before rollover (20:55Z) -> closes trade 1 at 20:55Z with 0 overnights & $0 swap, blocks entryT2 at 21:30Z
+  const resFlat = simulatePortfolio([combo], { ...baseP, flattenBeforeRolloverMin: 65 }, ctx);
+  assert.equal(resFlat.trades.length, 1);
+  assert.equal(resFlat.trades[0].reason, '日切前平倉');
+  assert.equal(resFlat.trades[0].overnights, 0);
+  assert.equal(resFlat.trades[0].swapUsd, 0);
+  assert.equal(resFlat.skips.filter(s => s.category === '日切前禁開倉').length, 1);
+  assert.equal(resFlat.signalReconciled, true);
+
+  console.log('✅ Test 9 PASS (MT5 pct_current Swap & Pre-Rollover Flatten/Blackout):', {
+    origBtcSwapUsd: resOrig.trades[0].swapUsd.toFixed(4),
+    flatReason: resFlat.trades[0].reason,
+    flatOvernights: resFlat.trades[0].overnights,
+    flatSwapUsd: resFlat.trades[0].swapUsd.toFixed(2),
+    preRolloverBlackoutSkips: resFlat.skips.filter(s => s.category === '日切前禁開倉').length,
+  });
+}
+
 test1000uDrawdownAcceptance();
 testMidnightOpenExitCausality();
 testPrefixInvariance();
@@ -707,4 +777,5 @@ testRiskBudgetCapAndGapTracking();
 testSameSymbolMultiCombo();
 testHtfCausalityAndCustomMaxHold();
 testOvernightSwapAccounting();
+testPctCurrentSwapAndPreRolloverFlatten();
 console.log('\n🎉 ALL AUDIT ENGINE ACCEPTANCE TESTS PASSED!');

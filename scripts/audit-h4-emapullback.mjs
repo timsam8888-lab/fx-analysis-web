@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   DAY, STEP, TZ_OFFSET_SEC,
   normalizeRows,
@@ -7,6 +8,9 @@ import {
   simulatePortfolio,
 } from '../replay-audit-engine.mjs';
 import { buildHtfSignalMaps } from './analyze-htf-portfolio.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_PRO_SWAP_PATH = path.resolve(__dirname, '../broker-swap-pro.json');
 
 const FILE_ALIASES = {
   XAUUSD: [/xau/i, /gold/i],
@@ -31,20 +35,7 @@ const DIGITS_BY_SYM = {
   BRUSD: 3, XAUUSD: 2, XAGUSD: 3, XTIUSD: 3, XNGUSD: 4, BTCUSD: 2,
 };
 
-/**
- * Typical retail MT5 CFD overnight swap reference (USD per 1.00 standard lot per swap-day).
- * Negative = financing charge; positive = credit.
- * Non-BTC commodities carry 3x rollover on Wednesday 22:00 UTC (00:00 UTC+2); BTC is 24/7 1x daily.
- * Replace with exact broker Contract Specification via --swap-json <path> before freezing live spec.
- */
-export const DEFAULT_SWAP_SPECS = {
-  XAUUSD: { longUsdPerLotDay: -45.0, shortUsdPerLotDay: 15.0,  is24x7: false, tripleSwapUtcDay: 3, note: '黃金 ~100oz 典型多付空收' },
-  XAGUSD: { longUsdPerLotDay: -30.0, shortUsdPerLotDay: -5.0,  is24x7: false, tripleSwapUtcDay: 3, note: '白銀 ~5000oz 典型雙向扣費' },
-  BRUSD:  { longUsdPerLotDay: -18.0, shortUsdPerLotDay: -12.0, is24x7: false, tripleSwapUtcDay: 3, note: '布蘭特 ~1000bbl 典型現貨油扣費' },
-  XTIUSD: { longUsdPerLotDay: -18.0, shortUsdPerLotDay: -12.0, is24x7: false, tripleSwapUtcDay: 3, note: 'WTI ~1000bbl 典型現貨油扣費' },
-  XNGUSD: { longUsdPerLotDay: -15.0, shortUsdPerLotDay: -10.0, is24x7: false, tripleSwapUtcDay: 3, note: '天然氣 ~10000MMBtu 典型雙向扣費' },
-  BTCUSD: { longUsdPerLotDay: -45.0, shortUsdPerLotDay: -45.0, is24x7: true,  tripleSwapUtcDay: null, note: 'BTC ~1BTC CFD 年化~18% 每日計費' },
-};
+export const DEFAULT_SWAP_SPECS = JSON.parse(fs.readFileSync(DEFAULT_PRO_SWAP_PATH, 'utf8'));
 
 function parseArgs(argv) {
   const out = {
@@ -60,6 +51,7 @@ function parseArgs(argv) {
     m5MaxHoldMin: 240,
     h4MaxHoldMin: 120 * 60,
     dailyLossPct: 5.0,
+    flattenBeforeMin: 65, // 65m before 22:00 UTC -> 20:55 UTC (22:55 UTC+2), before commodity daily break & rollover
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -73,6 +65,7 @@ function parseArgs(argv) {
     else if (a === '--fee') out.feePer01 = Number(argv[++i]);
     else if (a === '--slip') out.slipBps = Number(argv[++i]);
     else if (a === '--daily-loss') out.dailyLossPct = Number(argv[++i]);
+    else if (a === '--flatten-before-min') out.flattenBeforeMin = Number(argv[++i]);
   }
   return out;
 }
@@ -117,24 +110,29 @@ function loadAllCsvBars(csvDir, offsetHours) {
 
 function scaleSwapSpecs(specs, mult) {
   const out = {};
-  for (const [sym, s] of Object.entries(specs)) {
+  for (const sym of SYMBOLS) {
+    const s = specs[sym];
+    if (!s) continue;
     out[sym] = {
       ...s,
-      longUsdPerLotDay: (s.longUsdPerLotDay || 0) * mult,
-      shortUsdPerLotDay: (s.shortUsdPerLotDay || 0) * mult,
+      longUsdPerLotDay: s.longUsdPerLotDay != null ? s.longUsdPerLotDay * mult : undefined,
+      shortUsdPerLotDay: s.shortUsdPerLotDay != null ? s.shortUsdPerLotDay * mult : undefined,
+      longAnnualPct: s.longAnnualPct != null ? s.longAnnualPct * mult : undefined,
+      shortAnnualPct: s.shortAnnualPct != null ? s.shortAnnualPct * mult : undefined,
     };
   }
   return out;
 }
 
 function summarizeSkips(skips) {
-  let minLot = 0, budget = 0, posCap = 0;
+  let minLot = 0, budget = 0, posCap = 0, preRollover = 0;
   for (const s of skips) {
     if (s.category === '最小手數風險超標') minLot++;
     else if (s.category === '總風險額度不足') budget++;
     else if (s.category === '同商品持倉中' || s.category === '達最大同時持倉') posCap++;
+    else if (s.category === '日切前禁開倉') preRollover++;
   }
-  return { minLot, budget, posCap };
+  return { minLot, budget, posCap, preRollover };
 }
 
 export function runH4EmaPullbackAudit(barsBySym, opts) {
@@ -142,7 +140,7 @@ export function runH4EmaPullbackAudit(barsBySym, opts) {
   const soloTradeCache = new Map();
 
   let swapSpecs = DEFAULT_SWAP_SPECS;
-  let swapSource = '內建典型零售 MT5 CFD 參考值（正式凍結前請改用 --swap-json 帶入實盤券商規格）';
+  let swapSource = '實盤 MT5 Pro 帳戶商品規格（broker-swap-pro.json）';
   if (opts.swapJson) {
     const raw = JSON.parse(fs.readFileSync(opts.swapJson, 'utf8'));
     swapSpecs = { ...DEFAULT_SWAP_SPECS };
@@ -198,7 +196,7 @@ export function runH4EmaPullbackAudit(barsBySym, opts) {
 
   let reconcileTotal = 0;
   let reconcileFail = 0;
-  const runOne = (combos, days, riskPct, swapRatesBySymbol) => {
+  const runOne = (combos, days, riskPct, swapRatesBySymbol, flattenBeforeRolloverMin = 0) => {
     const p = {
       days: Math.ceil(days),
       capital: opts.capital,
@@ -222,6 +220,7 @@ export function runH4EmaPullbackAudit(barsBySym, opts) {
       wfTopK: 3,
       swapRatesBySymbol,
       brokerRolloverUtcHour: rolloverUtcHour,
+      flattenBeforeRolloverMin,
     };
     return (windowStart, end) => {
       const res = simulatePortfolio(combos, p, {
@@ -238,10 +237,10 @@ export function runH4EmaPullbackAudit(barsBySym, opts) {
     };
   };
 
-  const run3 = (combos6, combos5, riskPct, swapRates) => ({
-    E: runOne(combos6, earlyDays, riskPct, swapRates)(earlierStart, earlierEnd),
-    R: runOne(combos6, opts.recent, riskPct, swapRates)(recentStart, recentEnd),
-    P5: hasEarly5 ? runOne(combos5, early5Days, riskPct, swapRates)(early5Start, early5End) : null,
+  const run3 = (combos6, combos5, riskPct, swapRates, flattenBeforeMin = 0) => ({
+    E: runOne(combos6, earlyDays, riskPct, swapRates, flattenBeforeMin)(earlierStart, earlierEnd),
+    R: runOne(combos6, opts.recent, riskPct, swapRates, flattenBeforeMin)(recentStart, recentEnd),
+    P5: hasEarly5 ? runOne(combos5, early5Days, riskPct, swapRates, flattenBeforeMin)(early5Start, early5End) : null,
   });
 
   const b1 = run3([anchorM5], [anchorM5], 1.0, null);
@@ -249,23 +248,34 @@ export function runH4EmaPullbackAudit(barsBySym, opts) {
   const h4NoSwap = run3(h4Combos6, h4Combos5, 1.0, null);
   const h4Swap1x = run3(h4Combos6, h4Combos5, 1.0, swapSpecs);
   const h4Swap2x = run3(h4Combos6, h4Combos5, 1.0, scaleSwapSpecs(swapSpecs, 2.0));
+  const h4Flatten1x = run3(h4Combos6, h4Combos5, 1.0, swapSpecs, opts.flattenBeforeMin);
+
+  const flattenUtcMin = ((rolloverUtcHour * 60 - opts.flattenBeforeMin) % 1440 + 1440) % 1440;
+  const flattenUtcStr = `${String(Math.floor(flattenUtcMin / 60)).padStart(2, '0')}:${String(flattenUtcMin % 60).padStart(2, '0')} UTC`;
+  const flattenBrokerMin = (flattenUtcMin + opts.offset * 60) % 1440;
+  const flattenBrokerStr = `${String(Math.floor(flattenBrokerMin / 60)).padStart(2, '0')}:${String(flattenBrokerMin % 60).padStart(2, '0')} UTC+${opts.offset}`;
 
   // Print Report
-  console.log(`\n## 純 H4 \`emaPullback\` 1% 單槽 — 逐商品貢獻與隔夜費重算審計報告\n`);
-  console.log(`- **候選規格**：6 商品（早期段 5 商品不含 BTC）純 H4 \`emaPullback\`（EMA20/50 同向＋EMA50 5 根斜率＋回踩收盤站回，停損 1.5×ATR14，固定 1:2.0，最長持倉 120h），起始 \`${opts.capital}u\` 標準倉、\`0.01\` 手、\`1.0%\` 單槽（\`maxOpenPos=1\`）、含成本總風險上限 \`≤ ${opts.maxRiskPct.toFixed(2)}%\`。`);
-  console.log(`- **隔夜費口徑**：${swapSource}；券商日切 \`UTC+${opts.offset}\` 午夜（\`${String(rolloverUtcHour).padStart(2, '0')}:00 UTC\`），非 BTC 商品週三三倍計費、週末不重複計費，BTC 每日 1× 計費。`);
+  console.log(`\n## 純 H4 \`emaPullback\` 1% 單槽 — Pro 實盤隔夜費與日切前平倉對照審計報告\n`);
+  console.log(`- **候選規格**：6 商品（早期段 5 商品不含 BTC）純 H4 \`emaPullback\`（EMA20/50 同向＋EMA50 5 根斜率＋回踩收盤站回，停損 1.5×ATR14，固定 1:2.0，原出場最長持倉 120h），起始 \`${opts.capital}u\` Pro 標準倉、\`0.01\` 手、\`1.0%\` 單槽（\`maxOpenPos=1\`）、含成本總風險上限 \`≤ ${opts.maxRiskPct.toFixed(2)}%\`。`);
+  console.log(`- **帳戶風控參數（獨立顯示）**：單日虧損熔斷線 \`-${opts.dailyLossPct.toFixed(1)}%\`（帳戶風控機制，非凍結滾動報酬門檻）。`);
+  console.log(`- **隔夜費口徑**：${swapSource}；券商日切 \`UTC+${opts.offset}\` 午夜（\`${String(rolloverUtcHour).padStart(2, '0')}:00 UTC\`），非 BTC 商品週三三倍計費、週末不重複計費，BTC 24/7 每日 1× 計費。`);
+  console.log(`- **日切前平倉對照口徑**：在日切前 \`${opts.flattenBeforeMin}\` 分鐘起（\`${flattenUtcStr}\` = 券商 \`${flattenBrokerStr}\`，位於大宗商品日維休盤與午夜日切之前）對持倉於 K 棒開盤平倉（\`日切前平倉\`），同視窗內不再新開倉（\`日切前禁開倉\`）。`);
   console.log(`- **三段期間**：較早段 \`${fmtTw(earlierStart)}\` ～ \`${fmtTw(earlierEnd)}\`（${earlyDays.toFixed(1)} 天）｜ 最近段 \`${fmtTw(recentStart)}\` ～ \`${fmtTw(recentEnd)}\`（${opts.recent} 天）${hasEarly5 ? `｜ 5 商品早期段 \`${fmtTw(early5Start)}\` ～ \`${fmtTw(early5End)}\`（${early5Days.toFixed(1)} 天）` : ''}\n`);
 
-  console.log(`### 一、隔夜費參數表（USD / 1.00 標準手 / 每日）\n`);
-  console.log(`| 商品 | 多單隔夜費 (u/手/日) | 空單隔夜費 (u/手/日) | 週三三倍 | 說明 |`);
-  console.log(`|---|---:|---:|---|---|`);
+  console.log(`### 一、隔夜費參數表（Pro 實盤商品規格）\n`);
+  console.log(`| 商品 | 計費模式 | 多單隔夜利息 | 空單隔夜利息 | 週三三倍 | 說明 |`);
+  console.log(`|---|---|---:|---:|---|---|`);
   for (const sym of SYMBOLS) {
     const s = swapSpecs[sym];
-    console.log(`| ${PAIR_BY_SYM[sym]} (\`${sym}\`) | ${s.longUsdPerLotDay.toFixed(2)} | ${s.shortUsdPerLotDay.toFixed(2)} | ${s.tripleSwapUtcDay === 3 ? '是 (3×)' : '否 (24/7 1×)'} | ${s.note || '自訂'} |`);
+    const modeLbl = s.mode === 'pct_current' ? '按百分比(當前價/360)' : '點模式(u/手/日)';
+    const longLbl = s.mode === 'pct_current' ? `${s.longAnnualPct >= 0 ? '+' : ''}${s.longAnnualPct.toFixed(2)}%/年` : `${s.longUsdPerLotDay >= 0 ? '+' : ''}${s.longUsdPerLotDay.toFixed(3)}u`;
+    const shortLbl = s.mode === 'pct_current' ? `${s.shortAnnualPct >= 0 ? '+' : ''}${s.shortAnnualPct.toFixed(2)}%/年` : `${s.shortUsdPerLotDay >= 0 ? '+' : ''}${s.shortUsdPerLotDay.toFixed(3)}u`;
+    console.log(`| ${PAIR_BY_SYM[sym]} (\`${sym}\`) | ${modeLbl} | ${longLbl} | ${shortLbl} | ${s.tripleSwapUtcDay === 3 ? '是 (3×)' : '否 (24/7 1×)'} | ${s.note || '自訂'} |`);
   }
 
-  console.log(`\n### 二、三段總覽對照（並列布蘭特 M5 1%／0.5% 留空與最差 7／30／90 天）\n`);
-  console.log(`| 配置 | 較早 報酬/收盤DD(壓力) | 較早 最差7/30/90天 | 最近 報酬/收盤DD(壓力) | 最近 最差7/30/90天 | 5商品早期 報酬/收盤DD(壓力) | 5早 最差7/30/90天 | 累計隔夜費 [早；近；5早] | 跨夜筆/計費日 [早；近；5早] |`);
+  console.log(`\n### 二、三段總覽對照（並列布蘭特 M5 1%／0.5% 留空、Pro 實盤隔夜費與日切前平倉）\n`);
+  console.log(`| 配置 | 較早 報酬/收盤DD(壓力) | 較早 最差7/30/90天 | 最近 報酬/收盤DD(壓力) | 最近 最差7/30/90天 | 5商品早期 報酬/收盤DD(壓力) | 5早 最差7/30/90天 | 累計隔夜費 [早；近；5早] | 成交/跨夜筆/計費日 [早；近；5早] |`);
   console.log(`|---|---:|---:|---:|---:|---:|---:|---|---|`);
 
   const fmtCellRet = r => r ? `${fmtPct(r.returnPct)} / ${fmtDd(r.maxDdPct)} (${fmtDd(r.stressMaxDdPct)})` : '—';
@@ -279,20 +289,21 @@ export function runH4EmaPullbackAudit(barsBySym, opts) {
     const sR = bundle.R.totalSwapUsd + bundle.R.openSwapUsd;
     const s5 = bundle.P5 ? bundle.P5.totalSwapUsd + bundle.P5.openSwapUsd : null;
     const swapStr = `${fmtUsd(sE)} ； ${fmtUsd(sR)} ； ${s5 != null ? fmtUsd(s5) : '—'}`;
-    const ovStr = `${bundle.E.totalOvernightTrades}/${bundle.E.totalSwapDays}d ； ${bundle.R.totalOvernightTrades}/${bundle.R.totalSwapDays}d ； ${bundle.P5 ? `${bundle.P5.totalOvernightTrades}/${bundle.P5.totalSwapDays}d` : '—'}`;
+    const ovStr = `${bundle.E.trades.length}/${bundle.E.totalOvernightTrades}/${bundle.E.totalSwapDays}d ； ${bundle.R.trades.length}/${bundle.R.totalOvernightTrades}/${bundle.R.totalSwapDays}d ； ${bundle.P5 ? `${bundle.P5.trades.length}/${bundle.P5.totalOvernightTrades}/${bundle.P5.totalSwapDays}d` : '—'}`;
     console.log(`| ${label} | ${fmtCellRet(bundle.E)} | ${fmtCellW(bundle.E)} | ${fmtCellRet(bundle.R)} | ${fmtCellW(bundle.R)} | ${fmtCellRet(bundle.P5)} | ${fmtCellW(bundle.P5)} | ${swapStr} | ${ovStr} |`);
   };
 
   fmtRow('📌 基準1：布蘭特 M5 1.0%', b1);
   fmtRow('📌 基準2：布蘭特 M5 0.5% 留空', b05);
-  fmtRow('純 H4 `emaPullback` 1%（無隔夜費）', h4NoSwap);
-  fmtRow('純 H4 `emaPullback` 1%（1× 隔夜費）', h4Swap1x);
-  fmtRow('純 H4 `emaPullback` 1%（2× 壓力費）', h4Swap2x);
+  fmtRow('純 H4 `emaPullback` 1%（原出場 · 無隔夜費）', h4NoSwap);
+  fmtRow('純 H4 `emaPullback` 1%（原出場 · Pro 1× 實盤隔夜費）', h4Swap1x);
+  fmtRow('純 H4 `emaPullback` 1%（原出場 · 2× 壓力費）', h4Swap2x);
+  fmtRow(`純 H4 \`emaPullback\` 1%（日切前 ${opts.flattenBeforeMin}m 平倉 · Pro 1×）`, h4Flatten1x);
 
   // Per-product breakdown for each period (reconciled strictly on the 1x trade batch: preNet + swUsd === postNet)
   const printBreakdown = (title, res1x, syms) => {
     if (!res1x) return;
-    console.log(`\n### ${title}（1× 隔夜費同批成交對帳 · 已平倉 ${res1x.trades.length} 筆、期末持有 ${res1x.openCount} 筆、扣費後已實現 ${fmtUsd(res1x.realizedNetUsd)}）\n`);
+    console.log(`\n### ${title}（Pro 1× 隔夜費同批成交對帳 · 已平倉 ${res1x.trades.length} 筆、期末持有 ${res1x.openCount} 筆、扣費後已實現 ${fmtUsd(res1x.realizedNetUsd)}）\n`);
     console.log(`| 商品 | 成交筆 (多/空) | 勝率 | 跨夜筆 / 計費天數 | 均持倉(h) | 扣隔夜費前損益 | 1× 隔夜費 | 扣隔夜費後淨損益 | 跳過(手數/額度/持倉) |`);
     console.log(`|---|---:|---:|---:|---:|---:|---:|---:|---|`);
     let totTrades = 0, totLongs = 0, totShorts = 0, totWins = 0, totOv = 0, totSwDays = 0, totHoldMin = 0;
@@ -331,57 +342,69 @@ export function runH4EmaPullbackAudit(barsBySym, opts) {
     }
   };
 
-  printBreakdown('三、逐商品拆解 — 較早 6 商品段', h4Swap1x.E, SYMBOLS);
-  printBreakdown('四、逐商品拆解 — 最近 180 天段', h4Swap1x.R, SYMBOLS);
+  printBreakdown('三、逐商品拆解（原出場）— 較早 6 商品段', h4Swap1x.E, SYMBOLS);
+  printBreakdown('四、逐商品拆解（原出場）— 最近 180 天段', h4Swap1x.R, SYMBOLS);
   if (hasEarly5) {
-    printBreakdown('五、逐商品拆解 — 5 商品早期段（不含 BTC）', h4Swap1x.P5, NON_BTC_SYMBOLS);
+    printBreakdown('五、逐商品拆解（原出場）— 5 商品早期段（不含 BTC）', h4Swap1x.P5, NON_BTC_SYMBOLS);
   }
 
-  // Freeze readiness verdict (including user's rolling 7 / 30 / 90d worst-window gates)
-  const periods = [
-    { name: '較早段', r1x: h4Swap1x.E, r0x: h4NoSwap.E, b05: b05.E },
-    { name: '最近段', r1x: h4Swap1x.R, r0x: h4NoSwap.R, b05: b05.R },
-    ...(hasEarly5 ? [{ name: '5商品早期段', r1x: h4Swap1x.P5, r0x: h4NoSwap.P5, b05: b05.P5 }] : []),
+  // Section 6: Intraday Pre-Rollover Flatten vs Original Exit Direct Comparison
+  const periodList = [
+    { name: '較早 6 商品段', orig: h4Swap1x.E, flat: h4Flatten1x.E, b05: b05.E },
+    { name: '最近 180 天段', orig: h4Swap1x.R, flat: h4Flatten1x.R, b05: b05.R },
+    ...(hasEarly5 ? [{ name: '5 商品早期段', orig: h4Swap1x.P5, flat: h4Flatten1x.P5, b05: b05.P5 }] : []),
   ];
 
-  const getWorst = (res, idx) => res?.rollingWindows?.[idx]?.worst ?? null;
-  const checkWindowGate = (idx, minPct) => {
-    const failed = [];
-    for (const p of periods) {
-      const w = getWorst(p.r1x, idx);
-      if (w == null || w < minPct - 1e-9) failed.push(`${p.name} ${fmtPct(w, 1)}`);
+  console.log(`\n### 六、日切前平倉（${flattenUtcStr} / ${flattenBrokerStr}）vs 原出場對照（同一批 H4 訊號 · 3000u Pro 1% 單槽）\n`);
+  console.log(`| 期間 | 模式 | 實際成交筆 | 日切前平倉 / 禁開倉 | 仍跨夜筆 / 計費日 | 累計隔夜費 | 扣費後淨報酬 | 收盤最大回撤 | 最差 7 / 30 / 90 天 |`);
+  console.log(`|---|---|---:|---:|---:|---:|---:|---:|---:|`);
+  for (const p of periodList) {
+    for (const [mLbl, r] of [['原出場 (120h)', p.orig], [`日切前平倉 (-${opts.flattenBeforeMin}m)`, p.flat]]) {
+      const flatClosed = r.trades.filter(t => t.reason === '日切前平倉').length;
+      const flatBlocked = summarizeSkips(r.skips).preRollover;
+      const swTotal = r.totalSwapUsd + r.openSwapUsd;
+      console.log(`| ${p.name} | ${mLbl} | ${r.trades.length} | ${flatClosed} / ${flatBlocked} | ${r.totalOvernightTrades} / ${r.totalSwapDays}d | ${fmtUsd(swTotal)} | ${fmtPct(r.returnPct)} | ${fmtDd(r.maxDdPct)} | ${fmtCellW(r)} |`);
     }
-    return { pass: failed.length === 0, failed };
+  }
+
+  // Section 7: Freeze readiness verdict (strict 7 / 30 / 90d >= 0.0% gates)
+  const getWorst = (res, idx) => res?.rollingWindows?.[idx]?.worst ?? null;
+  const evalGates = (key) => {
+    const checkWin = (idx, minPct) => {
+      const failed = [];
+      for (const p of periodList) {
+        const w = getWorst(p[key], idx);
+        if (w == null || w < minPct - 1e-9) failed.push(`${p.name} ${fmtPct(w, 1)}`);
+      }
+      return { pass: failed.length === 0, failed };
+    };
+    const all3Pos = periodList.every(p => p[key].returnPct > 0);
+    const all3DdBelow05 = periodList.every(p => p[key].maxDdPct < p.b05.maxDdPct);
+    const g7 = checkWin(0, 0.0);
+    const g30 = checkWin(1, 0.0);
+    const g90 = checkWin(2, 0.0);
+    const ready = all3Pos && all3DdBelow05 && g7.pass && g30.pass && g90.pass;
+    return { all3Pos, all3DdBelow05, g7, g30, g90, ready };
   };
 
-  const all3Pos1x = periods.every(p => p.r1x.returnPct > 0);
-  const all3DdBelow05 = periods.every(p => p.r1x.maxDdPct < p.b05.maxDdPct);
-  const all3Pos2x = h4Swap2x.E.returnPct > 0 && h4Swap2x.R.returnPct > 0 && (!h4Swap2x.P5 || h4Swap2x.P5.returnPct > 0);
-  const gate7d = checkWindowGate(0, -5.0);
-  const gate30d = checkWindowGate(1, 0.0);
-  const gate90d = checkWindowGate(2, 0.0);
-  const freezeReady = all3Pos1x && all3DdBelow05 && gate7d.pass && gate30d.pass && gate90d.pass;
+  const origGates = evalGates('orig');
+  const flatGates = evalGates('flat');
+  const fmtRolling = (key, idx) => periodList.map(p => `${p.name} ${fmtPct(getWorst(p[key], idx), 1)}`).join('、');
 
-  const fmtRollingSummary = idx => periods.map(p => `${p.name} ${fmtPct(getWorst(p.r1x, idx), 1)}`).join('、');
-
-  console.log(`\n### 六、凍結前門檻判定（含最差滾動 7／30／90 天檢核）\n`);
-  console.log(`- **1× 隔夜費後三段皆為正報酬**：${all3Pos1x ? '✅ 通過' : '❌ 未通過'}（${periods.map(p => `${p.name} ${fmtPct(p.r1x.returnPct)}`).join('、')}）`);
-  console.log(`- **1× 隔夜費後三段最大回撤皆低於布蘭特 0.5% 留空**：${all3DdBelow05 ? '✅ 通過' : '❌ 未通過'}（${periods.map(p => `${p.name} ${fmtDd(p.r1x.maxDdPct)} vs ${fmtDd(p.b05.maxDdPct)}`).join('、')}）`);
-  console.log(`- **1× 最差滾動 7 天（門檻 ≥ -5.0%）**：${gate7d.pass ? '✅ 通過' : `❌ 未通過（未達：${gate7d.failed.join('、')}）`}｜ 全段：${fmtRollingSummary(0)}`);
-  console.log(`- **1× 最差滾動 30 天（門檻 ≥ 0.0%）**：${gate30d.pass ? '✅ 通過' : `❌ 未通過（未達：${gate30d.failed.join('、')}）`}｜ 全段：${fmtRollingSummary(1)}`);
-  console.log(`- **1× 最差滾動 90 天（門檻 ≥ 0.0%）**：${gate90d.pass ? '✅ 通過' : `❌ 未通過（未達：${gate90d.failed.join('、')}）`}｜ 全段：${fmtRollingSummary(2)}`);
-  console.log(`- **2× 隔夜費壓力測試三段仍為正報酬**：${all3Pos2x ? '✅ 通過' : '❌ 未通過'}（較早 ${fmtPct(h4Swap2x.E.returnPct)}、最近 ${fmtPct(h4Swap2x.R.returnPct)}${h4Swap2x.P5 ? `、5早 ${fmtPct(h4Swap2x.P5.returnPct)}` : ''}）`);
-  console.log(`- **綜合判定**：${freezeReady ? '✅ 符合凍結門檻（請以實盤券商 --swap-json 複驗後凍結）' : '⏸️ 暫緩凍結（留在研究清單）'}`);
+  console.log(`\n### 七、凍結前門檻判定（7／30／90 天滾動報酬門檻一律 ≥ 0.0%）\n`);
+  console.log(`- **帳戶風控（獨立顯示）**：單日虧損熔斷線 \`-${opts.dailyLossPct.toFixed(1)}%\`（僅為單日停手保護，非凍結績效門檻）`);
+  console.log(`- **[原出場 · Pro 1×]** 三段皆正報酬：${origGates.all3Pos ? '✅ 通過' : '❌ 未通過'}（${periodList.map(p => `${p.name} ${fmtPct(p.orig.returnPct)}`).join('、')}）`);
+  console.log(`- **[原出場 · Pro 1×]** 三段回撤低於布蘭特 0.5%：${origGates.all3DdBelow05 ? '✅ 通過' : '❌ 未通過'}`);
+  console.log(`- **[原出場 · Pro 1×]** 最差 7 天（≥ 0.0%）：${origGates.g7.pass ? '✅ 通過' : `❌ 未通過（${origGates.g7.failed.join('、')}）`}｜ 全段：${fmtRolling('orig', 0)}`);
+  console.log(`- **[原出場 · Pro 1×]** 最差 30 天（≥ 0.0%）：${origGates.g30.pass ? '✅ 通過' : `❌ 未通過（${origGates.g30.failed.join('、')}）`}｜ 全段：${fmtRolling('orig', 1)}`);
+  console.log(`- **[原出場 · Pro 1×]** 最差 90 天（≥ 0.0%）：${origGates.g90.pass ? '✅ 通過' : `❌ 未通過（${origGates.g90.failed.join('、')}）`}｜ 全段：${fmtRolling('orig', 2)}`);
+  console.log(`- **[日切前平倉 · Pro 1×]** 三段皆正報酬：${flatGates.all3Pos ? '✅ 通過' : '❌ 未通過'}（${periodList.map(p => `${p.name} ${fmtPct(p.flat.returnPct)}`).join('、')}）｜ 最差 7/30/90 天達標：${flatGates.g7.pass && flatGates.g30.pass && flatGates.g90.pass ? '✅ 通過' : '❌ 未通過'}`);
+  console.log(`- **綜合判定**：原出場 ${origGates.ready ? '✅ 符合凍結門檻' : '⏸️ 暫緩凍結（留在研究清單）'} ｜ 日切前平倉 ${flatGates.ready ? '✅ 符合凍結門檻' : '⏸️ 暫緩凍結（留在研究清單）'}`);
   console.log(`- **全批次訊號對帳檢查**：共 ${reconcileTotal} 次模擬，通過 ${reconcileTotal - reconcileFail} 次，異常 ${reconcileFail} 次（raw = closed + open + skipped）\n`);
 
   return {
-    all3Pos1x,
-    all3DdBelow05,
-    all3Pos2x,
-    gate7dPass: gate7d.pass,
-    gate30dPass: gate30d.pass,
-    gate90dPass: gate90d.pass,
-    freezeReady,
+    origGates,
+    flatGates,
     reconcileTotal,
     reconcileFail,
   };
@@ -390,7 +413,7 @@ export function runH4EmaPullbackAudit(barsBySym, opts) {
 if (process.argv[1] && path.basename(process.argv[1]) === 'audit-h4-emapullback.mjs') {
   const opts = parseArgs(process.argv.slice(2));
   if (!opts.csvDir) {
-    console.log('用法: node scripts/audit-h4-emapullback.mjs --csv-dir <MT5_CSV目錄> [--swap-json <券商隔夜費JSON>] [--offset 2] [--capital 3000] [--warmup 30] [--recent 180]');
+    console.log('用法: node scripts/audit-h4-emapullback.mjs --csv-dir <MT5_CSV目錄> [--swap-json <券商隔夜費JSON>] [--flatten-before-min 65] [--offset 2] [--capital 3000] [--warmup 30] [--recent 180]');
     process.exit(0);
   }
   const barsBySym = loadAllCsvBars(opts.csvDir, opts.offset);

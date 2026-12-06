@@ -441,6 +441,17 @@ export function countSwapRollovers(entryTime, exitTime, opts = {}) {
   return { overnights, swapDays };
 }
 
+/**
+ * Returns true if timestamp `t` lies strictly inside the pre-rollover flatten/blackout window
+ * [rollover - flattenBeforeMin, rollover) for the broker's daily rollover hour (default 22:00 UTC).
+ */
+export function isInPreRolloverWindow(t, rolloverUtcHour = 22, flattenBeforeMin = 0) {
+  if (!(flattenBeforeMin > 0)) return false;
+  const offset = rolloverUtcHour * 3600;
+  const nextRollover = Math.floor((t - offset) / DAY) * DAY + offset + DAY;
+  return (nextRollover - t) <= flattenBeforeMin * 60;
+}
+
 export function simulatePortfolio(enabledCombos, p, ctx) {
   const {
     rawBarsBySymbol,
@@ -512,6 +523,9 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
   let totalSwapDays = 0;
   const swapRatesBySymbol = p.swapRatesBySymbol || null;
   const rolloverUtcHour = Number.isFinite(p.brokerRolloverUtcHour) ? p.brokerRolloverUtcHour : 22;
+  const flattenBeforeRolloverMin = Number.isFinite(p.flattenBeforeRolloverMin) && p.flattenBeforeRolloverMin > 0
+    ? p.flattenBeforeRolloverMin
+    : 0;
 
   // Chart MTM equity points (captures realized closes, daily closes, and intratrade MTM dips)
   const equityPoints = [{ time: windowStart, value: Number(p.capital.toFixed(2)) }];
@@ -535,7 +549,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     });
   }
 
-  function calcPositionSwap(pos, asOfSec) {
+  function calcPositionSwap(pos, asOfSec, refPrice = pos.lastPrice) {
     const spec = swapRatesBySymbol ? swapRatesBySymbol[pos.symbol] : null;
     const is24x7 = spec?.is24x7 ?? (PRODUCTS[pos.symbol]?.group === 'btc');
     const tripleSwapUtcDay = spec?.tripleSwapUtcDay === undefined ? (is24x7 ? null : 3) : spec.tripleSwapUtcDay;
@@ -545,7 +559,14 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
       tripleSwapUtcDay,
     });
     if (!spec || swapDays === 0) return { overnights, swapDays, swapUsd: 0 };
-    const ratePerLotDay = pos.side > 0 ? (spec.longUsdPerLotDay || 0) : (spec.shortUsdPerLotDay || 0);
+    let ratePerLotDay = 0;
+    if (spec.mode === 'pct_current') {
+      const annualPct = pos.side > 0 ? (spec.longAnnualPct || 0) : (spec.shortAnnualPct || 0);
+      const px = Number.isFinite(refPrice) && refPrice > 0 ? refPrice : pos.entry;
+      ratePerLotDay = px * pos.units * (annualPct / 100) / (spec.daysPerYear || 360);
+    } else {
+      ratePerLotDay = pos.side > 0 ? (spec.longUsdPerLotDay || 0) : (spec.shortUsdPerLotDay || 0);
+    }
     return { overnights, swapDays, swapUsd: ratePerLotDay * pos.lots * swapDays };
   }
 
@@ -566,7 +587,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     const gross = (px - pos.entry) * pos.side * pos.units * pos.lots;
     const comm = commissionPerLot * pos.lots;
     const slip = ((pos.entry + px) / 2) * slipRate * pos.units * pos.lots;
-    const swap = (swapRatesBySymbol && asOfSec != null) ? calcPositionSwap(pos, asOfSec).swapUsd : 0;
+    const swap = (swapRatesBySymbol && asOfSec != null) ? calcPositionSwap(pos, asOfSec, px).swapUsd : 0;
     return gross - comm - slip + swap;
   }
 
@@ -574,7 +595,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     const grossUsd = (exitPrice - pos.entry) * pos.side * pos.units * pos.lots;
     const commUsd = commissionPerLot * pos.lots;
     const slipUsd = ((pos.entry + exitPrice) / 2) * slipRate * pos.units * pos.lots;
-    const { overnights, swapDays, swapUsd } = calcPositionSwap(pos, exitTime);
+    const { overnights, swapDays, swapUsd } = calcPositionSwap(pos, exitTime, exitPrice);
     const netUsd = grossUsd - commUsd - slipUsd + swapUsd;
     const rMultiple = pos.plannedRiskUsd > 0 ? netUsd / pos.plannedRiskUsd : 0;
 
@@ -652,6 +673,9 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     } else if (pos.maxHoldTime > 0 && t >= pos.maxHoldTime) {
       exitPrice = open;
       reason = `${Math.round((pos.maxHoldMin ?? p.maxHoldMin) / 60)}h 時間平倉`;
+    } else if (flattenBeforeRolloverMin > 0 && isInPreRolloverWindow(t, rolloverUtcHour, flattenBeforeRolloverMin)) {
+      exitPrice = open;
+      reason = '日切前平倉';
     }
 
     if (exitPrice != null) {
@@ -829,6 +853,11 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
 
       if (dailyHalted) {
         recordSkip('單日虧損熔斷', `當日已達 -${p.dailyLossPct}% 停手線`);
+        continue;
+      }
+
+      if (flattenBeforeRolloverMin > 0 && isInPreRolloverWindow(t, rolloverUtcHour, flattenBeforeRolloverMin)) {
+        recordSkip('日切前禁開倉', `距離日切 ${String(rolloverUtcHour).padStart(2, '0')}:00 UTC 不足 ${flattenBeforeRolloverMin} 分`);
         continue;
       }
 
