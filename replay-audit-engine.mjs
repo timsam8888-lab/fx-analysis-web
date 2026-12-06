@@ -17,6 +17,34 @@ export function defaultFmtDateKey(sec) {
   return defaultDateKeyFmt.format(sec * 1000);
 }
 
+/**
+ * Shared MT5 M5 CSV parser (tab / semicolon / comma delimited) with broker UTC offset correction.
+ */
+export function parseMt5Csv(text, offsetHours = 2) {
+  const rows = [];
+  const lines = String(text || '').trim().split(/\r?\n/);
+  const header = lines[0] || '';
+  const sep = header.includes('\t') ? '\t' : header.includes(';') ? ';' : ',';
+  if (!/<DATE>|^date/i.test(header)) {
+    throw new Error('需要含 DATE、TIME、OHLC 欄位的 MT5 M5 CSV');
+  }
+  for (let i = 1; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    const [date, time, o, h, l, c, tick, vol] = line.split(sep);
+    if (!date || !time) continue;
+    const stamp = Date.parse(`${date.replace(/\./g, '-')}T${time}Z`) / 1000 - offsetHours * 3600;
+    const row = [stamp, Number(o), Number(h), Number(l), Number(c), Number(vol) || Number(tick) || 0];
+    if (Number.isInteger(row[0]) && row[0] % STEP === 0 &&
+        [row[1], row[2], row[3], row[4]].every(n => Number.isFinite(n) && n > 0)) {
+      rows.push(row);
+    }
+  }
+  const clean = normalizeRows(rows);
+  if (!clean.length) throw new Error('CSV 沒有有效的五分鐘 K 棒');
+  return clean;
+}
+
 function eventAffectsPair(ev, pair) {
   const p = String(pair || '').toUpperCase();
   if (p === 'XAU/USD' || p === 'XAG/USD') {
@@ -277,6 +305,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     soloTradeCache = new Map(),
     fmtDateKey = defaultFmtDateKey,
     snapshotTimes = null,
+    customDailyPicksByUtcDay = null,
   } = ctx;
 
   const commissionPerLot = p.feePer01 * 10;
@@ -513,7 +542,15 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
       dayKey = currentDay;
       dayStartEquity = Math.max(balance, curEqStart);
       dailyHalted = false;
-      if (p.wfEnable) {
+      if (customDailyPicksByUtcDay) {
+        const customSyms = customDailyPicksByUtcDay.get(currentDay) || [];
+        activeTodaySyms = new Set(customSyms);
+        dailyPicksByDate.set(
+          fmtDateKey(t),
+          customSyms.length ? customSyms.map(s => s.replace('USD', '')).join(' · ') : '⏸ 空手觀望'
+        );
+        dailyPicksByUtcDay.set(currentDay, [...customSyms]);
+      } else if (p.wfEnable) {
         const dayOpenUtc = currentDay * DAY;
         const { selected } = scoreWalkForwardPool(
           enabledCombos, dayOpenUtc, p, rawBarsBySymbol, signalCache, soloTradeCache
@@ -850,5 +887,106 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     rollingWindows,
     equityPoints: dedupEquity,
     snapshots,
+  };
+}
+
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function quantile(sorted, q) {
+  if (!sorted.length) return 0;
+  const pos = (sorted.length - 1) * q;
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  if (lo === hi) return sorted[lo];
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+
+/**
+ * Matched-Cardinality Random Selection Benchmark:
+ * For each UTC day d, samples the EXACT same number of products k_d that Walk-Forward
+ * selected on day d (and stays in cash when k_d === 0), using reproducible seeds.
+ */
+export function runMatchedRandomControl(enabledCombos, p, ctx, resOn, seedCount = 20) {
+  const allSyms = enabledCombos.map(c => c.symbol);
+  const runs = [];
+
+  for (let s = 1; s <= seedCount; s++) {
+    const rng = mulberry32(20261206 + s * 7919);
+    const customMap = new Map();
+    for (const [utcDay, pickedSyms] of resOn.dailyPicksByUtcDay) {
+      const k = pickedSyms.length;
+      if (k <= 0) {
+        customMap.set(utcDay, []);
+        continue;
+      }
+      if (k >= allSyms.length) {
+        customMap.set(utcDay, [...allSyms]);
+        continue;
+      }
+      // Fisher-Yates partial shuffle for uniform sampling without replacement
+      const pool = [...allSyms];
+      for (let i = 0; i < k; i++) {
+        const j = i + Math.floor(rng() * (pool.length - i));
+        [pool[i], pool[j]] = [pool[j], pool[i]];
+      }
+      customMap.set(utcDay, pool.slice(0, k));
+    }
+
+    const r = simulatePortfolio(enabledCombos, { ...p, wfEnable: true }, {
+      ...ctx,
+      customDailyPicksByUtcDay: customMap,
+    });
+    runs.push({
+      seed: s,
+      finalEquity: r.finalEquity,
+      returnPct: r.returnPct,
+      maxDdPct: r.maxDdPct,
+      stressMaxDdPct: r.stressMaxDdPct,
+      tradesCount: r.trades.length,
+      profitFactor: r.profitFactor,
+      netR: r.netR,
+      worst7d: r.rollingWindows[0]?.worst ?? null,
+    });
+  }
+
+  const sortNum = arr => [...arr].sort((a, b) => a - b);
+  const rets = sortNum(runs.map(r => r.returnPct));
+  const eqs = sortNum(runs.map(r => r.finalEquity));
+  const dds = sortNum(runs.map(r => r.maxDdPct));
+  const sdds = sortNum(runs.map(r => r.stressMaxDdPct));
+  const trs = sortNum(runs.map(r => r.tradesCount));
+  const pfs = sortNum(runs.map(r => (Number.isFinite(r.profitFactor) ? r.profitFactor : 99)));
+  const nrs = sortNum(runs.map(r => r.netR));
+
+  const beatRetCount = runs.filter(r => resOn.returnPct > r.returnPct).length;
+  const beatDdCount = runs.filter(r => resOn.maxDdPct < r.maxDdPct).length;
+
+  return {
+    seedCount,
+    runs,
+    beatRetCount,
+    beatDdCount,
+    medianEquity: quantile(eqs, 0.5),
+    medianRet: quantile(rets, 0.5),
+    minRet: rets[0],
+    maxRet: rets.at(-1),
+    medianDd: quantile(dds, 0.5),
+    minDd: dds[0],
+    maxDd: dds.at(-1),
+    medianStressDd: quantile(sdds, 0.5),
+    medianTrades: Math.round(quantile(trs, 0.5)),
+    minTrades: trs[0],
+    maxTrades: trs.at(-1),
+    medianPf: quantile(pfs, 0.5),
+    medianNetR: quantile(nrs, 0.5),
   };
 }

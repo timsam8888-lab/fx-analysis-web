@@ -4,7 +4,8 @@ import {
   getSoloTradeStream as engineSoloTradeStream,
   scoreWalkForwardPool as engineScoreWalkForwardPool,
   simulatePortfolio as engineSimulatePortfolio,
-} from './replay-audit-engine.mjs?v=20261206eng2';
+  runMatchedRandomControl as engineMatchedRandomControl,
+} from './replay-audit-engine.mjs?v=20261206eng3';
 import { readRecentReplayIndex, readRecentReplayRange } from './replay-recent.mjs?v=1';
 
 const LC = window.LightweightCharts;
@@ -802,25 +803,39 @@ function renderRotationAbComparison(p) {
 
   const pool = state.combos.filter(c => c.enabled);
   const targetCombos = pool.length ? pool : state.combos;
-  const resOn = simulatePortfolio(targetCombos, { ...p, wfEnable: true });
-  const resOff = simulatePortfolio(targetCombos, { ...p, wfEnable: false });
+  const ctx = {
+    rawBarsBySymbol: state.rawBarsBySymbol,
+    allCombos: state.combos,
+    macroEvents: state.macroEvents,
+    end: state.latestEnd,
+    windowStart: state.latestEnd - p.days * DAY,
+    signalCache: state.signalCache,
+    soloTradeCache: state.soloTradeCache,
+    fmtDateKey,
+  };
+  const resOn = engineSimulatePortfolio(targetCombos, { ...p, wfEnable: true }, ctx);
+  const resOff = engineSimulatePortfolio(targetCombos, { ...p, wfEnable: false }, ctx);
+  const rnd = engineMatchedRandomControl(targetCombos, p, ctx, resOn, 15);
 
   const fmtRoll = rw => (rw || []).map(w => (w.worst != null ? `${w.worst >= 0 ? '+' : ''}${w.worst.toFixed(1)}%` : '—')).join(' / ');
   const fmtPf = pf => (pf === Infinity ? '∞' : pf.toFixed(2));
   const deltaRet = resOn.returnPct - resOff.returnPct;
-  const deltaDd = resOff.maxDdPct - resOn.maxDdPct; // positive = rotation reduced DD
+  const deltaDd = resOff.maxDdPct - resOn.maxDdPct;
   const deltaUsd = resOn.netUsd - resOff.netUsd;
+  const tradeDiff = resOn.trades.length - resOff.trades.length;
+  const beatPct = ((rnd.beatRetCount / rnd.seedCount) * 100).toFixed(0);
 
   if (verdictEl) {
-    if (resOn.netUsd <= 0 && resOff.netUsd <= 0) {
-      verdictEl.innerHTML = `<span class="neg"><strong>診斷：兩者皆虧（輪動 ${deltaRet >= 0 ? '少賠 +' : '多賠 '}${deltaRet.toFixed(1)}%、回撤${deltaDd >= 0 ? '少 ' : '多 '}${Math.abs(deltaDd).toFixed(1)}%）→ 核心問題在底層進出場策略</strong></span>`;
-    } else if (deltaUsd > 0 && deltaDd >= 0) {
-      verdictEl.innerHTML = `<span class="pos"><strong>診斷：輪動有效（報酬 +${deltaRet.toFixed(1)}%、回撤降 ${deltaDd.toFixed(1)}%）</strong></span>`;
-    } else if (deltaUsd > 0) {
-      verdictEl.innerHTML = `<span class="pos"><strong>診斷：輪動提升報酬 +${deltaRet.toFixed(1)}%，但回撤增加 ${Math.abs(deltaDd).toFixed(1)}%</strong></span>`;
-    } else {
-      verdictEl.innerHTML = `<span class="warn"><strong>診斷：輪動未優於關閉輪動（報酬 ${deltaRet.toFixed(1)}%）</strong></span>`;
-    }
+    const pfNote = resOn.profitFactor < 1 && resOff.profitFactor < 1
+      ? '兩組 PF 均低於 1'
+      : `輪動 PF ${fmtPf(resOn.profitFactor)} vs 關閉 PF ${fmtPf(resOff.profitFactor)}`;
+    const retNote = deltaRet >= 0
+      ? (resOn.netUsd <= 0 ? `少虧 ${deltaRet.toFixed(2)} 個百分點` : `多賺 +${deltaRet.toFixed(2)} 個百分點`)
+      : `落後 ${deltaRet.toFixed(2)} 個百分點`;
+    const trNote = `成交${tradeDiff >= 0 ? '多' : '少'} ${Math.abs(tradeDiff)} 筆`;
+    const rndNote = `勝過隨機選品 ${rnd.beatRetCount}/${rnd.seedCount} 組 (${beatPct}%)`;
+    const cls = resOn.netUsd > 0 && rnd.beatRetCount > rnd.seedCount / 2 ? 'pos' : (resOn.profitFactor < 1 ? 'warn' : '');
+    verdictEl.innerHTML = `<span class="${cls}"><strong>本期開啟輪動${retNote}，${trNote}，${pfNote}；${rndNote}</strong></span>`;
   }
 
   sumTbody.innerHTML = `
@@ -831,6 +846,14 @@ function renderRotationAbComparison(p) {
       <td>${resOn.trades.length} 筆 <span class="muted">(${resOn.winRate.toFixed(1)}% / PF ${fmtPf(resOn.profitFactor)})</span></td>
       <td class="${resOn.netR >= 0 ? 'pos' : 'neg'}"><strong>${fmtR(resOn.netR)}</strong></td>
       <td style="font-size:11.5px;">${fmtRoll(resOn.rollingWindows)}</td>
+    </tr>
+    <tr>
+      <td><strong>🎲 隨機選品對照（同每日選品數 · ${rnd.seedCount} 組種子）</strong></td>
+      <td class="${rnd.medianRet >= 0 ? 'pos' : 'neg'}"><strong>中位 ${rnd.medianEquity.toFixed(2)} u</strong> (${rnd.medianRet >= 0 ? '+' : ''}${rnd.medianRet.toFixed(2)}%)<br><span class="muted" style="font-size:11px;">區間 ${rnd.minRet >= 0 ? '+' : ''}${rnd.minRet.toFixed(1)}% ～ ${rnd.maxRet >= 0 ? '+' : ''}${rnd.maxRet.toFixed(1)}%</span></td>
+      <td class="${rnd.medianDd <= 15 ? '' : 'neg'}"><strong>中位 -${rnd.medianDd.toFixed(2)}%</strong><br><span class="muted" style="font-size:11px;">區間 -${rnd.minDd.toFixed(1)}% ～ -${rnd.maxDd.toFixed(1)}%</span></td>
+      <td>中位 ${rnd.medianTrades} 筆 <span class="muted">(${rnd.minTrades}～${rnd.maxTrades} / PF ${rnd.medianPf.toFixed(2)})</span></td>
+      <td class="${rnd.medianNetR >= 0 ? 'pos' : 'neg'}">中位 ${fmtR(rnd.medianNetR)}</td>
+      <td style="font-size:11.5px;" class="muted">輪動勝過 ${rnd.beatRetCount}/${rnd.seedCount} 組 (${beatPct}%)</td>
     </tr>
     <tr>
       <td><strong>📌 關閉輪動（同 ${targetCombos.length} 商品全開基準）</strong></td>
@@ -844,7 +867,7 @@ function renderRotationAbComparison(p) {
       <td><strong>Δ 輪動改善幅度（開 − 關）</strong></td>
       <td class="${deltaUsd >= 0 ? 'pos' : 'neg'}"><strong>${fmtMoney(deltaUsd)} (${deltaRet >= 0 ? '+' : ''}${deltaRet.toFixed(2)}%)</strong></td>
       <td class="${deltaDd >= 0 ? 'pos' : 'neg'}"><strong>${deltaDd >= 0 ? '回撤減少 ' : '回撤增加 '}${Math.abs(deltaDd).toFixed(2)}%</strong></td>
-      <td>${resOn.trades.length - resOff.trades.length >= 0 ? '+' : ''}${resOn.trades.length - resOff.trades.length} 筆</td>
+      <td>${tradeDiff >= 0 ? '+' : ''}${tradeDiff} 筆</td>
       <td class="${resOn.netR - resOff.netR >= 0 ? 'pos' : 'neg'}"><strong>${fmtR(resOn.netR - resOff.netR)}</strong></td>
       <td class="muted">—</td>
     </tr>

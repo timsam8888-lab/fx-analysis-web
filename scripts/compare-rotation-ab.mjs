@@ -1,7 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { DAY, STEP, normalizeRows, simulatePortfolio } from '../replay-audit-engine.mjs';
-import { parseMt5 } from '../replay-research-engine.mjs';
+import {
+  DAY, STEP,
+  parseMt5Csv,
+  simulatePortfolio,
+  runMatchedRandomControl,
+} from '../replay-audit-engine.mjs';
 
 const COMBOS = [
   { symbol: 'XAUUSD', pair: 'XAU/USD', strategies: ['range', 'macd', 'asia'], rr: 3, digits: 2 },
@@ -22,7 +26,10 @@ const FILE_ALIASES = {
 };
 
 function parseArgs(argv) {
-  const out = { csvDir: '', offset: 2, days: 95, capital: 3000, riskPct: 1.0, lookback: 14, topK: 3, maxOpenPos: 2 };
+  const out = {
+    csvDir: '', offset: 2, days: 95, capital: 3000, riskPct: 1.0,
+    lookback: 14, topK: 3, maxOpenPos: 2, seeds: 20,
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--csv-dir') out.csvDir = argv[++i] || '';
@@ -33,6 +40,7 @@ function parseArgs(argv) {
     else if (a === '--lookback') out.lookback = Number(argv[++i]);
     else if (a === '--topk') out.topK = Number(argv[++i]);
     else if (a === '--max-pos') out.maxOpenPos = Number(argv[++i]);
+    else if (a === '--seeds') out.seeds = Math.max(1, Math.round(Number(argv[++i]) || 20));
   }
   return out;
 }
@@ -45,8 +53,7 @@ function loadCsvBars(csvDir, offset) {
     const match = files.find(f => patterns.some(re => re.test(f)));
     if (!match) throw new Error(`找不到 ${c.symbol} 對應的 CSV 檔案於 ${csvDir}`);
     const text = fs.readFileSync(path.join(csvDir, match), 'utf8');
-    const parsed = parseMt5(text, offset).map(r => r.slice(0, 6));
-    barsBySym.set(c.symbol, normalizeRows(parsed));
+    barsBySym.set(c.symbol, parseMt5Csv(text, offset));
   }
   return barsBySym;
 }
@@ -77,28 +84,32 @@ function runAb(barsBySym, opts) {
     wfTopK: opts.topK,
   };
 
-  const signalCache = new Map();
-  const soloTradeCache = new Map();
-  const resOn = simulatePortfolio(COMBOS, { ...baseParams, wfEnable: true }, {
-    rawBarsBySymbol: barsBySym, windowStart, end, signalCache, soloTradeCache,
-  });
-  const resOff = simulatePortfolio(COMBOS, { ...baseParams, wfEnable: false }, {
-    rawBarsBySymbol: barsBySym, windowStart, end, signalCache, soloTradeCache,
-  });
+  const ctx = {
+    rawBarsBySymbol: barsBySym,
+    windowStart,
+    end,
+    signalCache: new Map(),
+    soloTradeCache: new Map(),
+  };
+  const resOn = simulatePortfolio(COMBOS, { ...baseParams, wfEnable: true }, ctx);
+  const resOff = simulatePortfolio(COMBOS, { ...baseParams, wfEnable: false }, ctx);
+  const rnd = runMatchedRandomControl(COMBOS, baseParams, ctx, resOn, opts.seeds);
 
   const fmtSign = (n, d = 2) => `${n >= 0 ? '+' : ''}${n.toFixed(d)}`;
   const fmtRoll = rw => rw.map(w => (w.worst != null ? `${fmtSign(w.worst, 1)}%` : '—')).join(' / ');
 
-  console.log(`\n### 輪動開關 A/B 實戰對照（近 ${opts.days} 天 · ${opts.capital}u · 單筆 ${opts.riskPct}% · 最多 ${opts.maxOpenPos} 倉）\n`);
-  console.log('| 指標 | 開啟每日輪動 (ON) | 關閉輪動全開 (OFF) | 輪動改善 (ON − OFF) |');
+  console.log(`\n### 輪動開關 + 同數隨機選品對照（近 ${opts.days} 天 · ${opts.capital}u · 單筆 ${opts.riskPct}% · 最多 ${opts.maxOpenPos} 倉 · ${opts.seeds} 組隨機種子）\n`);
+  console.log('| 指標 | 開啟每日輪動 (ON) | 隨機選品中位數（區間） | 關閉輪動全開 (OFF) |');
   console.log('|---|---:|---:|---:|');
-  console.log(`| 期末淨值 | ${resOn.finalEquity.toFixed(2)}u | ${resOff.finalEquity.toFixed(2)}u | ${fmtSign(resOn.finalEquity - resOff.finalEquity)}u |`);
-  console.log(`| 淨報酬 | ${fmtSign(resOn.returnPct)}% | ${fmtSign(resOff.returnPct)}% | ${fmtSign(resOn.returnPct - resOff.returnPct)}% |`);
-  console.log(`| 收盤最大回撤 | -${resOn.maxDdPct.toFixed(2)}% | -${resOff.maxDdPct.toFixed(2)}% | ${fmtSign(resOff.maxDdPct - resOn.maxDdPct)}% (正=降低回撤) |`);
-  console.log(`| 盤中壓力回撤 | -${resOn.stressMaxDdPct.toFixed(2)}% | -${resOff.stressMaxDdPct.toFixed(2)}% | ${fmtSign(resOff.stressMaxDdPct - resOn.stressMaxDdPct)}% |`);
-  console.log(`| 已平倉筆數 | ${resOn.trades.length} | ${resOff.trades.length} | ${resOn.trades.length - resOff.trades.length} |`);
-  console.log(`| 勝率 / PF | ${resOn.winRate.toFixed(1)}% / ${resOn.profitFactor === Infinity ? '∞' : resOn.profitFactor.toFixed(2)} | ${resOff.winRate.toFixed(1)}% / ${resOff.profitFactor === Infinity ? '∞' : resOff.profitFactor.toFixed(2)} | — |`);
-  console.log(`| 最差 7/30/90 天 | ${fmtRoll(resOn.rollingWindows)} | ${fmtRoll(resOff.rollingWindows)} | — |`);
+  console.log(`| 期末淨值 | ${resOn.finalEquity.toFixed(2)}u | ${rnd.medianEquity.toFixed(2)}u | ${resOff.finalEquity.toFixed(2)}u |`);
+  console.log(`| 淨報酬 | ${fmtSign(resOn.returnPct)}% | ${fmtSign(rnd.medianRet)}% (${fmtSign(rnd.minRet, 1)}% ～ ${fmtSign(rnd.maxRet, 1)}%) | ${fmtSign(resOff.returnPct)}% |`);
+  console.log(`| 收盤最大回撤 | -${resOn.maxDdPct.toFixed(2)}% | -${rnd.medianDd.toFixed(2)}% (-${rnd.minDd.toFixed(1)}% ～ -${rnd.maxDd.toFixed(1)}%) | -${resOff.maxDdPct.toFixed(2)}% |`);
+  console.log(`| 盤中壓力回撤 | -${resOn.stressMaxDdPct.toFixed(2)}% | -${rnd.medianStressDd.toFixed(2)}% | -${resOff.stressMaxDdPct.toFixed(2)}% |`);
+  console.log(`| 已平倉筆數 | ${resOn.trades.length} | ${rnd.medianTrades} (${rnd.minTrades}～${rnd.maxTrades}) | ${resOff.trades.length} |`);
+  console.log(`| 勝率 / PF | ${resOn.winRate.toFixed(1)}% / ${resOn.profitFactor === Infinity ? '∞' : resOn.profitFactor.toFixed(2)} | PF 中位 ${rnd.medianPf.toFixed(2)} | ${resOff.winRate.toFixed(1)}% / ${resOff.profitFactor === Infinity ? '∞' : resOff.profitFactor.toFixed(2)} |`);
+  console.log(`| 最差 7/30/90 天 | ${fmtRoll(resOn.rollingWindows)} | — | ${fmtRoll(resOff.rollingWindows)} |`);
+  console.log(`\n- **輪動勝過隨機選品（淨報酬）**：\`${rnd.beatRetCount} / ${rnd.seedCount}\` 組（${((rnd.beatRetCount / rnd.seedCount) * 100).toFixed(1)}%）`);
+  console.log(`- **輪動優於隨機選品（最大回撤較低）**：\`${rnd.beatDdCount} / ${rnd.seedCount}\` 組（${((rnd.beatDdCount / rnd.seedCount) * 100).toFixed(1)}%）`);
 
   console.log('\n### 各商品損益貢獻拆解\n');
   console.log('| 商品 | 輪動 ON 筆數 | 輪動 ON 淨損益 (u / R) | 輪動 OFF 筆數 | 輪動 OFF 淨損益 (u / R) | 改善 Δu |');
@@ -112,7 +123,7 @@ function runAb(barsBySym, opts) {
 
 const opts = parseArgs(process.argv.slice(2));
 if (!opts.csvDir) {
-  console.log('用法: node scripts/compare-rotation-ab.mjs --csv-dir <MT5_CSV目錄> [--offset 2] [--days 95] [--capital 3000] [--risk 1] [--lookback 14] [--topk 3]');
+  console.log('用法: node scripts/compare-rotation-ab.mjs --csv-dir <MT5_CSV目錄> [--offset 2] [--days 95] [--capital 3000] [--risk 1] [--lookback 14] [--topk 3] [--seeds 20]');
   process.exit(0);
 }
 const barsBySym = loadCsvBars(opts.csvDir, opts.offset);
