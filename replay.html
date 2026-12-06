@@ -7,7 +7,7 @@
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit18"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit19"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -355,7 +355,10 @@
 
           <div class="wf-section-head" style="margin-top:8px;border-top:1px solid var(--border);background:rgba(14,165,233,0.06);">
             <span>🔍 商品 × 單一進場策略 成本與前後半段診斷（區分「訊號虧損」vs「被成本吃掉」）</span>
-            <button type="button" id="btn-run-diag" class="btn btn-sm btn-primary">▶ 執行單策略成本診斷</button>
+            <div class="top-group">
+              <button type="button" id="btn-apply-top2" class="btn btn-sm" style="border-color:#0d9488;color:#14b8a6;" title="關閉 LCB 輪動，一鍵套用布蘭特 opening (1:2) ＋ 白銀 retest (1:3) 到上方帳戶模擬">🎯 套用候選：布蘭特 opening ＋ 白銀 retest</button>
+              <button type="button" id="btn-run-diag" class="btn btn-sm btn-primary">▶ 執行單策略成本診斷</button>
+            </div>
           </div>
           <div id="diag-summary-bar" class="combo-rank-bar">
             <span id="diag-summary" class="muted">點擊「▶ 執行單策略成本診斷」，將依目前天數與費用設定，把 6 商品所有可用單策略逐一獨立回測並拆解成本前/後平均 R 與前後半段表現。</span>

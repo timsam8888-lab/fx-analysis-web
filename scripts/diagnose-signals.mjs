@@ -69,15 +69,15 @@ const diag = diagnoseSingleStrategies(COMBOS, barsBySym, {
 const fmtR = v => `${v >= 0 ? '+' : ''}${v.toFixed(3)}R`;
 const counts = { both: 0, one: 0, cost: 0, neg: 0, zero: 0 };
 for (const r of diag.rows) {
-  if (r.diagnosis.includes('雙段')) counts.both++;
-  else if (r.diagnosis.includes('單段')) counts.one++;
+  if (r.diagnosis.includes('前後半段')) counts.both++;
+  else if (r.diagnosis.includes('僅單段')) counts.one++;
   else if (r.diagnosis.includes('成本')) counts.cost++;
   else if (r.diagnosis.includes('本身')) counts.neg++;
   else counts.zero++;
 }
 
 console.log(`\n### 商品 × 單一進場策略 成本與前後半段診斷（近 ${opts.days} 天 · 費用 ${opts.feePer01}u/0.1手 · 滑價 ${opts.slipBps}bps）\n`);
-console.log(`- 總組數：${diag.rows.length} ｜ ✅ 雙段正期望：${counts.both} ｜ ⚠️ 單段正期望：${counts.one} ｜ 💸 被成本吃掉：${counts.cost} ｜ ❌ 訊號本身虧損：${counts.neg}\n`);
+console.log(`- 總組數：${diag.rows.length} ｜ ✅ 前後半段平均淨 R 皆正：${counts.both} ｜ ⚠️ 僅單段平均淨 R 為正：${counts.one} ｜ 💸 被成本吃掉：${counts.cost} ｜ ❌ 訊號本身虧損：${counts.neg}\n`);
 console.log('| 商品 | 策略 | RR | 筆數 | 成本前平均 R | 平均成本 R | 成本後平均 R | 前半段 (筆 / 平均R) | 後半段 (筆 / 平均R) | 診斷 |');
 console.log('|---|---|---:|---:|---:|---:|---:|---:|---:|---|');
 for (const r of diag.rows) {

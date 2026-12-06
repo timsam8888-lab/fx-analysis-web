@@ -1080,8 +1080,8 @@ export function diagnoseSingleStrategies(combos, rawBarsBySymbol, p, ctx) {
 
         let diagnosis = '無訊號';
         if (n > 0) {
-          if (netMeanR > 0 && h1N > 0 && h2N > 0 && h1MeanR > 0 && h2MeanR > 0) diagnosis = '✅ 雙段正期望';
-          else if (netMeanR > 0) diagnosis = '⚠️ 單段正期望';
+          if (netMeanR > 0 && h1N > 0 && h2N > 0 && h1MeanR > 0 && h2MeanR > 0) diagnosis = '✅ 前後半段平均淨 R 皆正';
+          else if (netMeanR > 0) diagnosis = '⚠️ 僅單段平均淨 R 為正';
           else if (grossMeanR > 0) diagnosis = '💸 被成本吃掉';
           else diagnosis = '❌ 訊號本身虧損';
         }

@@ -6,7 +6,7 @@ import {
   simulatePortfolio as engineSimulatePortfolio,
   runMatchedRandomControl as engineMatchedRandomControl,
   diagnoseSingleStrategies as engineDiagnoseSingleStrategies,
-} from './replay-audit-engine.mjs?v=20261206eng4';
+} from './replay-audit-engine.mjs?v=20261206eng5';
 import { readRecentReplayIndex, readRecentReplayRange } from './replay-recent.mjs?v=1';
 
 const LC = window.LightweightCharts;
@@ -1225,15 +1225,15 @@ function runSingleStrategyDiagnosis() {
 
     const counts = { both: 0, one: 0, cost: 0, neg: 0 };
     for (const r of diag.rows) {
-      if (r.diagnosis.includes('雙段')) counts.both++;
-      else if (r.diagnosis.includes('單段')) counts.one++;
+      if (r.diagnosis.includes('前後半段')) counts.both++;
+      else if (r.diagnosis.includes('僅單段')) counts.one++;
       else if (r.diagnosis.includes('成本')) counts.cost++;
       else if (r.diagnosis.includes('本身')) counts.neg++;
     }
 
     sumEl.innerHTML = `近 <strong>${p.days} 天</strong> 共測 <strong>${diag.rows.length}</strong> 組（費用 ${p.feePer01}u/0.1手 · 滑價 ${p.slipBps}bps）：` +
-      `<span class="pos">✅ 雙段正期望 ${counts.both}</span> ｜ ` +
-      `<span class="warn">⚠️ 單段正期望 ${counts.one}</span> ｜ ` +
+      `<span class="pos">✅ 前後半段平均淨 R 皆正 ${counts.both}</span> ｜ ` +
+      `<span class="warn">⚠️ 僅單段平均淨 R 為正 ${counts.one}</span> ｜ ` +
       `<span class="warn">💸 被成本吃掉 ${counts.cost}</span> ｜ ` +
       `<span class="neg">❌ 訊號本身虧損 ${counts.neg}</span>`;
 
@@ -1241,7 +1241,7 @@ function runSingleStrategyDiagnosis() {
     tbody.replaceChildren();
     for (const r of diag.rows) {
       const tr = document.createElement('tr');
-      const dCls = r.diagnosis.includes('雙段') ? 'pos' : (r.diagnosis.includes('本身') ? 'neg' : 'warn');
+      const dCls = r.diagnosis.includes('前後半段') ? 'pos' : (r.diagnosis.includes('本身') ? 'neg' : 'warn');
       tr.innerHTML = `
         <td><strong>${r.pair}</strong></td>
         <td>${r.stratName} <span class="muted">(${r.stratId} · 1:${r.rr})</span></td>
@@ -1257,6 +1257,31 @@ function runSingleStrategyDiagnosis() {
     }
     if (btn) btn.disabled = false;
   }, 15);
+}
+
+function applyTop2Candidates() {
+  for (const combo of state.combos) {
+    if (combo.symbol === 'BRUSD') {
+      combo.strategies = ['opening'];
+      combo.rr = 2;
+      combo.label = '首小時突破（候選實測）';
+      combo.enabled = true;
+    } else if (combo.symbol === 'XAGUSD') {
+      combo.strategies = ['retest'];
+      combo.rr = 3;
+      combo.label = '箱體突破回踩（候選實測）';
+      combo.enabled = true;
+    } else {
+      combo.enabled = false;
+    }
+  }
+  state.signalCache.clear();
+  state.soloTradeCache.clear();
+  if ($('p-wf-enable')) $('p-wf-enable').checked = false;
+  renderProductCheckStrip();
+  buildComboControls();
+  runPortfolioSimulation({ rerank: false });
+  setStatus('已切換為候選組合：布蘭特 opening (1:2) ＋ 白銀 retest (1:3)（已關閉 LCB 輪動）', 'ok');
 }
 
 function renderDateFilter() {
@@ -2217,6 +2242,7 @@ function wireEvents() {
   $('btn-apply-retrain')?.addEventListener('click', () => applyRetrainedCombos());
   $('btn-reset-combos')?.addEventListener('click', () => resetDefaultCombos());
   $('btn-run-diag')?.addEventListener('click', () => runSingleStrategyDiagnosis());
+  $('btn-apply-top2')?.addEventListener('click', () => applyTop2Candidates());
   $('combo-sort').addEventListener('change', () => renderComboRankingsTable());
 
   $('btn-run').addEventListener('click', () => triggerSimulationWithDays());
