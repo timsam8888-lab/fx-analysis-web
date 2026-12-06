@@ -7,7 +7,7 @@
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit20"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit21"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -353,9 +353,18 @@
             </table>
           </div>
 
+          <!-- Independent Frozen Forward-Verification Baseline (BRUSD opening 1:2) -->
+          <div class="wf-section-head" style="margin-top:8px;border-top:1px solid var(--border);background:rgba(245,158,11,0.10);">
+            <span>🔒 布蘭特 opening 1:2 向前驗證（獨立凍結基準 · 只統計起算日後新訊號）</span>
+            <span id="fwd-brent-meta" class="muted" style="font-size:11.5px;">載入凍結基準中…</span>
+          </div>
+          <div id="fwd-brent-body" style="padding:10px 14px;background:var(--panel-2);border-bottom:1px solid var(--border);font-size:12.5px;line-height:1.55;">
+            載入向前驗證基準中…
+          </div>
+
           <div class="wf-section-head" style="margin-top:8px;border-top:1px solid var(--border);background:rgba(20,184,166,0.08);">
             <span>📌 候選策略跨期對照看板（最近 95 天 vs 較早 85 天不重疊對照 · 關閉 LCB 輪動）</span>
-            <span class="muted" style="font-size:11.5px;">優先觀察：布蘭特 opening 1:2 ｜ 點擊任一列立即套用到上方圖表</span>
+            <span class="muted" style="font-size:11.5px;">點「套用近95天」或「套用較早85天」會同步套用該段起訖時間與設定，與上方完全一致</span>
           </div>
           <div class="table-wrap" style="border-bottom:1px solid var(--border);">
             <table class="audit-table">

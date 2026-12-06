@@ -6,7 +6,7 @@ import {
   simulatePortfolio as engineSimulatePortfolio,
   runMatchedRandomControl as engineMatchedRandomControl,
   diagnoseSingleStrategies as engineDiagnoseSingleStrategies,
-} from './replay-audit-engine.mjs?v=20261206eng5';
+} from './replay-audit-engine.mjs?v=20261206eng6';
 import { readRecentReplayIndex, readRecentReplayRange } from './replay-recent.mjs?v=1';
 
 const LC = window.LightweightCharts;
@@ -177,6 +177,8 @@ const state = {
   signalCache: new Map(),         // cacheKey -> precomputed signals
   soloTradeCache: new Map(),      // cacheKey -> standalone 1R trade stream for Walk-Forward scoring
   macroEvents: [],
+  forwardBaseline: null,
+  customWindow: null, // { windowStart, end, label } when user pins a specific watchlist period
   latestEnd: 0,
   loadedDays: 0,
   simResult: null,
@@ -382,12 +384,14 @@ function readParams() {
 }
 
 function simulatePortfolio(enabledCombos, p) {
+  const winEnd = state.customWindow?.end ?? state.latestEnd;
+  const winStart = state.customWindow?.windowStart ?? (winEnd - p.days * DAY);
   return engineSimulatePortfolio(enabledCombos, p, {
     rawBarsBySymbol: state.rawBarsBySymbol,
     allCombos: state.combos,
     macroEvents: state.macroEvents,
-    end: state.latestEnd,
-    windowStart: state.latestEnd - p.days * DAY,
+    end: winEnd,
+    windowStart: winStart,
     signalCache: state.signalCache,
     soloTradeCache: state.soloTradeCache,
     fmtDateKey,
@@ -596,6 +600,7 @@ function renderAll() {
   renderSkipsTable();
   renderWalkForwardAudit();
   renderDualPeriodCandidates();
+  renderForwardBrentBaseline();
 
   if (state.chartView === 'trade' && state.selectedTradeIdx >= 0) {
     renderSelectedTradeChart(false);
@@ -1260,7 +1265,7 @@ function runSingleStrategyDiagnosis() {
   }, 15);
 }
 
-function applyCandidatePreset(mode) {
+function applyCandidatePreset(mode, periodOpts = null) {
   for (const combo of state.combos) {
     if (combo.symbol === 'BRUSD' && (mode === 'br' || mode === 'both')) {
       combo.strategies = ['opening'];
@@ -1279,15 +1284,78 @@ function applyCandidatePreset(mode) {
   state.signalCache.clear();
   state.soloTradeCache.clear();
   if ($('p-wf-enable')) $('p-wf-enable').checked = false;
+  if (periodOpts) {
+    state.customWindow = {
+      windowStart: periodOpts.windowStart,
+      end: periodOpts.end,
+      label: periodOpts.label,
+    };
+    if ($('p-days')) $('p-days').value = String(periodOpts.days);
+  } else {
+    state.customWindow = null;
+  }
   renderProductCheckStrip();
   buildComboControls();
   runPortfolioSimulation({ rerank: false });
   const label = mode === 'br' ? '布蘭特 opening (1:2)' : mode === 'xag' ? '白銀 retest (1:3)' : '布蘭特 opening (1:2) ＋ 白銀 retest (1:3)';
-  setStatus(`已切換為候選配置：${label}（已關閉 LCB 輪動）`, 'ok');
+  const periodTag = periodOpts ? ` · ${periodOpts.label}` : '';
+  setStatus(`已套用候選配置：${label}${periodTag}（關閉 LCB 輪動，已同步該段起訖時間與參數）`, 'ok');
 }
 
 function applyTop2Candidates() {
-  applyCandidatePreset('both');
+  applyCandidatePreset('both', null);
+}
+
+function renderForwardBrentBaseline() {
+  const metaEl = $('fwd-brent-meta');
+  const bodyEl = $('fwd-brent-body');
+  if (!metaEl || !bodyEl) return;
+
+  const base = state.forwardBaseline;
+  if (!base) {
+    metaEl.textContent = '無法讀取 forward-baseline-brent.json';
+    bodyEl.textContent = '請重新整理頁面載入凍結基準設定檔。';
+    return;
+  }
+
+  metaEl.textContent = `ID: ${base.baselineId} · v${base.specVersion} · 券商時區 ${base.brokerTimezone} · 起算 ${base.forwardStartUtc}`;
+  const bars = state.rawBarsBySymbol.get(base.combo.symbol) || [];
+  const forwardStart = Math.floor(Date.parse(base.forwardStartUtc) / 1000);
+  const specLine = `<strong>固定規格：</strong>${base.combo.pair} <code>${base.combo.strategies.join('+')}</code> 1:${base.combo.rr} ｜ 本金 ${base.params.capital}u ｜ 單筆 ${base.params.riskPct}% ｜ 最小 0.01 手 ｜ 手續費 ${base.params.feePer01}u/0.1手 ｜ 滑價 ${base.params.slipBps}bps ｜ 最大持倉 ${base.params.maxHoldMin}分 ｜ 關閉輪動`;
+
+  if (!bars.length) {
+    bodyEl.innerHTML = `${specLine}<br><span class="muted">尚無 BRUSD 5 分 K 資料。</span>`;
+    return;
+  }
+
+  const dataEnd = bars.at(-1)[0] + STEP;
+  if (dataEnd <= forwardStart) {
+    bodyEl.innerHTML = `${specLine}<br><span class="warn">⏸ 目前資料最新時間為 <strong>${fmtFull(dataEnd)}（台灣）</strong>，尚未超過凍結起算點 <strong>${fmtFull(forwardStart)}（台灣）</strong> → 向前驗證新訊號：<strong>0 筆</strong>（待新行情匯入後自動累積）。</span>`;
+    return;
+  }
+
+  const res = engineSimulatePortfolio([base.combo], {
+    ...base.params,
+    days: Math.max(1, Math.ceil((dataEnd - forwardStart) / DAY)),
+  }, {
+    rawBarsBySymbol: new Map([[base.combo.symbol, bars]]),
+    allCombos: [base.combo],
+    macroEvents: state.macroEvents,
+    windowStart: forwardStart,
+    end: dataEnd,
+    signalCache: new Map(),
+    soloTradeCache: new Map(),
+    fmtDateKey,
+  });
+
+  const recMark = res.signalReconciled ? '<span class="pos">✓ 完全對帳</span>' : '<span class="neg">⚠️對帳異常</span>';
+  const retCls = res.returnPct >= 0 ? 'pos' : 'neg';
+  bodyEl.innerHTML = `
+    ${specLine}<br>
+    <strong>向前實戰區間：</strong>${fmtFull(forwardStart)} ～ ${fmtFull(dataEnd)}（台灣） ｜
+    <strong>訊號對帳：</strong>原始 ${res.rawSignalsTotal}（${recMark}）＝ 已平倉 ${res.trades.length} ＋ 期末持倉 ${res.openCount} ＋ 跳過 ${res.skips.length}<br>
+    <strong>向前績效：</strong>期末淨值 <strong class="${retCls}">${res.finalEquity.toFixed(2)}u (${res.returnPct >= 0 ? '+' : ''}${res.returnPct.toFixed(2)}%)</strong> ｜ 餘額 ${res.finalBalance.toFixed(2)}u ｜ 浮動 ${fmtMoney(res.openUnrealizedUsd)} ｜ 收盤最大回撤 -${res.maxDdPct.toFixed(2)}%
+  `;
 }
 
 function renderDualPeriodCandidates() {
@@ -1303,7 +1371,7 @@ function renderDualPeriodCandidates() {
 
   const commonStart = Math.max(brBars[0][0], xagBars[0][0]);
   const end = Math.min(brBars.at(-1)[0], xagBars.at(-1)[0]) + STEP;
-  const recentStart = end - 95 * DAY;
+  const recentStart = Math.max(commonStart, end - 95 * DAY);
   const earlierStart = recentStart - 85 * DAY;
   const hasEarlier = earlierStart >= commonStart - 5 * DAY;
 
@@ -1319,11 +1387,12 @@ function renderDualPeriodCandidates() {
   ];
 
   const fmtCell = res => {
-    const raw = res.trades.length + res.openCount + res.skips.length;
+    const raw = res.rawSignalsTotal;
+    const ok = res.signalReconciled ? '✓' : '⚠️';
     const retCls = res.returnPct >= 0 ? 'pos' : 'neg';
     return {
       retHtml: `<strong class="${retCls}">${res.returnPct >= 0 ? '+' : ''}${res.returnPct.toFixed(2)}%</strong> <span class="muted">(${res.finalEquity.toFixed(0)}u · 回撤 -${res.maxDdPct.toFixed(1)}%)</span>`,
-      sigHtml: `${raw} <span class="muted">(${res.trades.length}平 / ${res.openCount}持 / ${res.skips.length}跳)</span>`,
+      sigHtml: `${raw}${ok} <span class="muted">(${res.trades.length}平 / ${res.openCount}持 / ${res.skips.length}跳)</span>`,
     };
   };
 
@@ -1333,7 +1402,7 @@ function renderDualPeriodCandidates() {
       rawBarsBySymbol: state.rawBarsBySymbol,
       allCombos: item.combos,
       macroEvents: state.macroEvents,
-      windowStart: Math.max(commonStart, recentStart),
+      windowStart: recentStart,
       end,
       signalCache: state.signalCache,
       soloTradeCache: state.soloTradeCache,
@@ -1357,16 +1426,23 @@ function renderDualPeriodCandidates() {
     }
 
     const tr = document.createElement('tr');
-    tr.className = 'is-clickable';
     tr.innerHTML = `
       <td><strong>${item.title}</strong> <span class="pill ${item.mode === 'br' ? 'pill-tp' : 'pill-time'}">${item.tag}</span></td>
       <td>${c1.retHtml}</td>
       <td style="font-size:11.5px;">${c1.sigHtml}</td>
       <td>${c2.retHtml}</td>
       <td style="font-size:11.5px;">${c2.sigHtml}</td>
-      <td><button type="button" class="btn btn-sm">套用</button></td>
+      <td style="white-space:nowrap;">
+        <button type="button" class="btn btn-sm btn-apply-recent">套用近95天</button>
+        ${hasEarlier ? '<button type="button" class="btn btn-sm btn-apply-earlier" style="margin-left:4px;">套用較早85天</button>' : ''}
+      </td>
     `;
-    tr.addEventListener('click', () => applyCandidatePreset(item.mode));
+    tr.querySelector('.btn-apply-recent')?.addEventListener('click', () => {
+      applyCandidatePreset(item.mode, { windowStart: recentStart, end, days: 95, label: '最近 95 天' });
+    });
+    tr.querySelector('.btn-apply-earlier')?.addEventListener('click', () => {
+      applyCandidatePreset(item.mode, { windowStart: earlierStart, end: recentStart, days: 85, label: '較早 85 天不重疊' });
+    });
     tbody.append(tr);
   }
 }
@@ -2207,12 +2283,14 @@ async function loadHistoricalData(daysNeeded = 20) {
   setStatus('正在讀取 5 分 K 歷史存檔與財經週曆…', 'busy');
   $('btn-run').disabled = true;
   try {
-    const [index, calResp, savedCustom] = await Promise.all([
+    const [index, calResp, fwdResp, savedCustom] = await Promise.all([
       readRecentReplayIndex(),
       fetch('./economic-calendar.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null),
+      fetch('./forward-baseline-brent.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null),
       state.customBarsBySymbol.size ? Promise.resolve(state.customBarsBySymbol) : loadSavedCustomBars(),
     ]);
     state.macroEvents = Array.isArray(calResp?.events) ? calResp.events : [];
+    state.forwardBaseline = fwdResp || state.forwardBaseline;
     state.customBarsBySymbol = savedCustom;
 
     const ranges = state.combos.map(c => index.coverage?.[c.symbol]?.[1]).filter(Number.isFinite);
@@ -2254,6 +2332,7 @@ function setLedgerTab(tab) {
 }
 
 function triggerSimulationWithDays() {
+  state.customWindow = null;
   const days = Math.max(1, Math.min(180, Math.round(Number($('p-days').value) || 20)));
   $('p-days').value = days;
   if (days > state.loadedDays) {

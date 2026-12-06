@@ -1,0 +1,37 @@
+{
+  "baselineId": "brent-opening-rr2-v1",
+  "specVersion": "1.0.0",
+  "frozenAtUtc": "2026-12-06T15:10:00Z",
+  "forwardStartUtc": "2026-12-05T00:00:00Z",
+  "brokerTimezone": "UTC+2",
+  "brokerTimezoneOffsetHours": 2,
+  "tzDisplay": "UTC+8 (Asia/Taipei)",
+  "notes": "Frozen out-of-sample forward-verification baseline for BRUSD opening (1:2). Only signals with entryTime >= forwardStartUtc are counted.",
+  "combo": {
+    "symbol": "BRUSD",
+    "pair": "XBR/USD",
+    "strategies": ["opening"],
+    "rr": 2,
+    "digits": 3
+  },
+  "params": {
+    "capital": 3000,
+    "accountType": "standard",
+    "sizingMode": "pct",
+    "riskPct": 1.0,
+    "fixedRiskUsd": 30,
+    "skipMinLot": true,
+    "minLotTol": 1.0,
+    "maxLot": 0.10,
+    "maxOpenPos": 2,
+    "maxPerSym": 1,
+    "dailyLossPct": 5.0,
+    "maxHoldMin": 240,
+    "feePer01": 0.60,
+    "slipBps": 1.0,
+    "skipNews": false,
+    "wfEnable": false,
+    "wfLookback": 14,
+    "wfTopK": 3
+  }
+}

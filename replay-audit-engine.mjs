@@ -356,6 +356,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
   const openPositions = [];
   const closedTrades = [];
   const skippedSignals = [];
+  let rawSignalsTotal = 0;
 
   // Chart MTM equity points (captures realized closes, daily closes, and intratrade MTM dips)
   const equityPoints = [{ time: windowStart, value: Number(p.capital.toFixed(2)) }];
@@ -366,6 +367,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
   for (const combo of allCombos) {
     perProduct.set(combo.symbol, {
       combo,
+      rawSignals: 0,
       trades: 0,
       wins: 0,
       netUsd: 0,
@@ -594,12 +596,15 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
       const sig = signalsBySym.get(combo.symbol)?.get(t);
       if (!sig) continue;
 
+      rawSignalsTotal++;
+      const symStat = perProduct.get(combo.symbol);
+      if (symStat) symStat.rawSignals++;
+
       const bars = rawBarsBySymbol.get(combo.symbol);
       const entryBar = bars[sig.entryIdx];
       const entryPrice = entryBar[1];
       const sl = sig.stop;
       const riskDist = (entryPrice - sl) * sig.side;
-      if (!(riskDist > entryPrice * 1e-10)) continue;
 
       const recordSkip = (category, detail) => {
         skippedSignals.push({
@@ -615,9 +620,13 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
           category,
           detail,
         });
-        const stat = perProduct.get(combo.symbol);
-        if (stat) stat.skips++;
+        if (symStat) symStat.skips++;
       };
+
+      if (!(riskDist > entryPrice * 1e-10)) {
+        recordSkip('無效停損距離', `riskDist=${riskDist}`);
+        continue;
+      }
 
       if (p.wfEnable && !activeTodaySyms.has(combo.symbol)) {
         recordSkip('科學選品未入選', `當日過去 ${p.wfLookback} 天信賴下界 LCB 未擠進前 ${p.wfTopK} 名或 ≤ 0`);
@@ -652,7 +661,10 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
       const liveEquity = Math.max(0, balance + calcRawUnrealizedAtOpen(t));
       const riskMoney = p.sizingMode === 'usd' ? p.fixedRiskUsd : liveEquity * (p.riskPct / 100);
       const lossPerLot = riskDist * units;
-      if (!(riskMoney > 0 && lossPerLot > 0)) continue;
+      if (!(riskMoney > 0 && lossPerLot > 0)) {
+        recordSkip('無效倉位參數', `riskMoney=${riskMoney.toFixed(2)}`);
+        continue;
+      }
 
       let rawLots = riskMoney / lossPerLot;
       if (rawLots < minLot) {
@@ -879,6 +891,8 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     realizedMaxDdUsd,
     realizedMaxDdPct,
     avgHoldMin,
+    rawSignalsTotal,
+    signalReconciled: rawSignalsTotal === closedTrades.length + openPositions.length + skippedSignals.length,
     skips: skippedSignals,
     perProduct,
     dailyPicksByDate,

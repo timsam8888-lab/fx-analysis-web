@@ -84,10 +84,11 @@ function printPeriodTable(title, configs, barsBySym, baseParams, windowStart, en
       soloTradeCache: new Map(),
     });
     const sk = summarizeSkipCategories(res.skips);
-    const rawSignals = res.trades.length + res.openCount + sk.total;
+    const rawSignals = res.rawSignalsTotal;
+    const okMark = res.signalReconciled ? '✓' : '⚠️對帳異常';
     const pf = res.profitFactor === Infinity ? '∞' : res.profitFactor.toFixed(2);
     console.log(
-      `| ${cfg.name} | ${rawSignals} | ${res.trades.length} / ${res.openCount} | ${sk.total} (${sk.minLot} / ${sk.posCap} / ${sk.other}) | ${res.winRate.toFixed(1)}% / ${pf} | ${res.finalEquity.toFixed(2)}u (${fmtSign(res.returnPct)}%) | -${res.maxDdPct.toFixed(2)}% (-${res.stressMaxDdPct.toFixed(2)}%) | ${fmtRoll(res.rollingWindows)} |`
+      `| ${cfg.name} | ${rawSignals} (${okMark}) | ${res.trades.length} / ${res.openCount} | ${sk.total} (${sk.minLot} / ${sk.posCap} / ${sk.other}) | ${res.winRate.toFixed(1)}% / ${pf} | ${res.finalEquity.toFixed(2)}u (${fmtSign(res.returnPct)}%) | -${res.maxDdPct.toFixed(2)}% (-${res.stressMaxDdPct.toFixed(2)}%) | ${fmtRoll(res.rollingWindows)} |`
     );
   }
 }
