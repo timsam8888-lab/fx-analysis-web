@@ -2656,6 +2656,9 @@ function wireEvents() {
   document.documentElement.setAttribute('data-theme', state.theme);
   $('theme-btn').textContent = state.theme === 'dark' ? '☀️ 淺色' : '🌙 深色';
 
+  if ($('p-wf-enable')?.checked) {
+    for (const c of state.combos) c.enabled = true;
+  }
   renderProductCheckStrip();
   buildComboControls();
   initCharts();

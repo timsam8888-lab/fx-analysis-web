@@ -7,7 +7,7 @@
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit12"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit13"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -70,8 +70,8 @@
         <!-- Walk-Forward Scientific Daily Selector Bar -->
         <div class="product-check-strip" style="background:rgba(20, 184, 166, 0.06);">
           <div class="top-group" style="gap:10px;flex-wrap:wrap;">
-            <label class="prod-toggle-pill" id="wf-toggle-pill" title="開啟後，模擬器在歷史上的『每一天開盤前』只准偷看過去 N 天已平倉交易（零未來函數），用貝氏信賴下界 LCB + 指數衰減 EWMA 自動選出當天有統計勝算的前 K 個商品交易！">
-              <input type="checkbox" id="p-wf-enable">
+            <label class="prod-toggle-pill is-checked" id="wf-toggle-pill" title="開啟後，模擬器在歷史上的『每一天開盤前』只准偷看過去 N 天已平倉交易（零未來函數），用貝氏信賴下界 LCB + 指數衰減 EWMA 自動選出當天有統計勝算的前 K 個商品交易！">
+              <input type="checkbox" id="p-wf-enable" checked>
               <span>🧠 啟用「逐日滾動科學選品（Walk-Forward 零未來函數）」</span>
             </label>
             <label class="muted" style="font-size:12px;">
