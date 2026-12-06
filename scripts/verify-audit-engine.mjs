@@ -7,6 +7,7 @@ import {
   simulatePortfolio,
   computeRollingWindows,
   findWorstRollingWindow,
+  countSwapRollovers,
 } from '../replay-audit-engine.mjs';
 import { resampleM5ToHtf, buildHtfSignalMaps } from './analyze-htf-portfolio.mjs';
 
@@ -602,6 +603,101 @@ function testHtfCausalityAndCustomMaxHold() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Test 8: Broker Overnight Swap Rollover Counting & Exact Deduction
+// ---------------------------------------------------------------------------
+function testOvernightSwapAccounting() {
+  // 2026-12-02 is Wednesday; broker UTC+2 midnight = 22:00 UTC
+  const mon10 = Math.floor(Date.UTC(2026, 11, 7, 10, 0, 0) / 1000);
+  const tue10 = Math.floor(Date.UTC(2026, 11, 8, 10, 0, 0) / 1000);
+  assert.deepEqual(countSwapRollovers(mon10, tue10, { rolloverUtcHour: 22, is24x7: false, tripleSwapUtcDay: 3 }), {
+    overnights: 1,
+    swapDays: 1,
+  });
+
+  // Wed 10:00Z -> Thu 10:00Z crosses Wed 22:00Z -> 3x swap for non-BTC
+  const wed10 = Math.floor(Date.UTC(2026, 11, 2, 10, 0, 0) / 1000);
+  const thu10 = Math.floor(Date.UTC(2026, 11, 3, 10, 0, 0) / 1000);
+  assert.deepEqual(countSwapRollovers(wed10, thu10, { rolloverUtcHour: 22, is24x7: false, tripleSwapUtcDay: 3 }), {
+    overnights: 1,
+    swapDays: 3,
+  });
+
+  // Fri 10:00Z -> Mon 10:00Z: non-BTC charges Fri 22:00Z only (1x), BTC 24/7 charges Fri+Sat+Sun (3x)
+  const fri10 = Math.floor(Date.UTC(2026, 11, 4, 10, 0, 0) / 1000);
+  assert.deepEqual(countSwapRollovers(fri10, mon10, { rolloverUtcHour: 22, is24x7: false, tripleSwapUtcDay: 3 }), {
+    overnights: 1,
+    swapDays: 1,
+  });
+  assert.deepEqual(countSwapRollovers(fri10, mon10, { rolloverUtcHour: 22, is24x7: true, tripleSwapUtcDay: null }), {
+    overnights: 3,
+    swapDays: 3,
+  });
+
+  // Deterministic 1-trade hold across Wednesday 22:00Z -> verify exact -3 * $10 * 0.01 = -$0.30 swap deduction
+  const startW = Math.floor(Date.UTC(2026, 11, 2, 20, 0, 0) / 1000); // Wed 20:00Z
+  const bars = [];
+  for (let i = 0; i < 60; i++) {
+    const t = startW + i * STEP; // 5 hours -> spans Wed 20:00Z to Thu 01:00Z (crosses Wed 22:00Z)
+    bars.push([t, 2000, 2001, 1999, 2000, 100]);
+  }
+  const entryT = bars[5][0]; // Wed 20:25Z
+  const customSig = new Map([[entryT, {
+    id: 'H4_emaPullback',
+    i: 4,
+    side: 1,
+    stop: 1990,
+    entryIdx: 5,
+    entryTime: entryT,
+    stratName: 'H4 EMA20 順勢回踩',
+  }]]);
+  const combo = {
+    symbol: 'XAUUSD',
+    pair: 'XAU/USD',
+    strategies: ['H4_emaPullback'],
+    rr: 2,
+    digits: 2,
+    maxHoldMin: 240, // exits at Thu 00:25Z (after Wed 22:00Z rollover!)
+    customSignals: customSig,
+  };
+  const baseP = {
+    ...DEFAULT_PARAMS,
+    capital: 3000,
+    riskPct: 1.0,
+    maxTotalOpenRiskPct: 1.0,
+    maxLot: 0.01, // force exact 0.01 lot
+    feePer01: 0,
+    slipBps: 0,
+    wfEnable: false,
+  };
+  const ctx = { rawBarsBySymbol: new Map([['XAUUSD', bars]]), windowStart: startW, end: startW + 60 * STEP };
+
+  const resNoSwap = simulatePortfolio([combo], baseP, ctx);
+  const resSwap = simulatePortfolio([combo], {
+    ...baseP,
+    swapRatesBySymbol: {
+      XAUUSD: { longUsdPerLotDay: -100, shortUsdPerLotDay: 20, is24x7: false, tripleSwapUtcDay: 3 },
+    },
+    brokerRolloverUtcHour: 22,
+  }, ctx);
+
+  assert.equal(resNoSwap.trades.length, 1);
+  assert.equal(resSwap.trades.length, 1);
+  assert.equal(resSwap.trades[0].overnights, 1);
+  assert.equal(resSwap.trades[0].swapDays, 3);
+  // 0.01 lot * (-100 USD/lot/day) * 3 swapDays = -3.00 USD
+  assert.ok(Math.abs(resSwap.trades[0].swapUsd - (-3.0)) < 1e-9, `Expected -3.00 swapUsd, got ${resSwap.trades[0].swapUsd}`);
+  assert.ok(Math.abs((resSwap.finalEquity - resNoSwap.finalEquity) - (-3.0)) < 1e-9, 'Final equity delta must equal exact swapUsd');
+  assert.equal(resSwap.signalReconciled, true);
+
+  console.log('✅ Test 8 PASS (Broker Overnight Swap Rollover & Exact Deduction):', {
+    overnights: resSwap.trades[0].overnights,
+    swapDays: resSwap.trades[0].swapDays,
+    swapUsd: resSwap.trades[0].swapUsd.toFixed(2),
+    equityDelta: (resSwap.finalEquity - resNoSwap.finalEquity).toFixed(2),
+  });
+}
+
 test1000uDrawdownAcceptance();
 testMidnightOpenExitCausality();
 testPrefixInvariance();
@@ -610,4 +706,5 @@ testBeforeAfterComparison();
 testRiskBudgetCapAndGapTracking();
 testSameSymbolMultiCombo();
 testHtfCausalityAndCustomMaxHold();
+testOvernightSwapAccounting();
 console.log('\n🎉 ALL AUDIT ENGINE ACCEPTANCE TESTS PASSED!');

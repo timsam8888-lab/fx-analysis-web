@@ -592,7 +592,7 @@ export function runHtfPortfolioAnalysis(barsBySym, filesBySym, opts) {
   // -------------------------------------------------------------------------
   console.log(`\n### 第二部分：純 H1／H4 多商品固定組合（不依賴 M5 布蘭特，6 固定模板 × 模式 A/B）\n`);
   console.log(`> 每組皆為固定全商品池（6 商品段開全 6 檔，5 商品早期段開非 BTC 的 5 檔），無挑商品偏差。`);
-  console.log(`> 判定門檻：同時看是否低於「布蘭特 1%」與「布蘭特 0.5% 留空」的兩段最大回撤。\n`);
+  console.log(`> 判定門檻：僅比較最大回撤是否低於「布蘭特 1%」與「布蘭特 0.5% 留空」（標示 \`DD<0.5%\` 代表三段／兩段最大回撤皆低於 0.5% 留空，解讀時請同步對照右側最差 30／90 天與淨報酬）。\n`);
   printTableHeader();
   printFullRow('📌 基準1', '布蘭特 M5 1.0%', base1);
   printFullRow('📌 基準2', '布蘭特 M5 0.5% 留空', base05);
@@ -611,7 +611,7 @@ export function runHtfPortfolioAnalysis(barsBySym, filesBySym, opts) {
         const beat1 = res.mE.maxDdPct < base1.mE.maxDdPct && res.mR.maxDdPct < base1.mR.maxDdPct && res.mE.retPct > 0 && res.mR.retPct > 0;
         const beat05 = beat1 && res.mE.maxDdPct < base05.mE.maxDdPct && res.mR.maxDdPct < base05.mR.maxDdPct;
         const beatAll3 = beat05 && (!res.m5 || (res.m5.maxDdPct < base05.m5.maxDdPct && res.m5.retPct > base05.m5.retPct));
-        const tag = beatAll3 ? '🏆 3段勝0.5%' : (beat05 ? '✅ 2段勝0.5%' : (beat1 ? '🟡 2段勝1%' : '❌ 未達'));
+        const tag = beatAll3 ? '🏆 3段DD<0.5%' : (beat05 ? '✅ 2段DD<0.5%' : (beat1 ? '🟡 2段DD<1%' : '❌ 未達'));
         pureRows.push({ tag, label: `${modeLbl} \`${tplKey}\``, res, beat05, beat1 });
         printFullRow(tag, `${modeLbl} \`${tplKey}\``, res);
       }

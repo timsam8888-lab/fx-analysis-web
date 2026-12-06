@@ -415,6 +415,32 @@ export function findWorstRollingWindow(dailyPoints, days) {
  *   - Realized drawdown (`realizedMaxDdUsd`, `realizedMaxDdPct`): Closed-balance-only reference.
  *   - Daily equity curve & 7/30/90d rolling returns share the exact same UTC+8 end-of-day MTM series.
  */
+/**
+ * Counts broker overnight rollovers and chargeable swap-days strictly crossed
+ * during (entryTime, exitTime].
+ * Default broker server time is UTC+2 -> rollover occurs at 22:00 UTC (00:00 UTC+2).
+ * For 5-day CFD markets (non-BTC), Wednesday 22:00 UTC carries 3x swap and Sat/Sun are 0x.
+ */
+export function countSwapRollovers(entryTime, exitTime, opts = {}) {
+  if (!(exitTime > entryTime)) return { overnights: 0, swapDays: 0 };
+  const rolloverUtcHour = Number.isFinite(opts.rolloverUtcHour) ? opts.rolloverUtcHour : 22;
+  const is24x7 = Boolean(opts.is24x7);
+  const tripleSwapUtcDay = opts.tripleSwapUtcDay === undefined ? (is24x7 ? null : 3) : opts.tripleSwapUtcDay;
+  const offset = rolloverUtcHour * 3600;
+  let r = Math.floor((entryTime - offset) / DAY) * DAY + offset + DAY;
+  let overnights = 0;
+  let swapDays = 0;
+  while (r <= exitTime) {
+    const utcDay = new Date(r * 1000).getUTCDay();
+    if (is24x7 || (utcDay !== 6 && utcDay !== 0)) {
+      overnights++;
+      swapDays += (tripleSwapUtcDay != null && utcDay === tripleSwapUtcDay) ? 3 : 1;
+    }
+    r += DAY;
+  }
+  return { overnights, swapDays };
+}
+
 export function simulatePortfolio(enabledCombos, p, ctx) {
   const {
     rawBarsBySymbol,
@@ -481,6 +507,11 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
   let entryRiskPctSum = 0;
   let entryRiskPctCount = 0;
   let sameBarTieCount = 0;
+  let totalSwapUsd = 0;
+  let totalOvernightTrades = 0;
+  let totalSwapDays = 0;
+  const swapRatesBySymbol = p.swapRatesBySymbol || null;
+  const rolloverUtcHour = Number.isFinite(p.brokerRolloverUtcHour) ? p.brokerRolloverUtcHour : 22;
 
   // Chart MTM equity points (captures realized closes, daily closes, and intratrade MTM dips)
   const equityPoints = [{ time: windowStart, value: Number(p.capital.toFixed(2)) }];
@@ -495,10 +526,27 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
       trades: 0,
       wins: 0,
       netUsd: 0,
+      swapUsd: 0,
+      overnightTrades: 0,
+      swapDays: 0,
       netR: 0,
       skips: 0,
       totalHoldMin: 0,
     });
+  }
+
+  function calcPositionSwap(pos, asOfSec) {
+    const spec = swapRatesBySymbol ? swapRatesBySymbol[pos.symbol] : null;
+    const is24x7 = spec?.is24x7 ?? (PRODUCTS[pos.symbol]?.group === 'btc');
+    const tripleSwapUtcDay = spec?.tripleSwapUtcDay === undefined ? (is24x7 ? null : 3) : spec.tripleSwapUtcDay;
+    const { overnights, swapDays } = countSwapRollovers(pos.entryTime, asOfSec, {
+      rolloverUtcHour,
+      is24x7,
+      tripleSwapUtcDay,
+    });
+    if (!spec || swapDays === 0) return { overnights, swapDays, swapUsd: 0 };
+    const ratePerLotDay = pos.side > 0 ? (spec.longUsdPerLotDay || 0) : (spec.shortUsdPerLotDay || 0);
+    return { overnights, swapDays, swapUsd: ratePerLotDay * pos.lots * swapDays };
   }
 
   // Raw unrealized PnL at bar open (preserved for existing sizing & daily-halt rules)
@@ -513,22 +561,27 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     return upnl;
   }
 
-  // Net Mark-to-Market unrealized PnL for one position (deducts estimated fee & slippage once)
-  function posNetUnrealized(pos, px) {
+  // Net Mark-to-Market unrealized PnL for one position (deducts estimated fee, slippage & accrued swap)
+  function posNetUnrealized(pos, px, asOfSec = null) {
     const gross = (px - pos.entry) * pos.side * pos.units * pos.lots;
     const comm = commissionPerLot * pos.lots;
     const slip = ((pos.entry + px) / 2) * slipRate * pos.units * pos.lots;
-    return gross - comm - slip;
+    const swap = (swapRatesBySymbol && asOfSec != null) ? calcPositionSwap(pos, asOfSec).swapUsd : 0;
+    return gross - comm - slip + swap;
   }
 
   function closePosition(pos, exitPrice, exitTime, exitIdx, reason, exitPhase) {
     const grossUsd = (exitPrice - pos.entry) * pos.side * pos.units * pos.lots;
     const commUsd = commissionPerLot * pos.lots;
     const slipUsd = ((pos.entry + exitPrice) / 2) * slipRate * pos.units * pos.lots;
-    const netUsd = grossUsd - commUsd - slipUsd;
+    const { overnights, swapDays, swapUsd } = calcPositionSwap(pos, exitTime);
+    const netUsd = grossUsd - commUsd - slipUsd + swapUsd;
     const rMultiple = pos.plannedRiskUsd > 0 ? netUsd / pos.plannedRiskUsd : 0;
 
     balance += netUsd;
+    totalSwapUsd += swapUsd;
+    if (overnights > 0) totalOvernightTrades++;
+    totalSwapDays += swapDays;
     if (reason === '停損 SL (跳空)') {
       gapSlCount++;
       gapExcessLossUsd += Math.max(0, -netUsd - (pos.estSlRiskUsd || 0));
@@ -561,6 +614,9 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
       entryIdx: pos.entryIdx,
       exitIdx,
       holdMin,
+      overnights,
+      swapDays,
+      swapUsd,
       reason,
       plannedRiskUsd: pos.plannedRiskUsd,
       netUsd,
@@ -574,6 +630,9 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
       stat.trades++;
       if (netUsd > 0) stat.wins++;
       stat.netUsd += netUsd;
+      stat.swapUsd += swapUsd;
+      if (overnights > 0) stat.overnightTrades++;
+      stat.swapDays += swapDays;
       stat.netR += rMultiple;
       stat.totalHoldMin += holdMin;
     }
@@ -634,7 +693,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
   const captureSnapshot = snapTime => {
     let snapUpnl = 0;
     const snapOpen = openPositions.map(pos => {
-      const u = posNetUnrealized(pos, pos.lastPrice);
+      const u = posNetUnrealized(pos, pos.lastPrice, snapTime);
       snapUpnl += u;
       return {
         symbol: pos.symbol,
@@ -806,7 +865,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
           const b = rawBarsBySymbol.get(pos.symbol);
           const idx = barIndexMap.get(pos.symbol)?.get(t);
           const px = idx != null ? b[idx][1] : pos.lastPrice;
-          openNetUpnl += posNetUnrealized(pos, px);
+          openNetUpnl += posNetUnrealized(pos, px, t);
         }
         const eqNow = Math.max(0, balance + openNetUpnl);
         const existingRiskUsd = openPositions.reduce((s, pos) => s + pos.estSlRiskUsd, 0);
@@ -939,7 +998,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
           const [, , h, l] = rawBarsBySymbol.get(pos.symbol)[idx];
           worstPx = pos.side > 0 ? Math.max(pos.sl, l) : Math.min(pos.sl, h);
         }
-        worstUpnl += posNetUnrealized(pos, worstPx);
+        worstUpnl += posNetUnrealized(pos, worstPx, t + STEP);
       }
       const stressEq = balance + worstUpnl;
       const sDdUsd = Math.max(0, stressPeakEquity - stressEq);
@@ -968,7 +1027,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
       if (idx != null) {
         pos.lastPrice = rawBarsBySymbol.get(pos.symbol)[idx][4];
       }
-      closeUpnl += posNetUnrealized(pos, pos.lastPrice);
+      closeUpnl += posNetUnrealized(pos, pos.lastPrice, closeTime);
     }
     const closeEquity = balance + closeUpnl;
 
@@ -1024,8 +1083,10 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
 
   // Final MTM valuation for any remaining open positions
   let openUnrealizedUsd = 0;
+  let openSwapUsd = 0;
   for (const pos of openPositions) {
-    openUnrealizedUsd += posNetUnrealized(pos, pos.lastPrice);
+    openUnrealizedUsd += posNetUnrealized(pos, pos.lastPrice, end);
+    if (swapRatesBySymbol) openSwapUsd += calcPositionSwap(pos, end).swapUsd;
   }
   const finalEquity = balance + openUnrealizedUsd;
 
@@ -1094,7 +1155,8 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
       tp: pos.tp,
       entryTime: pos.entryTime,
       lastPrice: pos.lastPrice,
-      unrealizedUsd: posNetUnrealized(pos, pos.lastPrice),
+      unrealizedUsd: posNetUnrealized(pos, pos.lastPrice, end),
+      accruedSwapUsd: swapRatesBySymbol ? calcPositionSwap(pos, end).swapUsd : 0,
     })),
     realizedNetUsd,
     netUsd,
@@ -1122,6 +1184,10 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     peakTotalOpenRiskPct,
     avgEntryRiskPct: entryRiskPctCount ? entryRiskPctSum / entryRiskPctCount : 0,
     sameBarTieCount,
+    totalSwapUsd,
+    openSwapUsd,
+    totalOvernightTrades,
+    totalSwapDays,
     skips: skippedSignals,
     perProduct,
     dailyPicksByDate,
