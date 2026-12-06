@@ -448,19 +448,31 @@ export function runOrbStudy(barsBySym, opts) {
     const subList = [b.E, b.R, ...(b.P5 ? [b.P5] : [])];
     const all3Pos = subList.every(r => r.returnPct > 0);
     const ddOk = c.maxDdPct <= REALISTIC_GATES.maxDdPct + 1e-9 && (!b.P5 || b.P5.maxDdPct <= REALISTIC_GATES.maxDdPct + 1e-9);
-    const w7 = c.rollingWindows?.[0]?.worst ?? null;
-    const w30 = c.rollingWindows?.[1]?.worst ?? null;
-    const w90 = c.rollingWindows?.[2]?.worst ?? null;
-    const w7Ok = w7 != null && w7 >= REALISTIC_GATES.minWorst7dPct - 1e-9;
-    const w30Ok = w30 != null && w30 >= REALISTIC_GATES.minWorst30dPct - 1e-9;
-    const w90Ok = w90 != null && w90 >= REALISTIC_GATES.minWorst90dPct - 1e-9;
+    const checkRoll = (res) => {
+      const rw = res?.rollingWindows || [];
+      const w7 = rw[0]?.worst ?? null;
+      const w30 = rw[1]?.worst ?? null;
+      const w90 = rw[2]?.worst ?? null;
+      return {
+        w7Ok: w7 != null && w7 >= REALISTIC_GATES.minWorst7dPct - 1e-9,
+        w30Ok: w30 != null && w30 >= REALISTIC_GATES.minWorst30dPct - 1e-9,
+        // If a sub-period is shorter than 90 days (e.g. smoke test), skip 90d only when count === 0
+        w90Ok: rw[2]?.total === 0 ? true : (w90 != null && w90 >= REALISTIC_GATES.minWorst90dPct - 1e-9),
+      };
+    };
+    const rc = checkRoll(c);
+    const rp5 = b.P5 ? checkRoll(b.P5) : { w7Ok: true, w30Ok: true, w90Ok: true };
+    const w7Ok = rc.w7Ok && rp5.w7Ok;
+    const w30Ok = rc.w30Ok && rp5.w30Ok;
+    const w90Ok = rc.w90Ok && rp5.w90Ok;
     const annOk = annPct >= REALISTIC_GATES.minAnnualizedPct - 1e-9;
     const calmarOk = calmar >= REALISTIC_GATES.minCalmar - 1e-9;
 
+    // Active symbols & metals count evaluated on recent 180d (b.R) per agreed gate definition
     let activeSyms = 0;
     let metalsTrades = 0;
     for (const sym of SYMBOLS) {
-      const cnt = c.trades.filter(t => t.symbol === sym).length;
+      const cnt = b.R.trades.filter(t => t.symbol === sym).length;
       if (cnt >= REALISTIC_GATES.minTradesPerActiveSymbol) activeSyms++;
       if (sym === 'XAUUSD' || sym === 'XAGUSD') metalsTrades += cnt;
     }
@@ -514,15 +526,15 @@ export function runOrbStudy(barsBySym, opts) {
   };
 
   console.log(`\n### 三、完整 6 商品帳戶對照：開盤 ORB vs 非開盤對照（連續 ${cont6Days.toFixed(1)} 天淨值曲線 · 總風險 ≤ 1.0%）\n`);
-  console.log(`| 判定 | 配置 | 連續期 淨報酬 / 收盤DD | 連續年化 / Calmar | 連續最差 7 / 30 / 90 天 | 筆數 (成本前均R / 成本後均R) | 活躍商品(金銀筆) | 分段報酬 [較早；最近；5早] | 累計隔夜費(連續) |`);
-  console.log(`|---|---|---:|---:|---:|---:|---:|---|---:|`);
+  console.log(`| 判定 | 配置 | 連續期 淨報酬 / 收盤DD | 連續年化 / Calmar | 連續最差 7 / 30 / 90 天 | 5早最差 7 / 30 / 90 天 | 筆數 (成本前均R / 成本後均R) | 近${opts.recent}天活躍商品(金銀筆) | 分段報酬 [較早；最近；5早] | 累計隔夜費(連續) |`);
+  console.log(`|---|---|---:|---:|---:|---:|---:|---:|---|---:|`);
 
   const printPortRow = (tag, label, b, g) => {
     const m = calcAvgRMetrics(b.CONT);
     const sw = b.CONT.totalSwapUsd + b.CONT.openSwapUsd;
     const subStr = `${fmtPct(b.E.returnPct)} ； ${fmtPct(b.R.returnPct)} ； ${b.P5 ? fmtPct(b.P5.returnPct) : '—'}`;
     console.log(
-      `| ${tag} | ${label} | ${fmtPct(b.CONT.returnPct)} / ${fmtDd(b.CONT.maxDdPct)} | ${fmtPct(g.annPct, 1)} / ${g.calmar.toFixed(2)} | ${fmtRoll(b.CONT)} | ${m.n} (${fmtR(m.preAvgR)} / ${fmtR(m.postAvgR)}) | ${g.activeSyms}/6 (${g.metalsTrades}) | ${subStr} | ${fmtUsd(sw)} |`
+      `| ${tag} | ${label} | ${fmtPct(b.CONT.returnPct)} / ${fmtDd(b.CONT.maxDdPct)} | ${fmtPct(g.annPct, 1)} / ${g.calmar.toFixed(2)} | ${fmtRoll(b.CONT)} | ${fmtRoll(b.P5)} | ${m.n} (${fmtR(m.preAvgR)} / ${fmtR(m.postAvgR)}) | ${g.activeSyms}/6 (${g.metalsTrades}) | ${subStr} | ${fmtUsd(sw)} |`
     );
   };
 
