@@ -1,0 +1,806 @@
+import { DAY, STEP, PRODUCTS, STRATEGIES, normalizeRows, buildSignals } from './replay-combo-engine.mjs?v=4';
+import { walkForwardSignals } from './replay-advanced.mjs?v=3';
+
+export { DAY, STEP, PRODUCTS, STRATEGIES, normalizeRows, buildSignals };
+
+export const TZ_OFFSET_SEC = 8 * 3600; // Asia/Taipei (UTC+8)
+export const TZ_LABEL = 'UTC+8 (台灣時間)';
+
+const defaultDateKeyFmt = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+export function defaultFmtDateKey(sec) {
+  return defaultDateKeyFmt.format(sec * 1000);
+}
+
+function eventAffectsPair(ev, pair) {
+  const p = String(pair || '').toUpperCase();
+  if (p === 'XAU/USD' || p === 'XAG/USD') {
+    return ev.currency === 'USD' || ev.category === 'rate';
+  }
+  const [base, quote] = p.split('/');
+  return Boolean(ev.currency && (ev.currency === base || ev.currency === quote));
+}
+
+export function getNewsPause(macroEvents, pair, sec) {
+  if (!macroEvents || !macroEvents.length) return null;
+  const halfHour = 30 * 60;
+  for (const ev of macroEvents) {
+    if (ev.impact !== 'high' || !Number.isFinite(ev.timestamp)) continue;
+    if (!eventAffectsPair(ev, pair)) continue;
+    if (sec >= ev.timestamp - halfHour && sec < ev.timestamp + halfHour) {
+      return `${ev.currency} ${ev.titleZh || ev.title || '重大數據'}`;
+    }
+  }
+  return null;
+}
+
+export function getPrecomputedSignals(combo, bars, commissionPerLot, slipRate, signalCache = null) {
+  const key = `${combo.symbol}:${combo.strategies.join(',')}:${bars.length}:${bars.at(-1)?.[0]}:${commissionPerLot}:${slipRate}`;
+  if (signalCache?.has(key)) return signalCache.get(key);
+
+  const product = PRODUCTS[combo.symbol];
+  const allOrder = Object.keys(STRATEGIES);
+  const stratOrder = new Map(allOrder.map((id, idx) => [id, idx]));
+
+  const normalIds = combo.strategies.filter(id => id !== 'walkMl' && id !== 'bookImbalance');
+  const raw = buildSignals(bars, normalIds);
+  if (combo.strategies.includes('walkMl') && bars.length > 60) {
+    const fee = product.units ? commissionPerLot / product.units : 0;
+    const feeRate = fee / bars[0][4] + slipRate;
+    raw.push(...walkForwardSignals(bars, feeRate));
+  }
+
+  const byBar = new Map();
+  for (const s of raw) {
+    if (!byBar.has(s.i)) byBar.set(s.i, []);
+    byBar.get(s.i).push(s);
+  }
+
+  const byEntryTime = new Map();
+  for (const [i, candidates] of byBar) {
+    const entryIdx = i + 1;
+    if (entryIdx >= bars.length) continue;
+    if (bars[entryIdx][0] !== bars[i][0] + STEP) continue;
+
+    candidates.sort((a, b) => (stratOrder.get(a.id) ?? 999) - (stratOrder.get(b.id) ?? 999));
+    let chosen = null;
+    let agreedSide = null;
+    let conflict = false;
+    for (const c of candidates) {
+      if (agreedSide != null && c.side !== agreedSide) {
+        conflict = true;
+        break;
+      }
+      agreedSide = c.side;
+      if (!chosen) chosen = c;
+    }
+    if (conflict || !chosen) continue;
+
+    const entryTime = bars[entryIdx][0];
+    byEntryTime.set(entryTime, {
+      ...chosen,
+      entryIdx,
+      entryTime,
+      stratName: STRATEGIES[chosen.id]?.name || chosen.id,
+    });
+  }
+
+  signalCache?.set(key, byEntryTime);
+  return byEntryTime;
+}
+
+/**
+ * Standalone 1R trade stream for a single product combo.
+ * Exit timestamp alignment:
+ *   - Bar-open exits (gap SL/TP or timeout at bar open t): exitTime = t, exitPhase = 'open'
+ *   - Intra-bar exits (SL/TP during [t, t + STEP)):        exitTime = t + STEP, exitPhase = 'intrabar'
+ */
+export function getSoloTradeStream(
+  combo,
+  bars,
+  commissionPerLot,
+  slipRate,
+  maxHoldMin,
+  signalCache = null,
+  soloTradeCache = null
+) {
+  const key = `${combo.symbol}:${combo.strategies.join(',')}:${combo.rr}:${bars.length}:${bars.at(-1)?.[0]}:${commissionPerLot}:${slipRate}:${maxHoldMin}`;
+  if (soloTradeCache?.has(key)) return soloTradeCache.get(key);
+
+  const product = PRODUCTS[combo.symbol];
+  const fee = product.units ? commissionPerLot / product.units : 0;
+  const sigMap = getPrecomputedSignals(combo, bars, commissionPerLot, slipRate, signalCache);
+  const entries = [...sigMap.values()].sort((a, b) => a.entryTime - b.entryTime);
+
+  const stream = [];
+  let freeUntil = -Infinity;
+  for (const sig of entries) {
+    if (sig.entryTime < freeUntil) continue;
+    const entryBar = bars[sig.entryIdx];
+    const price = entryBar[1];
+    const stop = sig.stop;
+    const risk = (price - stop) * sig.side;
+    if (!(risk > price * 1e-10)) continue;
+    const target = price + sig.side * risk * combo.rr;
+    const maxHoldTime = maxHoldMin > 0 ? sig.entryTime + maxHoldMin * 60 : Infinity;
+
+    for (let k = sig.entryIdx; k < bars.length; k++) {
+      const [t, o, h, l] = bars[k];
+      let ex = null;
+      let exitPhase = null;
+      if (k > sig.entryIdx && (sig.side > 0 ? o <= stop : o >= stop)) {
+        ex = o;
+        exitPhase = 'open';
+      } else if (k > sig.entryIdx && (sig.side > 0 ? o >= target : o <= target)) {
+        ex = target;
+        exitPhase = 'open';
+      } else if (t >= maxHoldTime) {
+        ex = o;
+        exitPhase = 'open';
+      } else if (sig.side > 0 ? l <= stop : h >= stop) {
+        ex = stop;
+        exitPhase = 'intrabar';
+      } else if (sig.side > 0 ? h >= target : l <= target) {
+        ex = target;
+        exitPhase = 'intrabar';
+      }
+
+      if (ex != null) {
+        const cost = fee + ((price + ex) / 2) * slipRate;
+        const r = ((ex - price) * sig.side - cost) / risk;
+        const exitTime = exitPhase === 'open' ? t : t + STEP;
+        stream.push({ entryTime: sig.entryTime, exitTime, exitPhase, r });
+        freeUntil = exitTime;
+        break;
+      }
+    }
+  }
+
+  soloTradeCache?.set(key, stream);
+  return stream;
+}
+
+/**
+ * Strictly causal filter for events known BEFORE bar `asOfSec` opens:
+ *   - Any trade exited strictly before `asOfSec` (exitTime < asOfSec) is known.
+ *   - A trade exited at bar close of `[asOfSec - STEP, asOfSec)` has exitTime === asOfSec & exitPhase === 'intrabar', so it is known.
+ *   - A trade exited at bar open of `asOfSec` has exitTime === asOfSec & exitPhase === 'open', so it is NOT yet known before bar open!
+ */
+export function isTradeKnownBeforeOpen(tr, asOfSec) {
+  return tr.exitTime < asOfSec || (tr.exitTime === asOfSec && tr.exitPhase !== 'open');
+}
+
+/**
+ * Strictly Causal (Zero Look-Ahead) Bayesian EWMA Lower-Confidence-Bound (LCB) Scorer.
+ */
+export function scoreWalkForwardPool(
+  poolCombos,
+  asOfSec,
+  p,
+  rawBarsBySymbol,
+  signalCache = null,
+  soloTradeCache = null
+) {
+  const commissionPerLot = p.feePer01 * 10;
+  const slipRate = p.slipBps / 10000;
+  const lookbackSec = p.wfLookback * DAY;
+  const halfDecayDays = Math.max(3, p.wfLookback * 0.45);
+
+  const scored = [];
+  for (const combo of poolCombos) {
+    const bars = rawBarsBySymbol.get(combo.symbol) || [];
+    const stream = getSoloTradeStream(
+      combo, bars, commissionPerLot, slipRate, p.maxHoldMin, signalCache, soloTradeCache
+    );
+    const hist = stream.filter(tr => isTradeKnownBeforeOpen(tr, asOfSec) && tr.exitTime >= asOfSec - lookbackSec);
+    const n = hist.length;
+    if (n < 4) {
+      scored.push({ combo, n, meanR: 0, lcb: -999, eligible: false });
+      continue;
+    }
+    let wSum = 0;
+    let wrSum = 0;
+    let wr2Sum = 0;
+    for (const tr of hist) {
+      const ageDays = (asOfSec - tr.exitTime) / DAY;
+      const w = Math.exp(-ageDays / halfDecayDays);
+      wSum += w;
+      wrSum += w * tr.r;
+      wr2Sum += w * tr.r * tr.r;
+    }
+    const mu = wrSum / wSum;
+    const variance = Math.max(0.25, wr2Sum / wSum - mu * mu);
+    const shrunkMean = (n / (n + 3)) * mu;
+    const se = Math.sqrt(variance / (n + 3));
+    const lcb = shrunkMean - 0.45 * se;
+    scored.push({
+      combo,
+      n,
+      meanR: shrunkMean,
+      lcb,
+      eligible: lcb > 0,
+    });
+  }
+
+  scored.sort((a, b) => b.lcb - a.lcb || b.meanR - a.meanR);
+  const selected = scored.filter(x => x.eligible).slice(0, p.wfTopK);
+  return { scored, selected };
+}
+
+/**
+ * Rolling N-calendar-day return calculator using exact endpoint pairs
+ * from the shared UTC+8 daily end-of-day mark-to-market equity series.
+ * dailyPoints: Array<[dayEndTs, equity]> where dayEndTs = (twDay + 1) * DAY - TZ_OFFSET_SEC.
+ */
+export function computeRollingWindows(dailyPoints, daysList = [7, 30, 90]) {
+  const byTime = new Map(dailyPoints);
+  return daysList.map(days => {
+    let total = 0;
+    let negative = 0;
+    let worst = null;
+    for (const [time, value] of dailyPoints) {
+      const start = byTime.get(time - days * DAY);
+      if (start == null || start <= 0) continue;
+      const changePct = (value / start - 1) * 100;
+      total++;
+      if (changePct < -1e-8) negative++;
+      worst = worst == null ? changePct : Math.min(worst, changePct);
+    }
+    return { days, total, negative, positive: total - negative, worst };
+  });
+}
+
+/**
+ * Core Multi-Product Chronological Portfolio Simulator (shared by Web UI & Node audit tests).
+ *
+ * Valuation & Drawdown Policy:
+ *   - Primary equity & max drawdown (`maxDdUsd`, `maxDdPct`): M5 bar-close Mark-to-Market
+ *     (realized balance + remaining open positions net unrealized PnL after estimated fee & slippage).
+ *   - Stress drawdown (`stressMaxDdUsd`, `stressMaxDdPct`): Intrabar worst-price stress estimate
+ *     (each open position valued at worst intrabar price bounded by its hard SL).
+ *   - Realized drawdown (`realizedMaxDdUsd`, `realizedMaxDdPct`): Closed-balance-only reference.
+ *   - Daily equity curve & 7/30/90d rolling returns share the exact same UTC+8 end-of-day MTM series.
+ */
+export function simulatePortfolio(enabledCombos, p, ctx) {
+  const {
+    rawBarsBySymbol,
+    allCombos = enabledCombos,
+    macroEvents = [],
+    end,
+    windowStart = end - p.days * DAY,
+    signalCache = new Map(),
+    soloTradeCache = new Map(),
+    fmtDateKey = defaultFmtDateKey,
+  } = ctx;
+
+  const commissionPerLot = p.feePer01 * 10;
+  const slipRate = p.slipBps / 10000;
+  const minLot = p.accountType === 'cent' ? 0.0001 : 0.01;
+  const volStep = p.accountType === 'cent' ? 0.0001 : 0.01;
+  const volDecimals = p.accountType === 'cent' ? 4 : 2;
+
+  const barIndexMap = new Map();
+  const signalsBySym = new Map();
+  const allTimesSet = new Set();
+
+  for (const combo of enabledCombos) {
+    const bars = rawBarsBySymbol.get(combo.symbol) || [];
+    const idxMap = new Map();
+    for (let i = 0; i < bars.length; i++) {
+      const t = bars[i][0];
+      idxMap.set(t, i);
+      if (t >= windowStart && t < end) allTimesSet.add(t);
+    }
+    barIndexMap.set(combo.symbol, idxMap);
+    signalsBySym.set(combo.symbol, getPrecomputedSignals(combo, bars, commissionPerLot, slipRate, signalCache));
+  }
+
+  const timeline = [...allTimesSet].sort((a, b) => a - b);
+
+  let balance = p.capital;
+  // Primary M5-close Mark-to-Market drawdown tracking
+  let peakEquity = p.capital;
+  let maxDdUsd = 0;
+  let maxDdPct = 0;
+  // Intrabar worst-price stress drawdown tracking
+  let stressPeakEquity = p.capital;
+  let stressMaxDdUsd = 0;
+  let stressMaxDdPct = 0;
+  // Realized-balance-only drawdown reference
+  let realizedPeak = p.capital;
+  let realizedMaxDdUsd = 0;
+  let realizedMaxDdPct = 0;
+
+  let dayKey = -1;
+  let dayStartEquity = p.capital;
+  let dailyHalted = false;
+  let activeTodaySyms = new Set(enabledCombos.map(c => c.symbol));
+  const dailyPicksByDate = new Map();
+  const dailyPicksByUtcDay = new Map();
+
+  const openPositions = [];
+  const closedTrades = [];
+  const skippedSignals = [];
+
+  // Chart MTM equity points (captures realized closes, daily closes, and intratrade MTM dips)
+  const equityPoints = [{ time: windowStart, value: Number(p.capital.toFixed(2)) }];
+  // Shared UTC+8 end-of-day MTM close equity series for daily curve & 7/30/90d rolling returns
+  const dailyCloseMap = new Map(); // twDayIdx -> closeEquity
+
+  const perProduct = new Map();
+  for (const combo of allCombos) {
+    perProduct.set(combo.symbol, {
+      combo,
+      trades: 0,
+      wins: 0,
+      netUsd: 0,
+      netR: 0,
+      skips: 0,
+      totalHoldMin: 0,
+    });
+  }
+
+  // Raw unrealized PnL at bar open (preserved for existing sizing & daily-halt rules)
+  function calcRawUnrealizedAtOpen(t) {
+    let upnl = 0;
+    for (const pos of openPositions) {
+      const bars = rawBarsBySymbol.get(pos.symbol);
+      const idx = barIndexMap.get(pos.symbol)?.get(t);
+      const px = idx != null ? bars[idx][1] : pos.lastPrice;
+      upnl += (px - pos.entry) * pos.side * pos.units * pos.lots;
+    }
+    return upnl;
+  }
+
+  // Net Mark-to-Market unrealized PnL for one position (deducts estimated fee & slippage once)
+  function posNetUnrealized(pos, px) {
+    const gross = (px - pos.entry) * pos.side * pos.units * pos.lots;
+    const comm = commissionPerLot * pos.lots;
+    const slip = ((pos.entry + px) / 2) * slipRate * pos.units * pos.lots;
+    return gross - comm - slip;
+  }
+
+  function closePosition(pos, exitPrice, exitTime, exitIdx, reason, exitPhase) {
+    const grossUsd = (exitPrice - pos.entry) * pos.side * pos.units * pos.lots;
+    const commUsd = commissionPerLot * pos.lots;
+    const slipUsd = ((pos.entry + exitPrice) / 2) * slipRate * pos.units * pos.lots;
+    const netUsd = grossUsd - commUsd - slipUsd;
+    const rMultiple = pos.plannedRiskUsd > 0 ? netUsd / pos.plannedRiskUsd : 0;
+
+    balance += netUsd;
+    realizedPeak = Math.max(realizedPeak, balance);
+    const rDdUsd = realizedPeak - balance;
+    const rDdPct = realizedPeak > 0 ? (rDdUsd / realizedPeak) * 100 : 0;
+    if (rDdUsd > realizedMaxDdUsd) realizedMaxDdUsd = rDdUsd;
+    if (rDdPct > realizedMaxDdPct) realizedMaxDdPct = rDdPct;
+
+    const holdMin = Math.max(5, Math.round((exitTime - pos.entryTime) / 60));
+    const trade = {
+      id: closedTrades.length + 1,
+      symbol: pos.symbol,
+      pair: pos.pair,
+      digits: pos.digits,
+      side: pos.side,
+      stratKey: pos.stratKey,
+      stratName: pos.stratName,
+      rr: pos.rr,
+      lots: pos.lots,
+      volDecimals,
+      entry: pos.entry,
+      sl: pos.sl,
+      tp: pos.tp,
+      exit: exitPrice,
+      entryTime: pos.entryTime,
+      exitTime,
+      exitPhase,
+      entryIdx: pos.entryIdx,
+      exitIdx,
+      holdMin,
+      reason,
+      plannedRiskUsd: pos.plannedRiskUsd,
+      netUsd,
+      rMultiple,
+      balanceAfter: balance,
+    };
+    closedTrades.push(trade);
+
+    const stat = perProduct.get(pos.symbol);
+    if (stat) {
+      stat.trades++;
+      if (netUsd > 0) stat.wins++;
+      stat.netUsd += netUsd;
+      stat.netR += rMultiple;
+      stat.totalHoldMin += holdMin;
+    }
+  }
+
+  function checkBarOpenExit(pos, bar, barIdx) {
+    const [t, open] = bar;
+    let exitPrice = null;
+    let reason = '';
+
+    if (pos.side > 0 ? open <= pos.sl : open >= pos.sl) {
+      exitPrice = open;
+      reason = '停損 SL (跳空)';
+    } else if (pos.side > 0 ? open >= pos.tp : open <= pos.tp) {
+      exitPrice = pos.tp;
+      reason = '止盈 TP';
+    } else if (pos.maxHoldTime > 0 && t >= pos.maxHoldTime) {
+      exitPrice = open;
+      reason = `${Math.round(p.maxHoldMin / 60)}h 時間平倉`;
+    }
+
+    if (exitPrice != null) {
+      closePosition(pos, exitPrice, t, barIdx, reason, 'open');
+      return true;
+    }
+    return false;
+  }
+
+  function checkIntraBarExit(pos, bar, barIdx) {
+    const [t, , high, low] = bar;
+    let exitPrice = null;
+    let reason = '';
+
+    if (pos.side > 0 ? low <= pos.sl : high >= pos.sl) {
+      exitPrice = pos.sl;
+      reason = '停損 SL';
+    } else if (pos.side > 0 ? high >= pos.tp : low <= pos.tp) {
+      exitPrice = pos.tp;
+      reason = '止盈 TP';
+    }
+
+    if (exitPrice != null) {
+      closePosition(pos, exitPrice, t + STEP, barIdx, reason, 'intrabar');
+      return true;
+    }
+    return false;
+  }
+
+  // Track intratrade trough so floating dips before profitable closes remain visible in equityPoints
+  let curOpenTrough = null; // { time, value }
+  let prevTwDay = null;
+  let prevCloseEquity = p.capital;
+
+  for (const t of timeline) {
+    const currentDay = Math.floor(t / DAY);
+    const curEqStart = balance + calcRawUnrealizedAtOpen(t);
+    if (currentDay !== dayKey) {
+      dayKey = currentDay;
+      dayStartEquity = Math.max(balance, curEqStart);
+      dailyHalted = false;
+      if (p.wfEnable) {
+        const dayOpenUtc = currentDay * DAY;
+        const { selected } = scoreWalkForwardPool(
+          enabledCombos, dayOpenUtc, p, rawBarsBySymbol, signalCache, soloTradeCache
+        );
+        activeTodaySyms = new Set(selected.map(x => x.combo.symbol));
+        const pickLabel = selected.length
+          ? selected.map(x => `${x.combo.pair.replace('/USD', '')}(+${x.lcb.toFixed(2)}R)`).join(' · ')
+          : '⏸ 空手觀望（無 LCB>0 標的）';
+        dailyPicksByDate.set(fmtDateKey(t), pickLabel);
+        dailyPicksByUtcDay.set(currentDay, selected.map(x => x.combo.symbol));
+      } else {
+        activeTodaySyms = new Set(enabledCombos.map(c => c.symbol));
+        dailyPicksByDate.set(fmtDateKey(t), enabledCombos.map(c => c.pair.replace('/USD', '')).join(' + '));
+        dailyPicksByUtcDay.set(currentDay, enabledCombos.map(c => c.symbol));
+      }
+    }
+
+    let closedAnyThisBar = false;
+
+    // 2. Check bar-OPEN exits (gap SL/TP or max-hold timeout at open t)
+    for (let i = openPositions.length - 1; i >= 0; i--) {
+      const pos = openPositions[i];
+      const idx = barIndexMap.get(pos.symbol)?.get(t);
+      if (idx == null) continue;
+      const bar = rawBarsBySymbol.get(pos.symbol)[idx];
+      if (checkBarOpenExit(pos, bar, idx)) {
+        openPositions.splice(i, 1);
+        closedAnyThisBar = true;
+      }
+    }
+
+    // Check daily drawdown at bar open t before opening new positions
+    const curEquity = balance + calcRawUnrealizedAtOpen(t);
+    if (p.dailyLossPct > 0 && dayStartEquity > 0) {
+      const ddToday = ((dayStartEquity - curEquity) / dayStartEquity) * 100;
+      if (ddToday >= p.dailyLossPct) dailyHalted = true;
+    }
+
+    // 3. Evaluate new signals firing at bar open t
+    for (const combo of enabledCombos) {
+      const sig = signalsBySym.get(combo.symbol)?.get(t);
+      if (!sig) continue;
+
+      const bars = rawBarsBySymbol.get(combo.symbol);
+      const entryBar = bars[sig.entryIdx];
+      const entryPrice = entryBar[1];
+      const sl = sig.stop;
+      const riskDist = (entryPrice - sl) * sig.side;
+      if (!(riskDist > entryPrice * 1e-10)) continue;
+
+      const recordSkip = (category, detail) => {
+        skippedSignals.push({
+          time: t,
+          symbol: combo.symbol,
+          pair: combo.pair,
+          side: sig.side,
+          stratName: sig.stratName,
+          rr: combo.rr,
+          entry: entryPrice,
+          sl,
+          digits: combo.digits,
+          category,
+          detail,
+        });
+        const stat = perProduct.get(combo.symbol);
+        if (stat) stat.skips++;
+      };
+
+      if (p.wfEnable && !activeTodaySyms.has(combo.symbol)) {
+        recordSkip('科學選品未入選', `當日過去 ${p.wfLookback} 天信賴下界 LCB 未擠進前 ${p.wfTopK} 名或 ≤ 0`);
+        continue;
+      }
+
+      if (dailyHalted) {
+        recordSkip('單日虧損熔斷', `當日已達 -${p.dailyLossPct}% 停手線`);
+        continue;
+      }
+
+      if (p.skipNews) {
+        const news = getNewsPause(macroEvents, combo.pair, t);
+        if (news) {
+          recordSkip('重大新聞避險', news);
+          continue;
+        }
+      }
+
+      const symOpen = openPositions.filter(x => x.symbol === combo.symbol).length;
+      if (symOpen >= p.maxPerSym) {
+        recordSkip('同商品持倉中', `${combo.pair} 已有持倉`);
+        continue;
+      }
+
+      if (openPositions.length >= p.maxOpenPos) {
+        recordSkip('達最大同時持倉', `目前已有 ${openPositions.length}/${p.maxOpenPos} 筆持倉`);
+        continue;
+      }
+
+      const units = PRODUCTS[combo.symbol].units;
+      const liveEquity = Math.max(0, balance + calcRawUnrealizedAtOpen(t));
+      const riskMoney = p.sizingMode === 'usd' ? p.fixedRiskUsd : liveEquity * (p.riskPct / 100);
+      const lossPerLot = riskDist * units;
+      if (!(riskMoney > 0 && lossPerLot > 0)) continue;
+
+      let rawLots = riskMoney / lossPerLot;
+      if (rawLots < minLot) {
+        const minLotRisk = minLot * lossPerLot;
+        const limitUsd = riskMoney * p.minLotTol;
+        if (p.skipMinLot && minLotRisk > limitUsd) {
+          recordSkip(
+            '最小手數風險超標',
+            `${minLot} 手風險 $${minLotRisk.toFixed(2)} > 上限 $${limitUsd.toFixed(2)}`
+          );
+          continue;
+        }
+        rawLots = minLot;
+      }
+      const stepped = Math.floor(rawLots / volStep) * volStep;
+      const lots = Number(Math.max(minLot, Math.min(p.maxLot, stepped)).toFixed(volDecimals));
+      const plannedRiskUsd = lots * lossPerLot;
+      const tp = entryPrice + sig.side * riskDist * combo.rr;
+
+      openPositions.push({
+        symbol: combo.symbol,
+        pair: combo.pair,
+        digits: combo.digits,
+        units,
+        side: sig.side,
+        stratKey: sig.id,
+        stratName: sig.stratName,
+        rr: combo.rr,
+        lots,
+        entry: entryPrice,
+        sl,
+        tp,
+        entryTime: t,
+        entryIdx: sig.entryIdx,
+        maxHoldTime: p.maxHoldMin > 0 ? t + p.maxHoldMin * 60 : 0,
+        plannedRiskUsd,
+        lastPrice: entryPrice, // Strictly starts at actual entry price (no look-ahead to bar close)
+      });
+    }
+
+    // 4. Intrabar worst-price stress drawdown (evaluated across active open positions during [t, t + STEP))
+    if (openPositions.length > 0) {
+      let worstUpnl = 0;
+      for (const pos of openPositions) {
+        const idx = barIndexMap.get(pos.symbol)?.get(t);
+        let worstPx = pos.lastPrice;
+        if (idx != null) {
+          const [, , h, l] = rawBarsBySymbol.get(pos.symbol)[idx];
+          worstPx = pos.side > 0 ? Math.max(pos.sl, l) : Math.min(pos.sl, h);
+        }
+        worstUpnl += posNetUnrealized(pos, worstPx);
+      }
+      const stressEq = balance + worstUpnl;
+      const sDdUsd = Math.max(0, stressPeakEquity - stressEq);
+      const sDdPct = stressPeakEquity > 0 ? (sDdUsd / stressPeakEquity) * 100 : 0;
+      if (sDdUsd > stressMaxDdUsd) stressMaxDdUsd = sDdUsd;
+      if (sDdPct > stressMaxDdPct) stressMaxDdPct = sDdPct;
+    }
+
+    // 5. Check intra-bar SL / TP exits during [t, t + STEP)
+    for (let i = openPositions.length - 1; i >= 0; i--) {
+      const pos = openPositions[i];
+      const idx = barIndexMap.get(pos.symbol)?.get(t);
+      if (idx == null) continue;
+      const bar = rawBarsBySymbol.get(pos.symbol)[idx];
+      if (checkIntraBarExit(pos, bar, idx)) {
+        openPositions.splice(i, 1);
+        closedAnyThisBar = true;
+      }
+    }
+
+    // 6. M5 bar-close Mark-to-Market equity (after all exits on bar t)
+    const closeTime = t + STEP;
+    let closeUpnl = 0;
+    for (const pos of openPositions) {
+      const idx = barIndexMap.get(pos.symbol)?.get(t);
+      if (idx != null) {
+        pos.lastPrice = rawBarsBySymbol.get(pos.symbol)[idx][4];
+      }
+      closeUpnl += posNetUnrealized(pos, pos.lastPrice);
+    }
+    const closeEquity = balance + closeUpnl;
+
+    if (closeEquity > peakEquity) peakEquity = closeEquity;
+    if (closeEquity > stressPeakEquity) stressPeakEquity = closeEquity;
+    const ddUsd = Math.max(0, peakEquity - closeEquity);
+    const ddPct = peakEquity > 0 ? (ddUsd / peakEquity) * 100 : 0;
+    if (ddUsd > maxDdUsd) maxDdUsd = ddUsd;
+    if (ddPct > maxDdPct) maxDdPct = ddPct;
+
+    // Also evaluate stress DD at closeEquity (covers case where openPositions just closed into realized loss)
+    const sCloseDdUsd = Math.max(0, stressPeakEquity - closeEquity);
+    const sCloseDdPct = stressPeakEquity > 0 ? (sCloseDdUsd / stressPeakEquity) * 100 : 0;
+    if (sCloseDdUsd > stressMaxDdUsd) stressMaxDdUsd = sCloseDdUsd;
+    if (sCloseDdPct > stressMaxDdPct) stressMaxDdPct = sCloseDdPct;
+
+    // Preserve intratrade MTM trough in equityPoints
+    if (openPositions.length > 0) {
+      if (!curOpenTrough || closeEquity < curOpenTrough.value) {
+        curOpenTrough = { time: closeTime, value: closeEquity };
+      }
+    }
+
+    // UTC+8 end-of-day close equity tracking (shared by daily curve & 7/30/90d rolling returns)
+    const twDay = Math.floor((closeTime - 1 + TZ_OFFSET_SEC) / DAY);
+    if (prevTwDay != null && twDay > prevTwDay) {
+      const prevDayEndTs = (prevTwDay + 1) * DAY - TZ_OFFSET_SEC;
+      equityPoints.push({ time: prevDayEndTs, value: Number(prevCloseEquity.toFixed(2)) });
+      for (let d = prevTwDay + 1; d < twDay; d++) {
+        dailyCloseMap.set(d, prevCloseEquity);
+      }
+    }
+    dailyCloseMap.set(twDay, closeEquity);
+    prevTwDay = twDay;
+    prevCloseEquity = closeEquity;
+
+    if (closedAnyThisBar) {
+      if (curOpenTrough && curOpenTrough.time < closeTime) {
+        equityPoints.push({ time: curOpenTrough.time, value: Number(curOpenTrough.value.toFixed(2)) });
+      }
+      equityPoints.push({ time: closeTime, value: Number(closeEquity.toFixed(2)) });
+      curOpenTrough = openPositions.length > 0 ? { time: closeTime, value: closeEquity } : null;
+    }
+  }
+
+  // Final MTM valuation for any remaining open positions
+  let openUnrealizedUsd = 0;
+  for (const pos of openPositions) {
+    openUnrealizedUsd += posNetUnrealized(pos, pos.lastPrice);
+  }
+  const finalEquity = balance + openUnrealizedUsd;
+
+  if (curOpenTrough && curOpenTrough.time < end) {
+    equityPoints.push({ time: curOpenTrough.time, value: Number(curOpenTrough.value.toFixed(2)) });
+  }
+  equityPoints.push({ time: end, value: Number(finalEquity.toFixed(2)) });
+
+  // Build ordered UTC+8 daily end-of-day MTM series [dayEndTs, equity]
+  const sortedTwDays = [...dailyCloseMap.keys()].sort((a, b) => a - b);
+  const dailyEquityPoints = [];
+  if (sortedTwDays.length) {
+    // Anchor start day before first bar with initial capital so day-7/30/90 windows include initial capital
+    const startTwDay = Math.floor((windowStart + TZ_OFFSET_SEC) / DAY) - 1;
+    const firstDay = Math.min(startTwDay, sortedTwDays[0] - 1);
+    const lastDay = sortedTwDays.at(-1);
+    let carry = p.capital;
+    for (let d = firstDay; d <= lastDay; d++) {
+      if (dailyCloseMap.has(d)) carry = dailyCloseMap.get(d);
+      const dayEndTs = (d + 1) * DAY - TZ_OFFSET_SEC;
+      dailyEquityPoints.push([dayEndTs, carry]);
+    }
+  }
+  const rollingWindows = computeRollingWindows(dailyEquityPoints, [7, 30, 90]);
+
+  // Deduplicate & sort chart equityPoints (strictly increasing timestamps for LightweightCharts)
+  equityPoints.sort((a, b) => a.time - b.time);
+  const dedupEquity = [];
+  for (const pt of equityPoints) {
+    if (dedupEquity.length && dedupEquity.at(-1).time === pt.time) {
+      dedupEquity[dedupEquity.length - 1].value = pt.value;
+    } else if (!dedupEquity.length || pt.time > dedupEquity.at(-1).time) {
+      dedupEquity.push({ ...pt });
+    }
+  }
+
+  const wins = closedTrades.filter(x => x.netUsd > 0);
+  const losses = closedTrades.filter(x => x.netUsd <= 0);
+  const grossWin = wins.reduce((s, x) => s + x.netUsd, 0);
+  const grossLoss = Math.abs(losses.reduce((s, x) => s + x.netUsd, 0));
+  const realizedNetUsd = balance - p.capital;
+  const netUsd = finalEquity - p.capital; // Total return based on MTM finalEquity
+  const netR = closedTrades.reduce((s, x) => s + x.rMultiple, 0);
+  const avgHoldMin = closedTrades.length
+    ? Math.round(closedTrades.reduce((s, x) => s + x.holdMin, 0) / closedTrades.length)
+    : 0;
+
+  return {
+    params: p,
+    symbols: enabledCombos.map(c => c.symbol),
+    pairs: enabledCombos.map(c => c.pair),
+    windowStart,
+    end,
+    tzLabel: TZ_LABEL,
+    finalBalance: balance,
+    openUnrealizedUsd,
+    finalEquity,
+    openCount: openPositions.length,
+    openPositions: openPositions.map(pos => ({
+      symbol: pos.symbol,
+      pair: pos.pair,
+      side: pos.side,
+      lots: pos.lots,
+      entry: pos.entry,
+      sl: pos.sl,
+      tp: pos.tp,
+      entryTime: pos.entryTime,
+      lastPrice: pos.lastPrice,
+      unrealizedUsd: posNetUnrealized(pos, pos.lastPrice),
+    })),
+    realizedNetUsd,
+    netUsd,
+    returnPct: (netUsd / p.capital) * 100,
+    netR,
+    trades: closedTrades,
+    winsCount: wins.length,
+    lossesCount: losses.length,
+    winRate: closedTrades.length ? (wins.length / closedTrades.length) * 100 : 0,
+    profitFactor: grossLoss > 0 ? grossWin / grossLoss : (grossWin > 0 ? Infinity : 0),
+    // Primary drawdown: M5 close MTM
+    maxDdUsd,
+    maxDdPct,
+    // Secondary stress drawdown: intrabar worst-price bounded by SL
+    stressMaxDdUsd,
+    stressMaxDdPct,
+    // Reference drawdown: realized balance only
+    realizedMaxDdUsd,
+    realizedMaxDdPct,
+    avgHoldMin,
+    skips: skippedSignals,
+    perProduct,
+    dailyPicksByDate,
+    dailyPicksByUtcDay,
+    dailyEquityPoints,
+    rollingWindows,
+    equityPoints: dedupEquity,
+  };
+}

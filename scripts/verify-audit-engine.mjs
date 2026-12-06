@@ -1,0 +1,319 @@
+import assert from 'node:assert/strict';
+import {
+  DAY, STEP, PRODUCTS,
+  getSoloTradeStream,
+  isTradeKnownBeforeOpen,
+  scoreWalkForwardPool,
+  simulatePortfolio,
+  computeRollingWindows,
+} from '../replay-audit-engine.mjs';
+
+const COMBOS = [
+  { symbol: 'XAUUSD', pair: 'XAU/USD', strategies: ['range', 'macd', 'asia'], rr: 3, digits: 2 },
+  { symbol: 'XAGUSD', pair: 'XAG/USD', strategies: ['pull', 'range', 'goldRsi', 'goldCross'], rr: 3, digits: 3 },
+  { symbol: 'BRUSD',  pair: 'XBR/USD', strategies: ['sma', 'walkMl'], rr: 2, digits: 3 },
+  { symbol: 'XTIUSD', pair: 'XTI/USD', strategies: ['crows', 'zrev'], rr: 3, digits: 3 },
+  { symbol: 'XNGUSD', pair: 'XNG/USD', strategies: ['oilRsi', 'crows', 'vwap', 'zrev'], rr: 3, digits: 4 },
+  { symbol: 'BTCUSD', pair: 'BTC/USD', strategies: ['btcBand', 'cofi', 'walkMl'], rr: 1, digits: 2 },
+];
+
+const DEFAULT_PARAMS = {
+  days: 30,
+  capital: 3000,
+  accountType: 'standard',
+  sizingMode: 'pct',
+  riskPct: 1.0,
+  fixedRiskUsd: 30,
+  skipMinLot: true,
+  minLotTol: 1.0,
+  maxLot: 0.10,
+  maxOpenPos: 2,
+  maxPerSym: 1,
+  dailyLossPct: 5.0,
+  maxHoldMin: 240,
+  feePer01: 0.60,
+  slipBps: 1.0,
+  skipNews: false,
+  wfEnable: true,
+  wfLookback: 14,
+  wfTopK: 3,
+};
+
+// ---------------------------------------------------------------------------
+// Test 1: 1000u Acceptance Case (Realized 0.00% vs Close MTM 7.84% vs Stress 8.82%)
+//         + Floating dip preserved in equity curve before profitable close
+// ---------------------------------------------------------------------------
+function test1000uDrawdownAcceptance() {
+  // Build deterministic BTCUSD (units=1, fee=0, slip=0) bars that trigger a known `contra` or `range` entry,
+  // OR test via simulatePortfolio with `btcRsi` / `range`? Even cleaner: build deterministic bars for `XAUUSD` (`range`)
+  // where Trade 1 floats down -$40 close / -$60 intrabar then closes +$20, and Trade 2 stays open at -$80 close / -$90 intrabar.
+  // To make prices exact to the penny, construct a clean `range` breakout on BTCUSD? `range` is metals only (XAUUSD, units=100).
+  // With XAUUSD (units=100) and lots=0.01 -> $1 price move = $1 PnL!
+  // Let's craft XAUUSD bars with fee=0, slip=0, riskPct=100 (capped by maxLot=0.01 -> exact 0.01 lot = $1 per $1 move).
+  const start0 = Math.floor(Date.UTC(2026, 9, 1, 0, 0, 0) / 1000);
+  const bars = [];
+  // 80 warm-up bars with ATR=120 (h-l=120) and gentle uptrend so EMA20 > EMA50
+  for (let i = 0; i < 80; i++) {
+    const t = start0 + i * STEP;
+    const c = 2000 + i * 0.5;
+    bars.push([t, c, c + 60, c - 60, c, 100]);
+  }
+  // Bar 80 (signal 1): close = 2120 > h20bar (~2099.5), ATR ~ 120 -> `range` LONG with stop ~ 2000
+  const t80 = start0 + 80 * STEP;
+  bars.push([t80, 2000, 2120, 2000, 2120, 100]);
+
+  // Bar 81 (Trade 1 enters at open = 2120, risk = 120, rr = 1/6 -> TP = 2140 (+$20), lots = 0.01 -> $1/$1):
+  // Intrabar dips to 2060 (-$60), closes at 2080 (-$40 -> closeEq = 960, stressEq = 940)
+  const t81 = start0 + 81 * STEP;
+  bars.push([t81, 2120, 2120, 2060, 2080, 100]);
+
+  // Bar 82: hits TP at 2140 (+$20 -> balance = 1020), closes at 2095 (< h20bar so NO signal on Bar 82!)
+  const t82 = start0 + 82 * STEP;
+  bars.push([t82, 2080, 2145, 2080, 2095, 100]);
+
+  // Bar 83 (signal 2): close = 2160 > h20bar (2145) -> `range` LONG with stop ~ 2045 (< 2070!)
+  const t83 = start0 + 83 * STEP;
+  bars.push([t83, 2095, 2160, 2040, 2160, 100]);
+
+  // Bar 84 (Trade 2 enters at open = 2160, stays open at end!):
+  // Intrabar dips to 2070 (-$90 -> stressEq = 1020 - 90 = 930 -> DD = 8.82%)
+  // Closes at 2080 (-$80 -> closeEq = 1020 - 80 = 940 -> DD = 7.84%)
+  const t84 = start0 + 84 * STEP;
+  bars.push([t84, 2160, 2160, 2070, 2080, 100]);
+
+  const combo = { symbol: 'XAUUSD', pair: 'XAU/USD', strategies: ['range'], rr: 1 / 6, digits: 2 };
+  const rawBarsBySymbol = new Map([['XAUUSD', bars]]);
+  const p = {
+    ...DEFAULT_PARAMS,
+    capital: 1000,
+    riskPct: 15,
+    skipMinLot: false,
+    maxLot: 0.01,
+    feePer01: 0,
+    slipBps: 0,
+    dailyLossPct: 0,
+    maxHoldMin: 0,
+    wfEnable: false,
+  };
+
+  const res = simulatePortfolio([combo], p, {
+    rawBarsBySymbol,
+    windowStart: t81,
+    end: t84 + STEP,
+  });
+
+  assert.equal(res.trades.length, 1, 'Expected 1 closed trade');
+  assert.equal(res.openCount, 1, 'Expected 1 open trade at window end');
+  assert.equal(res.finalBalance.toFixed(2), '1020.00', 'Realized balance should be 1020.00');
+  assert.equal(res.openUnrealizedUsd.toFixed(2), '-80.00', 'Open unrealized should be -80.00');
+  assert.equal(res.finalEquity.toFixed(2), '940.00', 'Final MTM equity should be 940.00');
+  assert.equal(res.realizedMaxDdPct.toFixed(2), '0.00', 'Realized-only DD should be 0.00%');
+  assert.equal(res.maxDdPct.toFixed(2), '7.84', 'Close MTM DD should be 7.84% (1020 -> 940)');
+  assert.equal(res.stressMaxDdPct.toFixed(2), '8.82', 'Intrabar stress DD should be 8.82% (1020 -> 930)');
+
+  // Verify the floating dip of Trade 1 (960.00) is preserved in equityPoints before closing at 1020.00!
+  const dipPt = res.equityPoints.find(pt => pt.time === t81 + STEP);
+  assert.ok(dipPt && dipPt.value === 960, `Expected floating dip 960 preserved in equityPoints, got ${JSON.stringify(dipPt)}`);
+
+  console.log('✅ Test 1 PASS (1000u 3-metric DD & floating-dip preservation):', {
+    finalBalance: res.finalBalance.toFixed(2),
+    openUnrealizedUsd: res.openUnrealizedUsd.toFixed(2),
+    finalEquity: res.finalEquity.toFixed(2),
+    realizedMaxDdPct: res.realizedMaxDdPct.toFixed(2) + '%',
+    closeMtmMaxDdPct: res.maxDdPct.toFixed(2) + '%',
+    stressMaxDdPct: res.stressMaxDdPct.toFixed(2) + '%',
+    trade1DipInCurve: dipPt.value,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Test 2: Midnight Bar-Open Exit Causality (exitTime = dayOpenUtc, exitPhase = 'open')
+//         Must NOT be included in scoreWalkForwardPool at dayOpenUtc!
+// ---------------------------------------------------------------------------
+function testMidnightOpenExitCausality() {
+  // Craft XAUUSD bars where a trade enters before UTC midnight and exits right at 00:00 UTC via gap SL (bar open)
+  const day0 = Math.floor(Date.UTC(2026, 9, 10, 0, 0, 0) / 1000);
+  const midnight = day0 + DAY;
+  const bars = [];
+  // Build 288 bars across day0 with 4 prior quick winning trades, then 1 trade opened at 23:55 that gaps to SL at 00:00 open!
+  for (let i = 0; i < 288; i++) {
+    const t = day0 + i * STEP;
+    const base = 2000 + i * 0.1;
+    bars.push([t, base, base + 2, base - 2, base, 100]);
+  }
+  // Force a `range` breakout signal at i=286 (23:50) -> entry at i=287 (23:55 open = 2040, stop ~ 2038)
+  bars[286] = [day0 + 286 * STEP, 2030, 2040, 2030, 2040, 100];
+  bars[287] = [day0 + 287 * STEP, 2040, 2041, 2039, 2040, 100];
+  // Bar 288 is right at `midnight` (00:00 UTC) and gaps down to 2000 -> bar-open gap SL exit!
+  bars.push([midnight, 2000, 2001, 1999, 2000, 100]);
+  bars.push([midnight + STEP, 2000, 2001, 1999, 2000, 100]);
+
+  const combo = { symbol: 'XAUUSD', pair: 'XAU/USD', strategies: ['range'], rr: 2, digits: 2 };
+  const stream = getSoloTradeStream(combo, bars, 6.0, 0.0001, 240);
+  const gapExit = stream.find(tr => tr.exitTime === midnight && tr.exitPhase === 'open');
+  assert.ok(gapExit, 'Expected a bar-open gap exit at exact UTC midnight (exitTime=midnight, exitPhase="open")');
+  assert.equal(isTradeKnownBeforeOpen(gapExit, midnight), false, 'Bar-open exit at midnight MUST NOT be known before midnight bar opens');
+  assert.equal(isTradeKnownBeforeOpen(gapExit, midnight + DAY), true, 'Bar-open exit at midnight MUST be known on next day');
+
+  // Verify scoreWalkForwardPool excludes it at `midnight`
+  const rawBarsBySymbol = new Map([['XAUUSD', bars]]);
+  const sAtMidnight = scoreWalkForwardPool([combo], midnight, DEFAULT_PARAMS, rawBarsBySymbol);
+  const sNextDay = scoreWalkForwardPool([combo], midnight + DAY, DEFAULT_PARAMS, rawBarsBySymbol);
+  assert.equal(sNextDay.scored[0].n, sAtMidnight.scored[0].n + 1, 'scoreWalkForwardPool should only count the midnight open exit starting the next day');
+
+  console.log('✅ Test 2 PASS (Midnight Bar-Open Exit Causality):', {
+    gapExit,
+    knownAtMidnight: isTradeKnownBeforeOpen(gapExit, midnight),
+    nAtMidnight: sAtMidnight.scored[0].n,
+    nNextDay: sNextDay.scored[0].n,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Helper: Generate 120-day deterministic 6-symbol M5 dataset with cross-day gaps
+// ---------------------------------------------------------------------------
+function makeSynthetic6SymbolDataset(totalDays = 120) {
+  const start0 = Math.floor(Date.UTC(2026, 7, 1, 0, 0, 0) / 1000);
+  const fullBars = new Map();
+  for (const c of COMBOS) {
+    const rows = [];
+    let px = c.symbol === 'BTCUSD' ? 80000 : c.symbol === 'XAUUSD' ? 2700 : c.symbol === 'XAGUSD' ? 32 : c.symbol === 'XNGUSD' ? 3.2 : 70;
+    for (let i = 0; i < totalDays * 288; i++) {
+      const t = start0 + i * STEP;
+      // Inject explicit cross-day open gap on day 60 & day 90
+      const isGapDay = (i === 60 * 288 || i === 90 * 288);
+      const gap = isGapDay ? (c.symbol === 'XAUUSD' ? -0.015 : 0.012) : 0;
+      const wave = Math.sin(i / 180 + px * 0.01) * 0.0008 + Math.cos(i / 43) * 0.0012;
+      const o = Math.max(0.1, px * (1 + gap));
+      const cl = Math.max(0.1, o * (1 + wave));
+      const h = Math.max(o, cl) * (1 + 0.0012 + (i % 5) * 0.0002);
+      const l = Math.min(o, cl) * (1 - 0.0012 - (i % 7) * 0.0002);
+      rows.push([t, o, h, l, cl, 100 + (i % 40) * 10]);
+      px = cl;
+    }
+    fullBars.set(c.symbol, rows);
+  }
+  return { start0, fullBars };
+}
+
+// ---------------------------------------------------------------------------
+// Test 3: Direct Shared `simulatePortfolio` Prefix-Invariance across multiple T
+//         (including T with open positions AND T right before a cross-day gap!)
+// ---------------------------------------------------------------------------
+function testPrefixInvariance() {
+  const { start0, fullBars } = makeSynthetic6SymbolDataset(120);
+  const windowStart = start0 + 25 * DAY;
+  const fullEnd = start0 + 120 * DAY;
+
+  // Run extended simulation once
+  const rExt = simulatePortfolio(COMBOS, DEFAULT_PARAMS, {
+    rawBarsBySymbol: fullBars,
+    windowStart,
+    end: fullEnd,
+  });
+
+  // Pick 3 truncation points:
+  // 1) T_open: an exact bar close where at least 1 position is open!
+  const midTrade = rExt.trades.find(tr => tr.exitTime - tr.entryTime >= 3 * STEP && tr.entryTime > windowStart + 10 * DAY);
+  assert.ok(midTrade, 'Expected a multi-bar trade for open-position truncation test');
+  const T_open = midTrade.entryTime + STEP; // 1 bar after entry -> position is guaranteed open at T_open!
+
+  // 2) T_gap: exact UTC midnight of day 60 (cross-day gap injected at bar i=60*288, timestamp = T_gap)
+  const T_gap = start0 + 60 * DAY;
+
+  // 3) T_late: day 90 midnight (second cross-day gap)
+  const T_late = start0 + 90 * DAY;
+
+  const summary = [];
+  for (const [label, T] of [['T_open(截點仍有持倉)', T_open], ['T_gap(跨日跳空前夕)', T_gap], ['T_late(90天跨日跳空)', T_late]]) {
+    const truncBars = new Map();
+    for (const [sym, rows] of fullBars) {
+      truncBars.set(sym, rows.filter(r => r[0] + STEP <= T));
+    }
+    const rTrunc = simulatePortfolio(COMBOS, DEFAULT_PARAMS, {
+      rawBarsBySymbol: truncBars,
+      windowStart,
+      end: T,
+    });
+
+    // Compare daily picks strictly before T
+    let pickDiffs = 0;
+    for (const [utcDay, picks] of rTrunc.dailyPicksByUtcDay) {
+      if (utcDay * DAY < T) {
+        assert.deepEqual(rExt.dailyPicksByUtcDay.get(utcDay), picks, `Pick mismatch on day ${utcDay} for ${label}`);
+      }
+    }
+
+    // Compare closed trades strictly known by T (exclude bar-open exits at t = T!)
+    const extClosedByT = rExt.trades.filter(tr => isTradeKnownBeforeOpen(tr, T));
+    assert.equal(rTrunc.trades.length, extClosedByT.length, `Closed count mismatch for ${label}`);
+    for (let i = 0; i < rTrunc.trades.length; i++) {
+      const a = rTrunc.trades[i];
+      const b = extClosedByT[i];
+      assert.equal(a.symbol, b.symbol);
+      assert.equal(a.entryTime, b.entryTime);
+      assert.equal(a.exitTime, b.exitTime);
+      assert.equal(a.exitPhase, b.exitPhase);
+      assert.equal(a.lots, b.lots);
+      assert.equal(a.netUsd.toFixed(6), b.netUsd.toFixed(6));
+    }
+
+    // Compare balance at T
+    const extLastBal = extClosedByT.length ? extClosedByT.at(-1).balanceAfter : DEFAULT_PARAMS.capital;
+    assert.equal(rTrunc.finalBalance.toFixed(6), extLastBal.toFixed(6), `Balance mismatch at ${label}`);
+
+    // For T_open, assert openCount >= 1
+    if (label.startsWith('T_open')) {
+      assert.ok(rTrunc.openCount >= 1, 'T_open must have at least 1 open position');
+    }
+
+    summary.push({
+      case: label,
+      openAtT: rTrunc.openCount,
+      closedByT: rTrunc.trades.length,
+      pickDiffs,
+      balanceMatch: true,
+      finalBalance: rTrunc.finalBalance.toFixed(2),
+      finalEquity: rTrunc.finalEquity.toFixed(2),
+    });
+  }
+
+  console.log('✅ Test 3 PASS (Shared simulatePortfolio Prefix-Invariance):', summary);
+}
+
+// ---------------------------------------------------------------------------
+// Test 4: Before vs After Comparison on 120-day Dataset (Rolling 7/30/90d + DD)
+// ---------------------------------------------------------------------------
+function testBeforeAfterComparison() {
+  const { start0, fullBars } = makeSynthetic6SymbolDataset(120);
+  const windowStart = start0 + 25 * DAY;
+  const end = start0 + 120 * DAY;
+
+  const resNew = simulatePortfolio(COMBOS, DEFAULT_PARAMS, {
+    rawBarsBySymbol: fullBars,
+    windowStart,
+    end,
+  });
+
+  console.log('✅ Test 4 (120-day Benchmark Summary — New MTM Engine):', {
+    trades: resNew.trades.length,
+    openCount: resNew.openCount,
+    finalBalance: resNew.finalBalance.toFixed(2),
+    openUnrealizedUsd: resNew.openUnrealizedUsd.toFixed(2),
+    finalEquity: resNew.finalEquity.toFixed(2),
+    realizedMaxDdPct: resNew.realizedMaxDdPct.toFixed(2) + '%',
+    closeMtmMaxDdPct: resNew.maxDdPct.toFixed(2) + '%',
+    stressMaxDdPct: resNew.stressMaxDdPct.toFixed(2) + '%',
+    rollingWindows: resNew.rollingWindows.map(w => ({
+      days: w.days,
+      posOverTotal: `${w.positive}/${w.total}`,
+      worstPct: w.worst != null ? w.worst.toFixed(2) + '%' : 'N/A',
+    })),
+  });
+}
+
+test1000uDrawdownAcceptance();
+testMidnightOpenExitCausality();
+testPrefixInvariance();
+testBeforeAfterComparison();
+console.log('\n🎉 ALL AUDIT ENGINE ACCEPTANCE TESTS PASSED!');

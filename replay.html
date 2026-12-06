@@ -7,7 +7,7 @@
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit13"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit14"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -250,6 +250,11 @@
           <span id="kpi-skips-sub" class="kpi-sub">—</span>
         </div>
       </section>
+
+      <!-- Shared UTC+8 Daily Close MTM Rolling 7 / 30 / 90d Return Strip -->
+      <div id="rolling-strip" style="padding:8px 14px;border-radius:10px;background:var(--panel);border:1px solid var(--border);font-size:12.5px;display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
+        <span class="muted">📊 日末淨值滾動報酬（UTC+8 台灣時間）：計算中…</span>
+      </div>
 
       <!-- Chart Stage + 5-Product Breakdown -->
       <section class="stage-grid">

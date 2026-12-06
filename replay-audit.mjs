@@ -1,5 +1,10 @@
-import { DAY, STEP, PRODUCTS, STRATEGIES, normalizeRows, buildSignals } from './replay-combo-engine.mjs?v=4';
-import { walkForwardSignals } from './replay-advanced.mjs?v=3';
+import {
+  DAY, STEP, PRODUCTS, STRATEGIES, normalizeRows,
+  getPrecomputedSignals as enginePrecomputedSignals,
+  getSoloTradeStream as engineSoloTradeStream,
+  scoreWalkForwardPool as engineScoreWalkForwardPool,
+  simulatePortfolio as engineSimulatePortfolio,
+} from './replay-audit-engine.mjs?v=20261206eng1';
 import { readRecentReplayIndex, readRecentReplayRange } from './replay-recent.mjs?v=1';
 
 const LC = window.LightweightCharts;
@@ -333,179 +338,18 @@ function switchChartView(view) {
 }
 
 // =====================================================================
-// News & Signal Engine (100% matching replay-combo-engine.mjs + EA v2.0)
+// Shared Simulation Core Delegates (replay-audit-engine.mjs)
 // =====================================================================
-function eventAffectsPair(ev, pair) {
-  const p = String(pair || '').toUpperCase();
-  if (p === 'XAU/USD' || p === 'XAG/USD') {
-    return ev.currency === 'USD' || ev.category === 'rate';
-  }
-  const [base, quote] = p.split('/');
-  return Boolean(ev.currency && (ev.currency === base || ev.currency === quote));
-}
-
-function getNewsPause(pair, sec) {
-  const halfHour = 30 * 60;
-  for (const ev of state.macroEvents) {
-    if (ev.impact !== 'high' || !Number.isFinite(ev.timestamp)) continue;
-    if (!eventAffectsPair(ev, pair)) continue;
-    if (sec >= ev.timestamp - halfHour && sec < ev.timestamp + halfHour) {
-      return `${ev.currency} ${ev.titleZh || ev.title || '重大數據'}`;
-    }
-  }
-  return null;
-}
-
 function getPrecomputedSignals(combo, bars, commissionPerLot, slipRate) {
-  const key = `${combo.symbol}:${combo.strategies.join(',')}:${bars.length}:${bars.at(-1)?.[0]}:${commissionPerLot}:${slipRate}`;
-  if (state.signalCache.has(key)) return state.signalCache.get(key);
-
-  const product = PRODUCTS[combo.symbol];
-  const allOrder = Object.keys(STRATEGIES);
-  const stratOrder = new Map(allOrder.map((id, idx) => [id, idx]));
-
-  const normalIds = combo.strategies.filter(id => id !== 'walkMl' && id !== 'bookImbalance');
-  const raw = buildSignals(bars, normalIds);
-  if (combo.strategies.includes('walkMl') && bars.length > 60) {
-    const fee = product.units ? commissionPerLot / product.units : 0;
-    const feeRate = fee / bars[0][4] + slipRate;
-    raw.push(...walkForwardSignals(bars, feeRate));
-  }
-
-  // Group by bar index i and apply exact conflict resolution from replay-combo-engine.mjs
-  const byBar = new Map();
-  for (const s of raw) {
-    if (!byBar.has(s.i)) byBar.set(s.i, []);
-    byBar.get(s.i).push(s);
-  }
-
-  // Map entryBarTime -> chosen signal
-  const byEntryTime = new Map();
-  for (const [i, candidates] of byBar) {
-    const entryIdx = i + 1;
-    if (entryIdx >= bars.length) continue;
-    if (bars[entryIdx][0] !== bars[i][0] + STEP) continue;
-
-    candidates.sort((a, b) => (stratOrder.get(a.id) ?? 999) - (stratOrder.get(b.id) ?? 999));
-    let chosen = null;
-    let agreedSide = null;
-    let conflict = false;
-    for (const c of candidates) {
-      if (agreedSide != null && c.side !== agreedSide) {
-        conflict = true;
-        break;
-      }
-      agreedSide = c.side;
-      if (!chosen) chosen = c;
-    }
-    if (conflict || !chosen) continue;
-
-    const entryTime = bars[entryIdx][0];
-    byEntryTime.set(entryTime, {
-      ...chosen,
-      entryIdx,
-      entryTime,
-      stratName: STRATEGIES[chosen.id]?.name || chosen.id,
-    });
-  }
-
-  state.signalCache.set(key, byEntryTime);
-  return byEntryTime;
+  return enginePrecomputedSignals(combo, bars, commissionPerLot, slipRate, state.signalCache);
 }
 
 function getSoloTradeStream(combo, bars, commissionPerLot, slipRate, maxHoldMin) {
-  const key = `${combo.symbol}:${combo.strategies.join(',')}:${combo.rr}:${bars.length}:${bars.at(-1)?.[0]}:${commissionPerLot}:${slipRate}:${maxHoldMin}`;
-  if (state.soloTradeCache.has(key)) return state.soloTradeCache.get(key);
-
-  const product = PRODUCTS[combo.symbol];
-  const fee = product.units ? commissionPerLot / product.units : 0;
-  const sigMap = getPrecomputedSignals(combo, bars, commissionPerLot, slipRate);
-  const entries = [...sigMap.values()].sort((a, b) => a.entryTime - b.entryTime);
-
-  const stream = [];
-  let freeUntil = -Infinity;
-  for (const sig of entries) {
-    if (sig.entryTime < freeUntil) continue;
-    const entryBar = bars[sig.entryIdx];
-    const price = entryBar[1];
-    const stop = sig.stop;
-    const risk = (price - stop) * sig.side;
-    if (!(risk > price * 1e-10)) continue;
-    const target = price + sig.side * risk * combo.rr;
-    const maxHoldTime = maxHoldMin > 0 ? sig.entryTime + maxHoldMin * 60 : Infinity;
-
-    for (let k = sig.entryIdx; k < bars.length; k++) {
-      const [t, o, h, l] = bars[k];
-      let ex = null;
-      if (k > sig.entryIdx && (sig.side > 0 ? o <= stop : o >= stop)) ex = o;
-      else if (k > sig.entryIdx && (sig.side > 0 ? o >= target : o <= target)) ex = target;
-      else if (t >= maxHoldTime) ex = o;
-      else if (sig.side > 0 ? l <= stop : h >= stop) ex = stop;
-      else if (sig.side > 0 ? h >= target : l <= target) ex = target;
-      if (ex != null) {
-        const cost = fee + ((price + ex) / 2) * slipRate;
-        const r = ((ex - price) * sig.side - cost) / risk;
-        stream.push({ entryTime: sig.entryTime, exitTime: t + STEP, r });
-        freeUntil = t + STEP;
-        break;
-      }
-    }
-  }
-
-  state.soloTradeCache.set(key, stream);
-  return stream;
+  return engineSoloTradeStream(combo, bars, commissionPerLot, slipRate, maxHoldMin, state.signalCache, state.soloTradeCache);
 }
 
-/**
- * Strictly Causal (Zero Look-Ahead) Bayesian EWMA Lower-Confidence-Bound (LCB) Scorer:
- * Uses ONLY trades with exitTime <= asOfSec inside [asOfSec - lookbackDays*DAY, asOfSec].
- *   1. Exponential decay weight w_i = exp(-ageDays / halfDecay) emphasizes recent market regime
- *   2. Empirical Bayes shrinkage toward 0 prior (strength k=3) penalizes tiny lucky samples
- *   3. Lower Confidence Bound: LCB = shrunkMean - 0.45 * SE > 0 filters out high-variance flukes
- */
 function scoreWalkForwardPool(poolCombos, asOfSec, p) {
-  const commissionPerLot = p.feePer01 * 10;
-  const slipRate = p.slipBps / 10000;
-  const lookbackSec = p.wfLookback * DAY;
-  const halfDecayDays = Math.max(3, p.wfLookback * 0.45);
-
-  const scored = [];
-  for (const combo of poolCombos) {
-    const bars = state.rawBarsBySymbol.get(combo.symbol) || [];
-    const stream = getSoloTradeStream(combo, bars, commissionPerLot, slipRate, p.maxHoldMin);
-    const hist = stream.filter(tr => tr.exitTime <= asOfSec && tr.exitTime >= asOfSec - lookbackSec);
-    const n = hist.length;
-    if (n < 4) {
-      scored.push({ combo, n, meanR: 0, lcb: -999, eligible: false });
-      continue;
-    }
-    let wSum = 0;
-    let wrSum = 0;
-    let wr2Sum = 0;
-    for (const tr of hist) {
-      const ageDays = (asOfSec - tr.exitTime) / DAY;
-      const w = Math.exp(-ageDays / halfDecayDays);
-      wSum += w;
-      wrSum += w * tr.r;
-      wr2Sum += w * tr.r * tr.r;
-    }
-    const mu = wrSum / wSum;
-    const variance = Math.max(0.25, wr2Sum / wSum - mu * mu);
-    const shrunkMean = (n / (n + 3)) * mu;
-    const se = Math.sqrt(variance / (n + 3));
-    const lcb = shrunkMean - 0.45 * se;
-    scored.push({
-      combo,
-      n,
-      meanR: shrunkMean,
-      lcb,
-      eligible: lcb > 0,
-    });
-  }
-
-  scored.sort((a, b) => b.lcb - a.lcb || b.meanR - a.meanR);
-  const selected = scored.filter(x => x.eligible).slice(0, p.wfTopK);
-  return { scored, selected };
+  return engineScoreWalkForwardPool(poolCombos, asOfSec, p, state.rawBarsBySymbol, state.signalCache, state.soloTradeCache);
 }
 
 function readParams() {
@@ -536,374 +380,16 @@ function readParams() {
 }
 
 function simulatePortfolio(enabledCombos, p) {
-  const end = state.latestEnd;
-  const windowStart = end - p.days * DAY;
-  const commissionPerLot = p.feePer01 * 10;
-  const slipRate = p.slipBps / 10000;
-  const minLot = p.accountType === 'cent' ? 0.0001 : 0.01;
-  const volStep = p.accountType === 'cent' ? 0.0001 : 0.01;
-  const volDecimals = p.accountType === 'cent' ? 4 : 2;
-
-  // Index bars & precomputed signals per enabled symbol
-  const barIndexMap = new Map(); // symbol -> Map(time -> idx)
-  const signalsBySym = new Map();
-  const allTimesSet = new Set();
-
-  for (const combo of enabledCombos) {
-    const bars = state.rawBarsBySymbol.get(combo.symbol) || [];
-    const idxMap = new Map();
-    for (let i = 0; i < bars.length; i++) {
-      const t = bars[i][0];
-      idxMap.set(t, i);
-      if (t >= windowStart && t < end) allTimesSet.add(t);
-    }
-    barIndexMap.set(combo.symbol, idxMap);
-    signalsBySym.set(combo.symbol, getPrecomputedSignals(combo, bars, commissionPerLot, slipRate));
-  }
-
-  const timeline = [...allTimesSet].sort((a, b) => a - b);
-
-  let balance = p.capital;
-  let peakEquity = p.capital;
-  let maxDdUsd = 0;
-  let maxDdPct = 0;
-  let dayKey = -1;
-  let dayStartEquity = p.capital;
-  let dailyHalted = false;
-  let activeTodaySyms = new Set(enabledCombos.map(c => c.symbol));
-  const dailyPicksByDate = new Map(); // YYYY/MM/DD -> string label
-
-  const openPositions = []; // active trades
-  const closedTrades = [];
-  const skippedSignals = [];
-  const equityPoints = [{ time: windowStart, value: p.capital }];
-
-  const perProduct = new Map();
-  for (const combo of state.combos) {
-    perProduct.set(combo.symbol, {
-      combo,
-      trades: 0,
-      wins: 0,
-      netUsd: 0,
-      netR: 0,
-      skips: 0,
-      totalHoldMin: 0,
-    });
-  }
-
-  function calcUnrealized(t) {
-    let upnl = 0;
-    for (const pos of openPositions) {
-      const bars = state.rawBarsBySymbol.get(pos.symbol);
-      const idx = barIndexMap.get(pos.symbol)?.get(t);
-      const px = idx != null ? bars[idx][1] : pos.lastPrice;
-      upnl += (px - pos.entry) * pos.side * pos.units * pos.lots;
-    }
-    return upnl;
-  }
-
-  function closePosition(pos, exitPrice, exitTime, exitIdx, reason) {
-    const grossUsd = (exitPrice - pos.entry) * pos.side * pos.units * pos.lots;
-    const commUsd = commissionPerLot * pos.lots;
-    const slipUsd = ((pos.entry + exitPrice) / 2) * slipRate * pos.units * pos.lots;
-    const netUsd = grossUsd - commUsd - slipUsd;
-    const rMultiple = pos.plannedRiskUsd > 0 ? netUsd / pos.plannedRiskUsd : 0;
-
-    balance += netUsd;
-    peakEquity = Math.max(peakEquity, balance);
-    const ddUsd = peakEquity - balance;
-    const ddPct = peakEquity > 0 ? (ddUsd / peakEquity) * 100 : 0;
-    if (ddUsd > maxDdUsd) maxDdUsd = ddUsd;
-    if (ddPct > maxDdPct) maxDdPct = ddPct;
-
-    const holdMin = Math.max(5, Math.round((exitTime - pos.entryTime) / 60));
-    const trade = {
-      id: closedTrades.length + 1,
-      symbol: pos.symbol,
-      pair: pos.pair,
-      digits: pos.digits,
-      side: pos.side,
-      stratKey: pos.stratKey,
-      stratName: pos.stratName,
-      rr: pos.rr,
-      lots: pos.lots,
-      volDecimals,
-      entry: pos.entry,
-      sl: pos.sl,
-      tp: pos.tp,
-      exit: exitPrice,
-      entryTime: pos.entryTime,
-      exitTime,
-      entryIdx: pos.entryIdx,
-      exitIdx,
-      holdMin,
-      reason,
-      plannedRiskUsd: pos.plannedRiskUsd,
-      netUsd,
-      rMultiple,
-      balanceAfter: balance,
-    };
-    closedTrades.push(trade);
-    equityPoints.push({ time: exitTime, value: Number(balance.toFixed(2)) });
-
-    const stat = perProduct.get(pos.symbol);
-    if (stat) {
-      stat.trades++;
-      if (netUsd > 0) stat.wins++;
-      stat.netUsd += netUsd;
-      stat.netR += rMultiple;
-      stat.totalHoldMin += holdMin;
-    }
-  }
-
-  function checkBarOpenExit(pos, bar, barIdx) {
-    const [t, open] = bar;
-    let exitPrice = null;
-    let reason = '';
-
-    if (pos.side > 0 ? open <= pos.sl : open >= pos.sl) {
-      exitPrice = open;
-      reason = '停損 SL (跳空)';
-    } else if (pos.side > 0 ? open >= pos.tp : open <= pos.tp) {
-      exitPrice = pos.tp;
-      reason = '止盈 TP';
-    } else if (pos.maxHoldTime > 0 && t >= pos.maxHoldTime) {
-      exitPrice = open;
-      reason = `${Math.round(p.maxHoldMin / 60)}h 時間平倉`;
-    }
-
-    if (exitPrice != null) {
-      closePosition(pos, exitPrice, t, barIdx, reason);
-      return true;
-    }
-    return false;
-  }
-
-  function checkIntraBarExit(pos, bar, barIdx) {
-    const [t, , high, low, close] = bar;
-    pos.lastPrice = close;
-    let exitPrice = null;
-    let reason = '';
-
-    if (pos.side > 0 ? low <= pos.sl : high >= pos.sl) {
-      exitPrice = pos.sl;
-      reason = '停損 SL';
-    } else if (pos.side > 0 ? high >= pos.tp : low <= pos.tp) {
-      exitPrice = pos.tp;
-      reason = '止盈 TP';
-    }
-
-    if (exitPrice != null) {
-      closePosition(pos, exitPrice, t + STEP, barIdx, reason);
-      return true;
-    }
-    return false;
-  }
-
-  for (const t of timeline) {
-    // 1. UTC Day tracker + Walk-Forward Daily Scientific Selection
-    const currentDay = Math.floor(t / DAY);
-    const curEqStart = balance + calcUnrealized(t);
-    if (currentDay !== dayKey) {
-      dayKey = currentDay;
-      dayStartEquity = Math.max(balance, curEqStart);
-      dailyHalted = false;
-      if (p.wfEnable) {
-        const dayOpenUtc = currentDay * DAY;
-        const { selected } = scoreWalkForwardPool(enabledCombos, dayOpenUtc, p);
-        activeTodaySyms = new Set(selected.map(x => x.combo.symbol));
-        const pickLabel = selected.length
-          ? selected.map(x => `${x.combo.pair.replace('/USD', '')}(+${x.lcb.toFixed(2)}R)`).join(' · ')
-          : '⏸ 空手觀望（無 LCB>0 標的）';
-        dailyPicksByDate.set(fmtDateKey(t), pickLabel);
-      } else {
-        activeTodaySyms = new Set(enabledCombos.map(c => c.symbol));
-        dailyPicksByDate.set(fmtDateKey(t), enabledCombos.map(c => c.pair.replace('/USD', '')).join(' + '));
-      }
-    }
-
-    // 2. Check bar-OPEN exits (gap SL/TP or max-hold timeout at open t)
-    for (let i = openPositions.length - 1; i >= 0; i--) {
-      const pos = openPositions[i];
-      const idx = barIndexMap.get(pos.symbol)?.get(t);
-      if (idx == null) continue;
-      const bar = state.rawBarsBySymbol.get(pos.symbol)[idx];
-      if (checkBarOpenExit(pos, bar, idx)) {
-        openPositions.splice(i, 1);
-      }
-    }
-
-    // Check daily drawdown at bar open t before opening new positions
-    const curEquity = balance + calcUnrealized(t);
-    if (p.dailyLossPct > 0 && dayStartEquity > 0) {
-      const ddToday = ((dayStartEquity - curEquity) / dayStartEquity) * 100;
-      if (ddToday >= p.dailyLossPct) dailyHalted = true;
-    }
-
-    // 3. Evaluate new signals firing at bar open t (positions still open at t remain occupied!)
-    for (const combo of enabledCombos) {
-      const sig = signalsBySym.get(combo.symbol)?.get(t);
-      if (!sig) continue;
-
-      const bars = state.rawBarsBySymbol.get(combo.symbol);
-      const entryBar = bars[sig.entryIdx];
-      const entryPrice = entryBar[1];
-      const sl = sig.stop;
-      const riskDist = (entryPrice - sl) * sig.side;
-      if (!(riskDist > entryPrice * 1e-10)) continue;
-
-      const recordSkip = (category, detail) => {
-        skippedSignals.push({
-          time: t,
-          symbol: combo.symbol,
-          pair: combo.pair,
-          side: sig.side,
-          stratName: sig.stratName,
-          rr: combo.rr,
-          entry: entryPrice,
-          sl,
-          digits: combo.digits,
-          category,
-          detail,
-        });
-        const stat = perProduct.get(combo.symbol);
-        if (stat) stat.skips++;
-      };
-
-      if (p.wfEnable && !activeTodaySyms.has(combo.symbol)) {
-        recordSkip('科學選品未入選', `當日過去 ${p.wfLookback} 天信賴下界 LCB 未擠進前 ${p.wfTopK} 名或 ≤ 0`);
-        continue;
-      }
-
-      if (dailyHalted) {
-        recordSkip('單日虧損熔斷', `當日已達 -${p.dailyLossPct}% 停手線`);
-        continue;
-      }
-
-      if (p.skipNews) {
-        const news = getNewsPause(combo.pair, t);
-        if (news) {
-          recordSkip('重大新聞避險', news);
-          continue;
-        }
-      }
-
-      const symOpen = openPositions.filter(x => x.symbol === combo.symbol).length;
-      if (symOpen >= p.maxPerSym) {
-        recordSkip('同商品持倉中', `${combo.pair} 已有持倉`);
-        continue;
-      }
-
-      if (openPositions.length >= p.maxOpenPos) {
-        recordSkip('達最大同時持倉', `目前已有 ${openPositions.length}/${p.maxOpenPos} 筆持倉`);
-        continue;
-      }
-
-      // Position sizing (exact MT5 CalculateLots mirror)
-      const units = PRODUCTS[combo.symbol].units;
-      const liveEquity = Math.max(0, balance + calcUnrealized(t));
-      const riskMoney = p.sizingMode === 'usd' ? p.fixedRiskUsd : liveEquity * (p.riskPct / 100);
-      const lossPerLot = riskDist * units;
-      if (!(riskMoney > 0 && lossPerLot > 0)) continue;
-
-      let rawLots = riskMoney / lossPerLot;
-      if (rawLots < minLot) {
-        const minLotRisk = minLot * lossPerLot;
-        const limitUsd = riskMoney * p.minLotTol;
-        if (p.skipMinLot && minLotRisk > limitUsd) {
-          recordSkip(
-            '最小手數風險超標',
-            `${minLot} 手風險 $${minLotRisk.toFixed(2)} > 上限 $${limitUsd.toFixed(2)}`
-          );
-          continue;
-        }
-        rawLots = minLot;
-      }
-      const stepped = Math.floor(rawLots / volStep) * volStep;
-      const lots = Number(Math.max(minLot, Math.min(p.maxLot, stepped)).toFixed(volDecimals));
-      const plannedRiskUsd = lots * lossPerLot;
-      const tp = entryPrice + sig.side * riskDist * combo.rr;
-
-      openPositions.push({
-        symbol: combo.symbol,
-        pair: combo.pair,
-        digits: combo.digits,
-        units,
-        side: sig.side,
-        stratKey: sig.id,
-        stratName: sig.stratName,
-        rr: combo.rr,
-        lots,
-        entry: entryPrice,
-        sl,
-        tp,
-        entryTime: t,
-        entryIdx: sig.entryIdx,
-        maxHoldTime: p.maxHoldMin > 0 ? t + p.maxHoldMin * 60 : 0,
-        plannedRiskUsd,
-        lastPrice: entryBar[4],
-      });
-    }
-
-    // 4. Check intra-bar SL / TP exits during [t, t + STEP) for all open positions
-    for (let i = openPositions.length - 1; i >= 0; i--) {
-      const pos = openPositions[i];
-      const idx = barIndexMap.get(pos.symbol)?.get(t);
-      if (idx == null) continue;
-      const bar = state.rawBarsBySymbol.get(pos.symbol)[idx];
-      if (checkIntraBarExit(pos, bar, idx)) {
-        openPositions.splice(i, 1);
-      }
-    }
-  }
-
-  // Deduplicate timestamps for LightweightCharts (strictly increasing time)
-  const dedupEquity = [];
-  for (const pt of equityPoints) {
-    if (dedupEquity.length && dedupEquity.at(-1).time === pt.time) {
-      dedupEquity[dedupEquity.length - 1].value = pt.value;
-    } else if (!dedupEquity.length || pt.time > dedupEquity.at(-1).time) {
-      dedupEquity.push({ ...pt });
-    }
-  }
-  if (!dedupEquity.length || dedupEquity.at(-1).time < end) {
-    dedupEquity.push({ time: end, value: Number(balance.toFixed(2)) });
-  }
-
-  const wins = closedTrades.filter(x => x.netUsd > 0);
-  const losses = closedTrades.filter(x => x.netUsd <= 0);
-  const grossWin = wins.reduce((s, x) => s + x.netUsd, 0);
-  const grossLoss = Math.abs(losses.reduce((s, x) => s + x.netUsd, 0));
-  const netUsd = balance - p.capital;
-  const netR = closedTrades.reduce((s, x) => s + x.rMultiple, 0);
-  const avgHoldMin = closedTrades.length
-    ? Math.round(closedTrades.reduce((s, x) => s + x.holdMin, 0) / closedTrades.length)
-    : 0;
-
-  return {
-    params: p,
-    symbols: enabledCombos.map(c => c.symbol),
-    pairs: enabledCombos.map(c => c.pair),
-    windowStart,
-    end,
-    finalBalance: balance,
-    openCount: openPositions.length,
-    netUsd,
-    returnPct: (netUsd / p.capital) * 100,
-    netR,
-    trades: closedTrades,
-    winsCount: wins.length,
-    lossesCount: losses.length,
-    winRate: closedTrades.length ? (wins.length / closedTrades.length) * 100 : 0,
-    profitFactor: grossLoss > 0 ? grossWin / grossLoss : (grossWin > 0 ? Infinity : 0),
-    maxDdUsd,
-    maxDdPct,
-    avgHoldMin,
-    skips: skippedSignals,
-    perProduct,
-    dailyPicksByDate,
-    equityPoints: dedupEquity,
-  };
+  return engineSimulatePortfolio(enabledCombos, p, {
+    rawBarsBySymbol: state.rawBarsBySymbol,
+    allCombos: state.combos,
+    macroEvents: state.macroEvents,
+    end: state.latestEnd,
+    windowStart: state.latestEnd - p.days * DAY,
+    signalCache: state.signalCache,
+    soloTradeCache: state.soloTradeCache,
+    fmtDateKey,
+  });
 }
 
 function runPortfolioSimulation({ rerank = false } = {}) {
@@ -945,7 +431,7 @@ function computeComboRankings(switchToTab = true) {
       symbols: subset.map(c => c.symbol),
       pairs: subset.map(c => c.pair),
       count: subset.length,
-      finalBalance: sim.finalBalance,
+      finalBalance: sim.finalEquity,
       netUsd: sim.netUsd,
       returnPct: sim.returnPct,
       netR: sim.netR,
@@ -1041,14 +527,14 @@ function renderAll() {
     'ok'
   );
 
-  // 1. KPIs
-  $('kpi-equity').textContent = `${res.finalBalance.toFixed(2)} u`;
+  // 1. KPIs (M5 Close Mark-to-Market primary + Balance/Unrealized breakdown + Intrabar Stress DD)
+  $('kpi-equity').textContent = `${res.finalEquity.toFixed(2)} u`;
   $('kpi-equity').className = `kpi-val ${res.netUsd >= 0 ? 'pos' : 'neg'}`;
-  $('kpi-ret').textContent = `起始 ${res.params.capital} u · ${res.returnPct >= 0 ? '+' : ''}${res.returnPct.toFixed(1)}%`;
+  $('kpi-ret').textContent = `餘額 ${res.finalBalance.toFixed(2)}u · 浮動 ${fmtMoney(res.openUnrealizedUsd)} (${res.returnPct >= 0 ? '+' : ''}${res.returnPct.toFixed(1)}%)`;
 
   $('kpi-netu').textContent = fmtMoney(res.netUsd);
   $('kpi-netu').className = `kpi-val ${res.netUsd >= 0 ? 'pos' : 'neg'}`;
-  $('kpi-netu-sub').textContent = `已含手續費 & 滑價${res.openCount ? ` · 未平倉 ${res.openCount}` : ''}`;
+  $('kpi-netu-sub').textContent = `已實現 ${fmtMoney(res.realizedNetUsd)} · 未平倉 ${res.openCount} 筆`;
 
   $('kpi-netr').textContent = fmtR(res.netR);
   $('kpi-netr').className = `kpi-val ${res.netR >= 0 ? 'pos' : 'neg'}`;
@@ -1063,13 +549,24 @@ function renderAll() {
 
   $('kpi-dd').textContent = `-${res.maxDdPct.toFixed(1)}%`;
   $('kpi-dd').className = `kpi-val ${res.maxDdPct <= 10 ? '' : 'neg'}`;
-  $('kpi-dd-sub').textContent = `最大回撤 -${res.maxDdUsd.toFixed(2)} u`;
+  $('kpi-dd-sub').textContent = `收盤 -${res.maxDdUsd.toFixed(2)}u ｜ 盤中壓力 -${res.stressMaxDdPct.toFixed(1)}%`;
 
   $('kpi-count').textContent = `${res.trades.length} 筆`;
   $('kpi-hold').textContent = `平均持倉 ${res.avgHoldMin} 分鐘`;
 
   $('kpi-skips').textContent = `${res.skips.length} 筆`;
   $('kpi-skips-sub').textContent = res.skips.length ? '點下方「風控跳過」看原因' : '無任何訊號被攔截';
+
+  // Rolling 7 / 30 / 90-day strip (shared UTC+8 end-of-day MTM series)
+  const rollHost = $('rolling-strip');
+  if (rollHost && Array.isArray(res.rollingWindows)) {
+    const items = res.rollingWindows.map(w => {
+      if (!w.total) return `<span class="muted">${w.days}天滾動：樣本不足</span>`;
+      const cls = w.negative === 0 ? 'pos' : (w.positive / w.total >= 0.7 ? 'warn' : 'neg');
+      return `<span>${w.days}天滾動：<strong class="${cls}">${w.positive}/${w.total} 正</strong> <span class="muted">(最差 ${w.worst >= 0 ? '+' : ''}${w.worst.toFixed(1)}%)</span></span>`;
+    });
+    rollHost.innerHTML = `<span class="muted">📊 日末淨值滾動報酬（${res.tzLabel}）：</span> ${items.join(' &nbsp;｜&nbsp; ')}`;
+  }
 
   // 2. Equity Chart
   equitySeries.setData(res.equityPoints);
