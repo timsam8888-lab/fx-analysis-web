@@ -10,6 +10,7 @@ import {
   countSwapRollovers,
 } from '../replay-audit-engine.mjs';
 import { resampleM5ToHtf, buildHtfSignalMaps } from './analyze-htf-portfolio.mjs';
+import { getLocalClock, buildOrbSignalMap } from './analyze-orb-study.mjs';
 
 const COMBOS = [
   { symbol: 'XAUUSD', pair: 'XAU/USD', strategies: ['range', 'macd', 'asia'], rr: 3, digits: 2 },
@@ -837,6 +838,55 @@ function testPctCurrentMultiRolloverDistinctPrices() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Test 11: ORB Local DST Handling (London / New York) & Causal Prefix-Invariance
+// ---------------------------------------------------------------------------
+function testOrbDstAndCausalPrefixInvariance() {
+  // Verify exact DST transitions for Europe/London (GMT vs BST) and America/New_York (EST vs EDT)
+  const lonWinter = getLocalClock(Math.floor(Date.UTC(2026, 0, 15, 8, 0, 0) / 1000), 'Europe/London');
+  const lonSummer = getLocalClock(Math.floor(Date.UTC(2026, 6, 15, 7, 0, 0) / 1000), 'Europe/London');
+  assert.equal(lonWinter.minuteOfDay, 8 * 60, 'London winter 08:00Z must be 08:00 local (GMT)');
+  assert.equal(lonSummer.minuteOfDay, 8 * 60, 'London summer 07:00Z must be 08:00 local (BST)');
+
+  const nyWinter = getLocalClock(Math.floor(Date.UTC(2026, 0, 15, 14, 30, 0) / 1000), 'America/New_York');
+  const nySummer = getLocalClock(Math.floor(Date.UTC(2026, 6, 15, 13, 30, 0) / 1000), 'America/New_York');
+  assert.equal(nyWinter.minuteOfDay, 9 * 60 + 30, 'NY winter 14:30Z must be 09:30 local (EST)');
+  assert.equal(nySummer.minuteOfDay, 9 * 60 + 30, 'NY summer 13:30Z must be 09:30 local (EDT)');
+
+  // Verify max 1 signal per day & strict prefix invariance on synthetic BRUSD bars
+  const { fullBars } = makeSynthetic6SymbolDataset(40);
+  const brBars = fullBars.get('BRUSD');
+  const fullMap = buildOrbSignalMap(brBars, 'Europe/London', 8 * 60, 'orb_open', 'ORB');
+  const cutIdx = Math.floor(brBars.length * 0.6);
+  const cutTime = brBars[cutIdx][0];
+  const prefMap = buildOrbSignalMap(brBars.slice(0, cutIdx + 1), 'Europe/London', 8 * 60, 'orb_open', 'ORB');
+
+  const seenDays = new Set();
+  let checked = 0;
+  for (const [entryT, sig] of fullMap) {
+    const dk = getLocalClock(entryT - STEP, 'Europe/London').dateKey;
+    assert.ok(!seenDays.has(dk), `ORB fired more than once on local day ${dk}`);
+    seenDays.add(dk);
+    if (entryT <= cutTime) {
+      const ps = prefMap.get(entryT);
+      assert.ok(ps, `Missing causal ORB signal at ${entryT} in prefix run`);
+      assert.equal(ps.side, sig.side);
+      assert.ok(Math.abs(ps.stop - sig.stop) < 1e-9);
+      checked++;
+    }
+  }
+  assert.ok(checked > 0, 'Expected causal ORB signals before cutoff');
+
+  console.log('✅ Test 11 PASS (ORB London/NY DST & Causal Prefix-Invariance):', {
+    lonWinterMin: lonWinter.minuteOfDay,
+    lonSummerMin: lonSummer.minuteOfDay,
+    nyWinterMin: nyWinter.minuteOfDay,
+    nySummerMin: nySummer.minuteOfDay,
+    totalOrbSignals: fullMap.size,
+    checkedPrefixSignals: checked,
+  });
+}
+
 test1000uDrawdownAcceptance();
 testMidnightOpenExitCausality();
 testPrefixInvariance();
@@ -848,4 +898,5 @@ testHtfCausalityAndCustomMaxHold();
 testOvernightSwapAccounting();
 testPctCurrentSwapAndPreRolloverFlatten();
 testPctCurrentMultiRolloverDistinctPrices();
+testOrbDstAndCausalPrefixInvariance();
 console.log('\n🎉 ALL AUDIT ENGINE ACCEPTANCE TESTS PASSED!');
