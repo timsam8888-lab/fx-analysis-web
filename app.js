@@ -3216,75 +3216,30 @@ function playScanAlert(soundCheckbox, { profile = 'fx', force = false } = {}) {
   } catch {}
 }
 
-function triggerScanPopupNotification({
-  profile = 'fx',
-  newMatches = [],
-  popupCheckbox = null,
-  isTest = false,
-  skipToast = false,
-  formation = false,
-} = {}) {
-  const badgeText = profile === 'metal' ? '金銀貴金屬' : (profile === 'fx' ? 'FX 外匯' : '基礎型態');
-  const first = newMatches[0] || null;
-  let title = '';
-  let body = '';
+function notifyBasicPatterns(matches) {
+  const first = matches[0];
+  if (!first) return;
+  const title = `🔔 基礎型態成形 · ${first.pair} · ${intervalMeta[first.interval].label}`;
+  const extraCount = matches.length > 1 ? `（共 ${matches.length} 筆）` : '';
+  const body = `${scanPatternLabels[first.kind]}${extraCount}`;
+  showScanAlertToast({ profile: 'basic', title, body, firstMatch: first });
 
-  if (isTest) {
-    title = `🔔 [${badgeText}] 提示音＆背景通知測試`;
-    body = formation
-      ? '掃描到剛成形、尚未觸價的策略時會提醒。'
-      : '當有「未觸價新掛單」且網頁在背景時，系統會彈出此通知；點擊通知即可立刻跳回本頁並開啟該商品圖表。';
-  } else if (first && formation) {
-    const extraCount = newMatches.length > 1 ? `（共 ${newMatches.length} 筆）` : '';
-    title = `🔔 策略剛成形 · ${first.pair} · ${intervalMeta[first.interval].label}${extraCount}`;
-    body = `${scanPatternLabels[first.kind] || first.kind} · ${first.rr}R`;
-  } else if (first) {
-    const digits = quoteDigits[first.pair];
-    const kindLabel = scanPatternLabels[first.kind] || first.kind;
-    const extraCount = newMatches.length > 1 ? `（共 ${newMatches.length} 筆新型態）` : '';
-    title = `🔔 [${badgeText}] 新掛單：${first.pair} ${extraCount}`.trim();
-    const parts = [kindLabel];
-    if (Number.isFinite(first.entry)) parts.push(`掛單 ${first.entry.toFixed(digits)}`);
-    if (Number.isFinite(first.sl)) parts.push(`SL ${first.sl.toFixed(digits)}`);
-    if (Number.isFinite(first.target)) parts.push(`TP ${first.target.toFixed(digits)}`);
-    body = `${parts.join(' · ')}（點擊立即切回圖表）`;
-  } else {
-    return;
+  if (document.hidden) {
+    startTitleAlertFlash(title, `${matches.length} 筆基礎型態剛成形`);
+    try { window.focus(); } catch {}
   }
 
-  // 1. High-visibility in-page floating toast
-  if (!skipToast) {
-    showScanAlertToast({ profile, title, body, firstMatch: first });
-  }
-
-  // 2. If page is in background, flash tab title & try to focus window
-  if (document.hidden && !isTest) {
-    startTitleAlertFlash(
-      formation ? title : `🔔【新掛單】${first.pair} (${badgeText})`,
-      formation ? `⚡ ${newMatches.length} 筆策略剛成形` : `⚡ ${newMatches.length} 筆未觸價新掛單！`,
-    );
-    if (!popupCheckbox || popupCheckbox.checked) {
-      try { window.focus(); } catch {}
-    }
-  }
-
-  // 3. OS Desktop Notification (stays on screen with requireInteraction; click jumps straight back to tab)
-  const popupEnabled = isTest || !popupCheckbox || popupCheckbox.checked;
-  if (!popupEnabled || typeof window.Notification !== 'function') return;
-  if (Notification.permission !== 'granted') return;
-
+  if (typeof window.Notification !== 'function' || Notification.permission !== 'granted') return;
   try {
     const notif = new Notification(title, {
       body,
-      tag: `fx-scan-${profile}-${Date.now()}`,
-      requireInteraction: !isTest,
-      renotify: true,
-      silent: false,
+      tag: `fx-basic-scan-${Date.now()}`,
+      requireInteraction: true,
     });
     notif.onclick = () => {
       try { window.focus(); } catch {}
       stopTitleAlertFlash();
-      if (first) openRangeMatch(first);
+      openRangeMatch(first);
       notif.close();
     };
   } catch {}
@@ -3404,8 +3359,6 @@ function createPatternScanner({
   runBtnEl,
   autoBtnEl,
   soundInputEl,
-  soundTestBtnEl = null,
-  popupInputEl = null,
   alertProfile = 'fx',
   statusEl,
   resultsEl,
@@ -3584,11 +3537,7 @@ function createPatternScanner({
       if (newKeys.size > 0) {
         const newFormations = matches.filter((m) => newKeys.has(rangeMatchKey(m)));
         playScanAlert(soundInputEl, { profile: alertProfile });
-        triggerScanPopupNotification({
-          profile: alertProfile,
-          newMatches: newFormations,
-          popupCheckbox: popupInputEl,
-        });
+        notifyBasicPatterns(newFormations);
       }
 
       const summary = [
@@ -3633,38 +3582,13 @@ function createPatternScanner({
       return;
     }
     unlockScanAudio();
-    if (!popupInputEl || popupInputEl.checked) void ensureNotificationPermission();
+    void ensureNotificationPermission();
     state.active = true;
     state.seenKeys.clear();
     state.hasBaseline = false;
     state.lastSummary = '';
     syncAutoBtn();
     void runScan({ fromAuto: true, force: true });
-  });
-  soundTestBtnEl?.addEventListener('click', () => {
-    unlockScanAudio();
-    playScanAlert(soundInputEl, { profile: alertProfile, force: true });
-    const wantPopup = !popupInputEl || popupInputEl.checked;
-    triggerScanPopupNotification({
-      profile: alertProfile,
-      popupCheckbox: popupInputEl,
-      isTest: true,
-    });
-    if (wantPopup && typeof window.Notification === 'function' && Notification.permission === 'default') {
-      void ensureNotificationPermission().then((perm) => {
-        if (perm === 'granted') {
-          triggerScanPopupNotification({
-            profile: alertProfile,
-            popupCheckbox: popupInputEl,
-            isTest: true,
-            skipToast: true,
-          });
-        }
-      });
-    }
-  });
-  popupInputEl?.addEventListener('change', () => {
-    if (popupInputEl.checked) void ensureNotificationPermission();
   });
   patternSelectEl?.addEventListener('change', handleConfigChange);
   for (const input of intervalInputsEl) {
