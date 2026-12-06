@@ -14,15 +14,15 @@ export async function readRecentReplayIndex() {
 
 async function loadWeek(key) {
   const response = await fetch(base + key + '.json.gz', { cache: 'no-cache', signal: AbortSignal.timeout(15000) });
-  if (!response.ok || !response.body) return {};
+  if (!response.ok || !response.body) throw new Error('無法讀取 ' + key + ' 的歷史資料');
   return new Response(response.body.pipeThrough(new DecompressionStream('gzip'))).json();
 }
 
-export async function readRecentReplayRange(from, end) {
+export async function readRecentReplayRange(from, end, { strict = false } = {}) {
   const { weeks } = await readRecentReplayIndex();
   const overlapping = weeks.filter(key => {
     const start = Date.parse(key) / 1000;
     return start < end && start + week > from;
   });
-  return Promise.all(overlapping.map(key => loadWeek(key).catch(() => ({}))));
+  return Promise.all(overlapping.map(key => strict ? loadWeek(key) : loadWeek(key).catch(() => ({}))));
 }

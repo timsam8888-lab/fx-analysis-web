@@ -3,13 +3,60 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>自動交易覆盤已下架 · FX-analysis</title>
-  <link rel="stylesheet" href="./style.css">
+  <title>五分盤策略組合回測 · FX-analysis</title>
+  <link rel="stylesheet" href="./replay-combo.css?v=1">
+  <script type="module" src="./replay-combo.mjs?v=1"></script>
 </head>
 <body>
-  <main class="shell">
-    <h1>自動交易覆盤已下架</h1>
-    <p><a href="./replay.html">開啟歷史 K 線覆盤</a></p>
+  <header><nav><a href="./">FX-analysis</a><a href="./replay.html">歷史覆盤室</a></nav></header>
+  <main>
+    <h1>五分盤策略組合回測</h1>
+    <form id="settings">
+      <fieldset><legend>商品</legend><div id="products" class="checks"></div></fieldset>
+      <details open>
+        <summary>策略勾選</summary>
+        <p>每個商品試算所有已勾選策略的單套與組合。</p>
+        <div id="strategies"></div>
+      </details>
+      <fieldset><legend>停損：停利</legend><div id="ratios" class="checks"></div></fieldset>
+      <div class="inputs">
+        <label>回測截止（台灣）<input type="datetime-local" id="end" step="300"></label>
+        <label>最少平倉筆數<input type="number" id="min-trades" value="3" min="1" max="100" required></label>
+        <label>每 0.1 手來回費（u）<input type="number" id="fee" value="0.60" min="0" step="0.01" required></label>
+        <label>來回滑價（基點）<input type="number" id="slippage" value="1" min="0" step="0.1" required></label>
+        <button type="submit" id="run">計算 1–20 天排名</button>
+      </div>
+      <p id="coverage" role="status"></p>
+      <p id="progress" role="status" aria-live="polite"></p>
+      <details>
+        <summary>排名、成交和資料設定</summary>
+        <p>各天數以相同截止時間回看 N 個日曆天，從空倉開始。各期間依淨 R 排名，同分比較回撤、勝率及成交筆數。綜合分為各可比較天數的平均百分排名，成交未達門檻的期間記 0 分。同一期間可能出現負報酬的第 1 名。</p>
+        <p>每個商品同時只持有一筆部位，先成形優先，同一根遇多空衝突跳過，同方向依勾選清單順序。市價訊號採下一根開盤；限價最多等 10 根。一筆持倉最多 4 小時，之後在可成交開盤退出。單根同時到兩價時以停損優先，未平倉統計單列。以固定 1R 的序列計算，1R 為該筆進場到停損的價格距離。</p>
+        <p>目前是 23 套依公開規則實作的 M5 研究版本，統一用固定停損與勾選的固定停利。不納入需要雙腿、期貨到期序列、逐筆委託簿或整套動態出場的原版系統。VWAP 與成交量條件依資料源提供的量，外匯券商 CFD 的量可能為 tick volume。</p>
+      </details>
+    </form>
+    <section id="leaders" hidden>
+      <h2>各商品綜合第一名</h2>
+      <p>點商品查看個別天數與組合排名。</p>
+      <div class="table-wrap"><table id="summary"></table></div>
+    </section>
+    <section id="detail" hidden>
+      <div class="inputs">
+        <label>商品<select id="view-product"></select></label>
+        <label>排名期間<select id="view-period"><option value="0">1–20 天綜合</option></select></label>
+      </div>
+      <details open>
+        <summary>這個商品的 1–20 天第一名</summary>
+        <div class="table-wrap"><table id="daily"></table></div>
+      </details>
+      <h2 id="ranking-title">組合排名</h2>
+      <div class="table-wrap"><table id="rankings"></table></div>
+      <div class="pagination">
+        <button type="button" id="prev">上一頁</button>
+        <p id="page" aria-live="polite"></p>
+        <button type="button" id="next">下一頁</button>
+      </div>
+    </section>
   </main>
 </body>
 </html>
