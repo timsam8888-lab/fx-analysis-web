@@ -7,7 +7,7 @@
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit4">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit5"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit6"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -24,7 +24,7 @@
         <span class="divider"></span>
         <label class="top-group" style="gap:5px;font-size:12.5px;color:var(--muted);">
           近
-          <input id="p-days" class="ctrl" type="number" min="1" max="60" step="1" value="20" style="width:62px;text-align:center;" aria-label="檢視天數 (1-60天)">
+          <input id="p-days" class="ctrl" type="number" min="1" max="180" step="1" value="20" style="width:62px;text-align:center;" aria-label="檢視天數 (1-180天)">
           天
         </label>
         <button type="button" id="btn-run" class="btn btn-primary">重新模擬</button>
@@ -50,7 +50,14 @@
               <span id="status-text">正在讀取 5 分 K 歷史資料…</span>
             </span>
           </div>
-          <button type="button" id="toggle-settings-btn" class="btn btn-sm">⚙ 展開 EA 參數</button>
+          <div class="top-group">
+            <label class="btn btn-sm" style="cursor:pointer;" title="從電腦版 MT5 (Ctrl+U → 柱狀圖 → M5 → 匯出柱狀圖) 選擇 1 或多個商品 CSV，自動補齊 60～180 天歷史並保存在本機瀏覽器">
+              📂 匯入 MT5 5分K補歷史
+              <input id="mt5-bars-file" type="file" accept=".csv,.txt" multiple hidden>
+            </label>
+            <button type="button" id="btn-clear-mt5-bars" class="btn btn-sm" hidden title="清除已保存在瀏覽器的 MT5 匯入歷史">清除匯入 K 線</button>
+            <button type="button" id="toggle-settings-btn" class="btn btn-sm">⚙ 展開 EA 參數</button>
+          </div>
         </div>
 
         <!-- Always-Visible Product Checkboxes & Combination Ranker -->

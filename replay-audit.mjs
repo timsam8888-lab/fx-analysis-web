@@ -164,7 +164,9 @@ const state = {
   combos: DEFAULT_COMBOS.map(c => ({ ...c, enabled: c.defaultEnabled !== false })),
   comboRankings: [],
   comboPoolPairs: [],
-  rawBarsBySymbol: new Map(), // symbol -> normalized [t,o,h,l,c,v][]
+  archiveBarsBySymbol: new Map(), // symbol -> [t,o,h,l,c,v][] from GitHub replay-m5
+  customBarsBySymbol: new Map(),  // symbol -> [t,o,h,l,c,v][] imported from MT5 CSV (saved in IndexedDB)
+  rawBarsBySymbol: new Map(),     // symbol -> merged normalized [t,o,h,l,c,v][]
   signalCache: new Map(),     // cacheKey -> precomputed signals
   macroEvents: [],
   latestEnd: 0,
@@ -412,7 +414,7 @@ function getPrecomputedSignals(combo, bars, commissionPerLot, slipRate) {
 
 function readParams() {
   const rawDays = Math.round(Number($('p-days').value) || 20);
-  const days = Math.max(1, Math.min(60, rawDays));
+  const days = Math.max(1, Math.min(180, rawDays));
   $('p-days').value = days;
   return {
     days,
@@ -1592,32 +1594,235 @@ function applyPreset(name) {
   runPortfolioSimulation({ rerank: state.comboRankings.length > 0 });
 }
 
+// =====================================================================
+// MT5 5m CSV History Importer + IndexedDB Local Persistence
+// =====================================================================
+const IDB_NAME = 'fx_audit_mt5_bars_v1';
+const IDB_STORE = 'bars';
+
+function openBarsDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(IDB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(IDB_STORE)) {
+        req.result.createObjectStore(IDB_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function loadSavedCustomBars() {
+  try {
+    const db = await openBarsDb();
+    return await new Promise(resolve => {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const store = tx.objectStore(IDB_STORE);
+      const out = new Map();
+      const req = store.openCursor();
+      req.onsuccess = () => {
+        const cur = req.result;
+        if (cur) {
+          if (Array.isArray(cur.value) && cur.value.length) out.set(String(cur.key), cur.value);
+          cur.continue();
+        } else {
+          resolve(out);
+        }
+      };
+      req.onerror = () => resolve(out);
+    });
+  } catch {
+    return new Map();
+  }
+}
+
+async function saveCustomBarsSymbol(symbol, rows) {
+  try {
+    const db = await openBarsDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(rows, symbol);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {}
+}
+
+async function clearSavedCustomBars() {
+  try {
+    const db = await openBarsDb();
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {}
+}
+
+function detectSymbolFromFilename(filename) {
+  const up = String(filename || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (up.includes('XAUUSD') || up.includes('GOLD')) return 'XAUUSD';
+  if (up.includes('XAGUSD') || up.includes('SILVER')) return 'XAGUSD';
+  if (up.includes('XBRUSD') || up.includes('BRUSD') || up.includes('UKOIL') || up.includes('BRENT') || up.includes('BCOUSD')) return 'BRUSD';
+  if (up.includes('XTIUSD') || up.includes('USOIL') || up.includes('WTI')) return 'XTIUSD';
+  if (up.includes('XNGUSD') || up.includes('NATGAS') || up.includes('NGAS')) return 'XNGUSD';
+  if (up.includes('BTCUSD') || up.includes('BTCUSDT') || up.includes('BITCOIN')) return 'BTCUSD';
+  return null;
+}
+
+function parseMt5BarsCsv(text, archiveUtcBars = []) {
+  const lines = text.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
+  if (lines.length < 2) return { rows: [], offsetHours: 0 };
+
+  const headerLine = lines[0];
+  const sep = headerLine.includes('\t') ? '\t' : (headerLine.includes(';') ? ';' : ',');
+  const headers = headerLine.split(sep).map(s => s.trim().replace(/[<>"']/g, '').toLowerCase());
+
+  const findCol = (...keys) => headers.findIndex(h => keys.some(k => h === k || h.includes(k)));
+  const iDate = findCol('date', '日期');
+  const iTime = findCol('time', '時間');
+  const iOpen = findCol('open', '開');
+  const iHigh = findCol('high', '高');
+  const iLow = findCol('low', '低');
+  const iClose = findCol('close', '收');
+  const iTick = findCol('tickvol', 'tick_volume', 'tick');
+  const iVol = headers.findIndex(h => h === 'vol' || h === 'volume' || h === '成交量');
+
+  const rawParsed = [];
+  const startLine = iOpen >= 0 ? 1 : 0;
+
+  for (let i = startLine; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    const cols = line.split(sep).map(s => s.trim().replace(/^"|"$/g, ''));
+
+    let t = NaN;
+    if (iDate >= 0 && iTime >= 0 && iDate !== iTime) {
+      const d = (cols[iDate] || '').replace(/\./g, '-').replace(/\//g, '-');
+      const tm = cols[iTime] || '00:00:00';
+      t = Math.floor(Date.parse(`${d}T${tm.length === 5 ? tm + ':00' : tm}Z`) / 1000);
+    } else {
+      const stamp = (cols[iDate >= 0 ? iDate : (iTime >= 0 ? iTime : 0)] || '').replace(/\./g, '-').replace(/\//g, '-');
+      if (/^\d{10,13}$/.test(stamp)) {
+        const n = Number(stamp);
+        t = Math.floor(n > 1e12 ? n / 1000 : n);
+      } else {
+        t = Math.floor(Date.parse(stamp.includes('T') ? (stamp.endsWith('Z') ? stamp : stamp + 'Z') : stamp.replace(' ', 'T') + 'Z') / 1000);
+      }
+    }
+
+    const o = Number(cols[iOpen >= 0 ? iOpen : 1]);
+    const h = Number(cols[iHigh >= 0 ? iHigh : 2]);
+    const l = Number(cols[iLow >= 0 ? iLow : 3]);
+    const c = Number(cols[iClose >= 0 ? iClose : 4]);
+    const v1 = iVol >= 0 ? Number(cols[iVol]) : 0;
+    const v2 = iTick >= 0 ? Number(cols[iTick]) : 0;
+    const vol = (Number.isFinite(v1) && v1 > 0) ? v1 : ((Number.isFinite(v2) && v2 > 0) ? v2 : 0);
+
+    if (Number.isInteger(t) && t % STEP === 0 && [o, h, l, c].every(n => Number.isFinite(n) && n > 0) &&
+        h >= Math.max(o, c) && l <= Math.min(o, c)) {
+      rawParsed.push([t, o, h, l, c, vol]);
+    }
+  }
+
+  if (!rawParsed.length) return { rows: [], offsetHours: 0 };
+
+  // Auto-detect broker server UTC offset by comparing overlapping close prices with archiveUtcBars
+  let bestOffsetHours = 0;
+  if (archiveUtcBars.length) {
+    const archiveMap = new Map(archiveUtcBars.map(b => [b[0], b[4]]));
+    let bestScore = Infinity;
+    for (const offsetH of [0, 2, 3, 1, -2, -3, -4, -5, 8]) {
+      const shift = offsetH * 3600;
+      let matched = 0;
+      let errSum = 0;
+      const step = Math.max(1, Math.floor(rawParsed.length / 400));
+      for (let i = 0; i < rawParsed.length; i += step) {
+        const [t, , , , c] = rawParsed[i];
+        const ref = archiveMap.get(t - shift);
+        if (ref != null) {
+          matched++;
+          errSum += Math.abs(c - ref) / ref;
+        }
+      }
+      if (matched >= 10) {
+        const avgErr = errSum / matched;
+        if (avgErr < bestScore) {
+          bestScore = avgErr;
+          bestOffsetHours = offsetH;
+        }
+      }
+    }
+  }
+
+  const shiftSec = bestOffsetHours * 3600;
+  const aligned = shiftSec === 0
+    ? rawParsed
+    : rawParsed.map(([t, o, h, l, c, v]) => [t - shiftSec, o, h, l, c, v]);
+
+  return { rows: aligned, offsetHours: bestOffsetHours };
+}
+
+function rebuildMergedBars() {
+  state.rawBarsBySymbol.clear();
+  state.signalCache.clear();
+
+  let latestCommon = state.latestEnd;
+  const endCandidates = [];
+  for (const combo of state.combos) {
+    const arch = state.archiveBarsBySymbol.get(combo.symbol) ?? [];
+    const custom = state.customBarsBySymbol.get(combo.symbol) ?? [];
+    const byT = new Map();
+    for (const r of custom) byT.set(r[0], r);
+    // Keep GitHub archive as authoritative where overlapping, custom extends older (or newer) history
+    for (const r of arch) byT.set(r[0], r);
+    const merged = normalizeRows([...byT.values()]);
+    state.rawBarsBySymbol.set(combo.symbol, merged);
+    if (merged.length) endCandidates.push(merged.at(-1)[0] + STEP);
+  }
+  if (endCandidates.length) {
+    latestCommon = Math.min(...endCandidates);
+    state.latestEnd = latestCommon;
+  }
+
+  const clearBtn = $('btn-clear-mt5-bars');
+  if (clearBtn) {
+    const nCustom = state.customBarsBySymbol.size;
+    clearBtn.hidden = nCustom === 0;
+    if (nCustom > 0) clearBtn.textContent = `清除匯入 K 線 (${nCustom})`;
+  }
+}
+
 async function loadHistoricalData(daysNeeded = 20) {
   setStatus('正在讀取 5 分 K 歷史存檔與財經週曆…', 'busy');
   $('btn-run').disabled = true;
   try {
-    const [index, calResp] = await Promise.all([
+    const [index, calResp, savedCustom] = await Promise.all([
       readRecentReplayIndex(),
       fetch('./economic-calendar.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null),
+      state.customBarsBySymbol.size ? Promise.resolve(state.customBarsBySymbol) : loadSavedCustomBars(),
     ]);
     state.macroEvents = Array.isArray(calResp?.events) ? calResp.events : [];
+    state.customBarsBySymbol = savedCustom;
 
     const ranges = state.combos.map(c => index.coverage?.[c.symbol]?.[1]).filter(Number.isFinite);
     if (!ranges.length) throw new Error('找不到 5 分 K 歷史存檔索引');
     const latestCommon = Math.min(...ranges) + STEP;
     state.latestEnd = latestCommon;
 
-    const loadDays = Math.max(20, Math.min(60, daysNeeded));
+    const loadDays = Math.max(20, Math.min(120, daysNeeded));
     const blocks = await readRecentReplayRange(latestCommon - (loadDays + 18) * DAY, latestCommon, { strict: false });
 
-    state.rawBarsBySymbol.clear();
-    state.signalCache.clear();
+    state.archiveBarsBySymbol.clear();
     for (const combo of state.combos) {
       const merged = blocks.flatMap(b => b[combo.symbol] ?? []);
-      state.rawBarsBySymbol.set(combo.symbol, normalizeRows(merged, latestCommon));
+      state.archiveBarsBySymbol.set(combo.symbol, normalizeRows(merged, latestCommon));
     }
-    state.loadedDays = loadDays;
+    state.loadedDays = Math.max(loadDays, 180);
 
+    rebuildMergedBars();
     runPortfolioSimulation({ rerank: true });
   } catch (err) {
     setStatus(`資料載入失敗：${err.message}`, 'err');
@@ -1639,7 +1844,7 @@ function setLedgerTab(tab) {
 }
 
 function triggerSimulationWithDays() {
-  const days = Math.max(1, Math.min(60, Math.round(Number($('p-days').value) || 20)));
+  const days = Math.max(1, Math.min(180, Math.round(Number($('p-days').value) || 20)));
   $('p-days').value = days;
   if (days > state.loadedDays) {
     void loadHistoricalData(days);
@@ -1656,6 +1861,43 @@ function wireEvents() {
     const collapsed = !body.hidden;
     body.hidden = collapsed;
     $('toggle-settings-btn').textContent = collapsed ? '⚙ 展開 EA 參數' : '⚙ 收合 EA 參數';
+  });
+
+  $('mt5-bars-file').addEventListener('change', async e => {
+    const files = [...(e.target.files || [])];
+    if (!files.length) return;
+    setStatus(`正在解析 ${files.length} 個 MT5 5 分 K 檔案…`, 'busy');
+    const summary = [];
+    for (const file of files) {
+      const sym = detectSymbolFromFilename(file.name);
+      if (!sym) {
+        summary.push(`${file.name}(無法辨識商品代碼)`);
+        continue;
+      }
+      const text = await file.text();
+      const arch = state.archiveBarsBySymbol.get(sym) ?? [];
+      const { rows, offsetHours } = parseMt5BarsCsv(text, arch);
+      if (!rows.length) {
+        summary.push(`${file.name}(無有效5分K)`);
+        continue;
+      }
+      const mergedCustom = normalizeRows([...(state.customBarsBySymbol.get(sym) ?? []), ...rows]);
+      state.customBarsBySymbol.set(sym, mergedCustom);
+      await saveCustomBarsSymbol(sym, mergedCustom);
+      const spanDays = Math.round((mergedCustom.at(-1)[0] - mergedCustom[0][0]) / DAY);
+      summary.push(`${sym} +${rows.length}根(${spanDays}天, UTC${offsetHours >= 0 ? '+' : ''}${offsetHours})`);
+    }
+    e.target.value = '';
+    rebuildMergedBars();
+    runPortfolioSimulation({ rerank: true });
+    setStatus(`已匯入並保存至瀏覽器：${summary.join(' · ')}`, 'ok');
+  });
+
+  $('btn-clear-mt5-bars').addEventListener('click', async () => {
+    state.customBarsBySymbol.clear();
+    await clearSavedCustomBars();
+    rebuildMergedBars();
+    runPortfolioSimulation({ rerank: true });
   });
 
   document.querySelectorAll('.btn-preset').forEach(btn => {
@@ -1755,5 +1997,5 @@ function wireEvents() {
   initCharts();
   wireEvents();
   applyPreset('500u-demo');
-  void loadHistoricalData(20);
+  void loadHistoricalData(104);
 })();
