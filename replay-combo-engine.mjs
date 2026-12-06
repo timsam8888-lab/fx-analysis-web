@@ -1,3 +1,5 @@
+import { alignLegs, pairTemplates, pairOutcome, bookTemplates, bookOutcome, walkForwardSignals } from './replay-advanced.mjs?v=2';
+
 export const DAY = 86400;
 export const STEP = 300;
 export const PRODUCTS = {
@@ -7,6 +9,8 @@ export const PRODUCTS = {
   XTIUSD: { label: 'XTI/USD', group: 'energy', units: 1000 },
   XNGUSD: { label: 'XNG/USD', group: 'energy', units: 10000 },
   BTCUSD: { label: 'BTC/USD', group: 'btc', units: 1 },
+  XAUXAG: { label: '黃金／白銀雙腿', group: 'pairs', legs: ['XAUUSD', 'XAGUSD'] },
+  XTIBR: { label: 'WTI／布蘭特雙腿', group: 'pairs', legs: ['XTIUSD', 'BRUSD'] },
 };
 
 const strategy = (name, groups, detail, source) => ({ name, groups, detail, url: 'https://github.com/' + source });
@@ -33,6 +37,10 @@ export const STRATEGIES = {
   cluc: strategy('Cluc 布林超跌', ['btc'], '跌至布林下軌的 98.5% 以下、低於 EMA50，委託條件含成交量，原型只做多。', 'freqtrade/freqtrade-strategies'),
   cofi: strategy('CofiBit 隨機動能', ['btc'], '開盤低於低價 EMA5、低位 Stochastic 交叉且 ADX 大於 25，原型只做多。', 'freqtrade/freqtrade-strategies'),
   umacd: strategy('UniversalMACD 比率', ['btc'], 'EMA12／26 的比率進入原版買入區，原型只做多。', 'freqtrade/freqtrade-strategies'),
+  pairRatio: strategy('固定名目比價差', ['pairs'], '兩腿等名目金額，5 分 K 對齊後，以滾動 Z 分數穿越 2 觸發。', 'adebove/WTI-BRENT-Spread-Trading'),
+  pairHedge: strategy('滾動避險比價差', ['pairs'], '使用訊號前 96 根 K 線的 OLS 避險比，入場後固定兩腿比率。', 'Arpityadav4/Gold-Silver-Futures-Pairs-Trading-Risk-Managed-Backtesting-System'),
+  bookImbalance: strategy('BTC 委託簿買賣量失衡', ['btc'], '需同一來源 BTC/USD 歷史最佳買賣價和掛單量。每五分鐘檢查，按報價方向試算成交。', 'hummingbot/hummingbot'),
+  walkMl: strategy('逐日更新的機器學習', ['metals', 'energy', 'btc'], '邏輯迴歸使用過去報酬與波動，日線換日只用已知標籤重訓。', 'octopus444/technical-trading-rules-based-strategies-btc'),
   contra: strategy('短均線逆向', ['btc'], '以 SMA7／10 與 1% 帶寬確認偏離，再做逆向。', 'octopus444/technical-trading-rules-based-strategies-btc'),
 };
 
@@ -388,23 +396,36 @@ const winRate = x => x.trades ? x.wins / x.trades : 0;
 const compare = (a, b) => round(b.net) - round(a.net) || round(a.dd) - round(b.dd) ||
   winRate(b) - winRate(a) || b.trades - a.trades || a.count - b.count || a.mask - b.mask || a.rr - b.rr;
 
-function shapeEvents(bars, templates, rr, fee, slip) {
+function groupEvents(orders) {
+  orders.sort((a, b) => a.time - b.time || a.bit - b.bit);
   const events = [];
-  for (const { signal, fill, bit } of templates) {
-    const result = outcome(bars, signal, fill, rr, fee, slip);
-    if (!result) continue;
-    const time = bars[signal.i][0] + STEP;
-    if (events.at(-1)?.time !== time) events.push({ time, orders: [] });
-    events.at(-1).orders.push({ ...result, bit, side: signal.side });
+  for (const order of orders) {
+    if (!order) continue;
+    if (events.at(-1)?.time !== order.time) events.push({ time: order.time, orders: [] });
+    events.at(-1).orders.push(order);
   }
   return events;
 }
 
-export function analyzeCombos({ symbol, rows, selected, ratios, end, minTrades = 3, commission = 6, slippage = 1 }) {
+function shapeEvents(bars, templates, rr, fee, slip) {
+  return templates.flatMap(({ signal, fill, bit }) => {
+    const result = outcome(bars, signal, fill, rr, fee, slip);
+    return result ? [{ ...result, time: bars[signal.i][0] + STEP, bit, side: signal.side }] : [];
+  });
+}
+
+export function analyzeCombos({ symbol, rows, selected, ratios, end, minTrades = 3, commission = 6, slippage = 1, book = {} }) {
   const product = PRODUCTS[symbol];
   const ids = Object.keys(STRATEGIES).filter(id => selected.includes(id) && STRATEGIES[id].groups.includes(product.group));
   if (!ids.length) return null;
-  const bars = normalizeRows(rows, end);
+  const joint = product.legs && alignLegs(...rows.map(leg => normalizeRows(leg, end)));
+  const bars = joint ? joint.map(([left]) => left) : normalizeRows(rows, end);
+  const bookBit = ids.includes('bookImbalance') ? 1 << ids.indexOf('bookImbalance') : 0;
+  let completeBookFrom = end;
+  if (bookBit) {
+    while (book[completeBookFrom - STEP]?.[0][0] <= completeBookFrom - STEP + 30 &&
+           book[completeBookFrom - STEP]?.[1][0] >= completeBookFrom - 30) completeBookFrom -= STEP;
+  }
   const first = bars[0]?.[0];
   const last = bars.at(-1)?.[0];
   const grace = product.group === 'btc' ? 3 * STEP : 70 * 3600;
@@ -414,24 +435,36 @@ export function analyzeCombos({ symbol, rows, selected, ratios, end, minTrades =
     // Allow weekend opens inside the three preceding warm-up days. Require actual pre-window bars.
     if (first <= start && bars.some((bar, i) => i >= 60 && bar[0] <= start) && last >= end - grace) eligible.push(days);
   }
-  const result = { symbol, ids, first, last, periods: Array(20).fill(null), combined: [] };
+  const result = { symbol, ids, first, last, periods: Array(20).fill(null), combined: [], bookDays: bookBit ? Math.max(0, Math.floor((end - completeBookFrom) / DAY)) : null };
   if (!eligible.length) return result;
 
   const masks = Array.from({ length: 2 ** ids.length - 1 }, (_, i) => ({
     mask: i + 1, count: (i + 1).toString(2).replace(/0/g, '').length,
   }));
-  const templates = buildSignals(bars, ids).map(signal => ({
+  const fee = product.units ? commission / product.units : 0;
+  const slip = slippage / 10000;
+  const normalSignals = joint ? [] : buildSignals(bars, ids.filter(id => id !== 'bookImbalance' && id !== 'walkMl'));
+  if (ids.includes('walkMl')) normalSignals.push(...walkForwardSignals(bars, fee / bars[0][4] + slip));
+  const templates = normalSignals.map(signal => ({
     signal, fill: fillSignal(bars, signal), bit: 1 << ids.indexOf(signal.id),
   }));
+  const bookOrders = bookBit && result.bookDays > 0 ? bookTemplates(book, bars, bookBit) : [];
+  const pairOrders = joint ? pairTemplates(joint, ids) : [];
+  const legUnits = product.legs?.map(leg => PRODUCTS[leg].units);
   for (const days of eligible) result.periods[days - 1] = [];
   const combined = new Map();
   for (const rr of ratios) {
-    const events = shapeEvents(bars, templates, rr, commission / product.units, slippage / 10000);
+    const events = groupEvents([
+      ...shapeEvents(bars, templates, rr, fee, slip),
+      ...bookOrders.map(({ time, bit, side, ...quote }) => ({ ...bookOutcome({ time, side, ...quote }, rr, fee, slip), time, bit, side })),
+      ...pairOrders.map(({ time, bit, side, ...order }) => ({ ...pairOutcome({ time, side, ...order }, rr, commission, slip, legUnits), time, bit, side })),
+    ]);
     for (const days of eligible) {
       const start = events.findIndex(event => event.time >= end - DAY * days);
       if (start < 0) continue;
       const rankings = result.periods[days - 1];
       for (const { mask, count } of masks) {
+        if (mask & bookBit && days > result.bookDays) continue;
         const metrics = windowMetrics(events, start, mask);
         if (metrics.trades >= minTrades) rankings.push({ ...metrics, mask, count, rr });
       }

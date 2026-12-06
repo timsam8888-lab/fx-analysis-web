@@ -1,8 +1,9 @@
-import { DAY, STEP, PRODUCTS, STRATEGIES, normalizeRows } from './replay-combo-engine.mjs?v=1';
+import { DAY, STEP, PRODUCTS, STRATEGIES, normalizeRows } from './replay-combo-engine.mjs?v=2';
+import { parseBookCsv } from './replay-advanced.mjs?v=2';
 import { readRecentReplayIndex, readRecentReplayRange } from './replay-recent.mjs?v=1';
 
 const $ = id => document.getElementById(id);
-const groups = { metals: '貴金屬', energy: '能源', btc: '比特幣' };
+const groups = { metals: '貴金屬', energy: '能源', btc: '比特幣', pairs: '雙腿套利', advanced: '機器學習' };
 const resultMap = new Map();
 const pageSize = 25;
 let page = 0;
@@ -42,7 +43,7 @@ for (const [group, name] of Object.entries(groups)) {
   const grid = document.createElement('div');
   grid.className = 'strategy-grid';
   for (const [id, rule] of Object.entries(STRATEGIES)) {
-    if (rule.groups.includes(group)) addCheckbox(grid, 'strategy', id, rule.name, rule);
+    if (id === 'walkMl' ? group === 'advanced' : rule.groups.includes(group)) addCheckbox(grid, 'strategy', id, rule.name, rule);
   }
   box.append(legend, grid);
   $('strategies').append(box);
@@ -96,7 +97,8 @@ function showSummary() {
       $('detail').scrollIntoView({ block: 'start' });
     });
     const best = result.combined[0];
-    const coverage = shortTime(result.first) + ' ～ ' + shortTime(result.last);
+    const coverage = shortTime(result.first) + ' ～ ' + shortTime(result.last) +
+      (result.bookDays != null ? ' · 委託簿 ' + result.bookDays + ' 個連續完整日' : '');
     const twenty = best && result.periods[19]?.find(row => row.mask === best.mask && row.rr === best.rr);
     return best ? [link, comboCell(result, best), '1:' + best.rr, best.score.toFixed(1), best.good + '/' + result.periods.filter(x => x !== null).length, rCell(best.meanNet), twenty ? rCell(twenty.net) : '—', coverage]
       : [link, result.periods.some(x => x !== null) ? '未達最少平倉筆數' : '資料覆蓋不足', '—', '—', '—', '—', '—', coverage];
@@ -141,7 +143,7 @@ $('next').addEventListener('click', () => { page++; showDetails(); });
 
 function runWorker(products, options) {
   return new Promise((resolve, reject) => {
-    const worker = new Worker('./replay-combo-worker.mjs?v=1', { type: 'module' });
+    const worker = new Worker('./replay-combo-worker.mjs?v=2', { type: 'module' });
     const finish = error => {
       worker.terminate();
       if (error) reject(error);
@@ -197,17 +199,26 @@ $('settings').addEventListener('submit', async event => {
   page = 0;
   try {
     const blocks = await readRecentReplayRange(end - 25 * DAY, end, { strict: true });
-    const products = {};
-    for (const symbol of symbols) {
-      products[symbol] = normalizeRows(blocks.flatMap(block => block[symbol] ?? []), end);
-    }
-    if (!Object.values(products).some(rows => rows.length)) throw new Error('找不到該區間的五分 K');
+    const needed = [...new Set(symbols.flatMap(symbol => PRODUCTS[symbol].legs ?? [symbol]))];
+    const market = Object.fromEntries(needed.map(symbol => [
+      symbol, normalizeRows(blocks.flatMap(block => block[symbol] ?? []), end),
+    ]));
+    if (!Object.values(market).some(rows => rows.length)) throw new Error('找不到該區間的五分 K');
+    const products = Object.fromEntries(symbols.map(symbol => [
+      symbol, PRODUCTS[symbol].legs?.map(leg => market[leg]) ?? market[symbol],
+    ]));
+    const file = $('book-file').files[0];
+    if (file?.size > 30 * 1024 * 1024) throw new Error('BTC 委託簿 CSV 請縮小至 30 MB 以內');
+    const book = selected.includes('bookImbalance') && symbols.includes('BTCUSD') && file
+      ? parseBookCsv(await file.text(), end - 22 * DAY, end) : {};
+    const bookNote = selected.includes('bookImbalance') && symbols.includes('BTCUSD') && !file
+      ? ' · 等待匯入歷史委託簿，失衡策略未排名' : '';
     await runWorker(products, {
-      selected, ratios, end, minTrades: Number($('min-trades').value),
+      selected, ratios, end, book, minTrades: Number($('min-trades').value),
       commission: Number($('fee').value) * 10, slippage: Number($('slippage').value),
     });
     showSummary();
-    $('progress').textContent = '已完成 ' + resultMap.size + ' 個商品 · 截止 ' + shortTime(end) + '（台灣）';
+    $('progress').textContent = '已完成 ' + resultMap.size + ' 個商品 · 截止 ' + shortTime(end) + '（台灣）' + bookNote;
   } catch (error) {
     $('progress').textContent = '回測未完成。' + error.message;
   } finally {
