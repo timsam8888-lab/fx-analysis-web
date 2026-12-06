@@ -5,7 +5,8 @@ import {
   scoreWalkForwardPool as engineScoreWalkForwardPool,
   simulatePortfolio as engineSimulatePortfolio,
   runMatchedRandomControl as engineMatchedRandomControl,
-} from './replay-audit-engine.mjs?v=20261206eng3';
+  diagnoseSingleStrategies as engineDiagnoseSingleStrategies,
+} from './replay-audit-engine.mjs?v=20261206eng4';
 import { readRecentReplayIndex, readRecentReplayRange } from './replay-recent.mjs?v=1';
 
 const LC = window.LightweightCharts;
@@ -1207,6 +1208,57 @@ function resetDefaultCombos() {
   setStatus('已還原預設策略配方。', 'ok');
 }
 
+function runSingleStrategyDiagnosis() {
+  if (!state.latestEnd) return;
+  const tbody = $('diag-tbody');
+  const sumEl = $('diag-summary');
+  const btn = $('btn-run-diag');
+  if (!tbody || !sumEl) return;
+  if (btn) btn.disabled = true;
+  tbody.innerHTML = '<tr><td colspan="9" class="empty-cell">正在逐一獨立回測 6 商品 × 全單一進場策略…</td></tr>';
+
+  setTimeout(() => {
+    const p = readParams();
+    const end = state.latestEnd;
+    const windowStart = end - p.days * DAY;
+    const diag = engineDiagnoseSingleStrategies(state.combos, state.rawBarsBySymbol, p, { windowStart, end });
+
+    const counts = { both: 0, one: 0, cost: 0, neg: 0 };
+    for (const r of diag.rows) {
+      if (r.diagnosis.includes('雙段')) counts.both++;
+      else if (r.diagnosis.includes('單段')) counts.one++;
+      else if (r.diagnosis.includes('成本')) counts.cost++;
+      else if (r.diagnosis.includes('本身')) counts.neg++;
+    }
+
+    sumEl.innerHTML = `近 <strong>${p.days} 天</strong> 共測 <strong>${diag.rows.length}</strong> 組（費用 ${p.feePer01}u/0.1手 · 滑價 ${p.slipBps}bps）：` +
+      `<span class="pos">✅ 雙段正期望 ${counts.both}</span> ｜ ` +
+      `<span class="warn">⚠️ 單段正期望 ${counts.one}</span> ｜ ` +
+      `<span class="warn">💸 被成本吃掉 ${counts.cost}</span> ｜ ` +
+      `<span class="neg">❌ 訊號本身虧損 ${counts.neg}</span>`;
+
+    const fmtR3 = v => `${v >= 0 ? '+' : ''}${v.toFixed(3)}R`;
+    tbody.replaceChildren();
+    for (const r of diag.rows) {
+      const tr = document.createElement('tr');
+      const dCls = r.diagnosis.includes('雙段') ? 'pos' : (r.diagnosis.includes('本身') ? 'neg' : 'warn');
+      tr.innerHTML = `
+        <td><strong>${r.pair}</strong></td>
+        <td>${r.stratName} <span class="muted">(${r.stratId} · 1:${r.rr})</span></td>
+        <td>${r.n}</td>
+        <td class="${r.grossMeanR >= 0 ? 'pos' : 'neg'}">${fmtR3(r.grossMeanR)}</td>
+        <td class="muted">-${r.costMeanR.toFixed(3)}R</td>
+        <td class="${r.netMeanR >= 0 ? 'pos' : 'neg'}"><strong>${fmtR3(r.netMeanR)}</strong></td>
+        <td class="${r.h1MeanR >= 0 ? 'pos' : 'neg'}">${r.h1N}筆 / ${fmtR3(r.h1MeanR)}</td>
+        <td class="${r.h2MeanR >= 0 ? 'pos' : 'neg'}">${r.h2N}筆 / ${fmtR3(r.h2MeanR)}</td>
+        <td class="${dCls}"><strong>${r.diagnosis}</strong></td>
+      `;
+      tbody.append(tr);
+    }
+    if (btn) btn.disabled = false;
+  }, 15);
+}
+
 function renderDateFilter() {
   const res = state.simResult;
   const sel = $('filter-date');
@@ -2164,6 +2216,7 @@ function wireEvents() {
   $('btn-run-retrain')?.addEventListener('click', () => void runLongTermRetrain());
   $('btn-apply-retrain')?.addEventListener('click', () => applyRetrainedCombos());
   $('btn-reset-combos')?.addEventListener('click', () => resetDefaultCombos());
+  $('btn-run-diag')?.addEventListener('click', () => runSingleStrategyDiagnosis());
   $('combo-sort').addEventListener('change', () => renderComboRankingsTable());
 
   $('btn-run').addEventListener('click', () => triggerSimulationWithDays());

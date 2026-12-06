@@ -7,7 +7,7 @@
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit17"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit18"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -349,6 +349,34 @@
               </thead>
               <tbody id="retrain-tbody">
                 <tr><td colspan="7" class="empty-cell">尚未執行重訓 — 點擊上方「▶ 開始重訓」即可開始</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="wf-section-head" style="margin-top:8px;border-top:1px solid var(--border);background:rgba(14,165,233,0.06);">
+            <span>🔍 商品 × 單一進場策略 成本與前後半段診斷（區分「訊號虧損」vs「被成本吃掉」）</span>
+            <button type="button" id="btn-run-diag" class="btn btn-sm btn-primary">▶ 執行單策略成本診斷</button>
+          </div>
+          <div id="diag-summary-bar" class="combo-rank-bar">
+            <span id="diag-summary" class="muted">點擊「▶ 執行單策略成本診斷」，將依目前天數與費用設定，把 6 商品所有可用單策略逐一獨立回測並拆解成本前/後平均 R 與前後半段表現。</span>
+          </div>
+          <div class="table-wrap">
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>商品</th>
+                  <th>單一進場策略 (RR)</th>
+                  <th>筆數</th>
+                  <th>成本前平均 R</th>
+                  <th>平均交易成本 R</th>
+                  <th>成本後平均 R</th>
+                  <th>前半段（筆 / 平均 R）</th>
+                  <th>後半段（筆 / 平均 R）</th>
+                  <th>診斷</th>
+                </tr>
+              </thead>
+              <tbody id="diag-tbody">
+                <tr><td colspan="9" class="empty-cell">尚未執行診斷 — 點擊上方「▶ 執行單策略成本診斷」</td></tr>
               </tbody>
             </table>
           </div>

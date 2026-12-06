@@ -990,3 +990,125 @@ export function runMatchedRandomControl(enabledCombos, p, ctx, resOn, seedCount 
     medianNetR: quantile(nrs, 0.5),
   };
 }
+
+/**
+ * Single-Strategy Cost & Two-Half Stability Diagnostic:
+ * Independently evaluates every eligible (product x single strategy) over [windowStart, end),
+ * decomposing each trade into Gross R (before cost), Cost R (fee + slip), and Net R (after cost),
+ * plus First-Half vs Second-Half net average R to separate "negative raw signal" from "eaten by costs".
+ */
+export function diagnoseSingleStrategies(combos, rawBarsBySymbol, p, ctx) {
+  const { end, windowStart = end - p.days * DAY, rrList = null } = ctx;
+  const mid = windowStart + Math.floor((end - windowStart) / 2);
+  const commissionPerLot = p.feePer01 * 10;
+  const slipRate = p.slipBps / 10000;
+  const maxHoldSec = p.maxHoldMin > 0 ? p.maxHoldMin * 60 : Infinity;
+
+  const rows = [];
+  const signalCache = new Map();
+
+  for (const combo of combos) {
+    const bars = rawBarsBySymbol.get(combo.symbol) || [];
+    if (!bars.length) continue;
+    const prod = PRODUCTS[combo.symbol];
+    const group = prod?.group;
+    const fee = prod?.units ? commissionPerLot / prod.units : 0;
+
+    const eligibleIds = Object.entries(STRATEGIES)
+      .filter(([id, s]) => id !== 'bookImbalance' && s.groups.includes(group))
+      .map(([id]) => id);
+
+    const rrs = Array.isArray(rrList) && rrList.length ? rrList : [combo.rr];
+
+    for (const stratId of eligibleIds) {
+      const singleCombo = { ...combo, strategies: [stratId] };
+      const sigMap = getPrecomputedSignals(singleCombo, bars, commissionPerLot, slipRate, signalCache);
+      const entries = [...sigMap.values()].sort((a, b) => a.entryTime - b.entryTime);
+
+      for (const rr of rrs) {
+        let freeUntil = -Infinity;
+        let n = 0, wins = 0;
+        let grossSum = 0, costSum = 0, netSum = 0;
+        let h1N = 0, h1Net = 0;
+        let h2N = 0, h2Net = 0;
+
+        for (const sig of entries) {
+          if (sig.entryTime < freeUntil) continue;
+          const entryBar = bars[sig.entryIdx];
+          const price = entryBar[1];
+          const stop = sig.stop;
+          const risk = (price - stop) * sig.side;
+          if (!(risk > price * 1e-10)) continue;
+          const target = price + sig.side * risk * rr;
+          const maxHoldTime = sig.entryTime + maxHoldSec;
+
+          for (let k = sig.entryIdx; k < bars.length; k++) {
+            const [t, o, h, l] = bars[k];
+            let ex = null;
+            let exitPhase = null;
+            if (k > sig.entryIdx && (sig.side > 0 ? o <= stop : o >= stop)) { ex = o; exitPhase = 'open'; }
+            else if (k > sig.entryIdx && (sig.side > 0 ? o >= target : o <= target)) { ex = target; exitPhase = 'open'; }
+            else if (t >= maxHoldTime) { ex = o; exitPhase = 'open'; }
+            else if (sig.side > 0 ? l <= stop : h >= stop) { ex = stop; exitPhase = 'intrabar'; }
+            else if (sig.side > 0 ? h >= target : l <= target) { ex = target; exitPhase = 'intrabar'; }
+
+            if (ex != null) {
+              const exitTime = exitPhase === 'open' ? t : t + STEP;
+              freeUntil = exitTime;
+              if (sig.entryTime >= windowStart && sig.entryTime < end && isTradeKnownBeforeOpen({ exitTime, exitPhase }, end)) {
+                const grossR = ((ex - price) * sig.side) / risk;
+                const costR = (fee + ((price + ex) / 2) * slipRate) / risk;
+                const netR = grossR - costR;
+                n++;
+                if (netR > 0) wins++;
+                grossSum += grossR;
+                costSum += costR;
+                netSum += netR;
+                if (sig.entryTime < mid) { h1N++; h1Net += netR; }
+                else { h2N++; h2Net += netR; }
+              }
+              break;
+            }
+          }
+        }
+
+        const grossMeanR = n ? grossSum / n : 0;
+        const costMeanR = n ? costSum / n : 0;
+        const netMeanR = n ? netSum / n : 0;
+        const h1MeanR = h1N ? h1Net / h1N : 0;
+        const h2MeanR = h2N ? h2Net / h2N : 0;
+
+        let diagnosis = '無訊號';
+        if (n > 0) {
+          if (netMeanR > 0 && h1N > 0 && h2N > 0 && h1MeanR > 0 && h2MeanR > 0) diagnosis = '✅ 雙段正期望';
+          else if (netMeanR > 0) diagnosis = '⚠️ 單段正期望';
+          else if (grossMeanR > 0) diagnosis = '💸 被成本吃掉';
+          else diagnosis = '❌ 訊號本身虧損';
+        }
+
+        rows.push({
+          symbol: combo.symbol,
+          pair: combo.pair,
+          stratId,
+          stratName: STRATEGIES[stratId]?.name || stratId,
+          rr,
+          n,
+          wins,
+          winRate: n ? (wins / n) * 100 : 0,
+          grossMeanR,
+          costMeanR,
+          netMeanR,
+          totalNetR: netSum,
+          h1N,
+          h1MeanR,
+          h2N,
+          h2MeanR,
+          diagnosis,
+        });
+      }
+    }
+  }
+
+  rows.sort((a, b) => b.netMeanR - a.netMeanR || b.grossMeanR - a.grossMeanR);
+  return { windowStart, mid, end, rows };
+}
