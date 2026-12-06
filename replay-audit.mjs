@@ -357,7 +357,7 @@ function getNewsPause(pair, sec) {
 }
 
 function getPrecomputedSignals(combo, bars, commissionPerLot, slipRate) {
-  const key = `${combo.symbol}:${bars.length}:${bars.at(-1)?.[0]}:${commissionPerLot}:${slipRate}`;
+  const key = `${combo.symbol}:${combo.strategies.join(',')}:${bars.length}:${bars.at(-1)?.[0]}:${commissionPerLot}:${slipRate}`;
   if (state.signalCache.has(key)) return state.signalCache.get(key);
 
   const product = PRODUCTS[combo.symbol];
@@ -414,7 +414,7 @@ function getPrecomputedSignals(combo, bars, commissionPerLot, slipRate) {
 }
 
 function getSoloTradeStream(combo, bars, commissionPerLot, slipRate, maxHoldMin) {
-  const key = `${combo.symbol}:${combo.rr}:${bars.length}:${bars.at(-1)?.[0]}:${commissionPerLot}:${slipRate}:${maxHoldMin}`;
+  const key = `${combo.symbol}:${combo.strategies.join(',')}:${combo.rr}:${bars.length}:${bars.at(-1)?.[0]}:${commissionPerLot}:${slipRate}:${maxHoldMin}`;
   if (state.soloTradeCache.has(key)) return state.soloTradeCache.get(key);
 
   const product = PRODUCTS[combo.symbol];
@@ -1419,49 +1419,13 @@ function renderWalkForwardAudit() {
 
 let lastRetrainResults = [];
 
-function evaluateSignalList(bars, sigs, rr, commissionPerLot, slipRate, maxHoldMin, units) {
-  const fee = commissionPerLot / (units || 100);
-  const maxHoldSec = maxHoldMin > 0 ? maxHoldMin * 60 : Infinity;
-  const trades = [];
-  let freeUntil = -Infinity;
-
-  for (const sig of sigs) {
-    if (sig.entryTime < freeUntil) continue;
-    const price = bars[sig.entryIdx]?.[1];
-    if (!Number.isFinite(price)) continue;
-    const stop = sig.stop;
-    const risk = Math.abs(price - stop);
-    if (!Number.isFinite(risk) || risk <= 0) continue;
-    const target = price + sig.side * risk * rr;
-    const maxHoldTime = sig.entryTime + maxHoldSec;
-
-    for (let k = sig.entryIdx; k < bars.length; k++) {
-      const [t, o, h, l] = bars[k];
-      let ex = null;
-      if (k > sig.entryIdx && (sig.side > 0 ? o <= stop : o >= stop)) ex = o;
-      else if (k > sig.entryIdx && (sig.side > 0 ? o >= target : o <= target)) ex = target;
-      else if (t >= maxHoldTime) ex = o;
-      else if (sig.side > 0 ? l <= stop : h >= stop) ex = stop;
-      else if (sig.side > 0 ? h >= target : l <= target) ex = target;
-      if (ex != null) {
-        const cost = fee + ((price + ex) / 2) * slipRate;
-        const r = ((ex - price) * sig.side - cost) / risk;
-        trades.push({ entryTime: sig.entryTime, exitTime: t + STEP, r });
-        freeUntil = t + STEP;
-        break;
-      }
-    }
-  }
-  return trades;
-}
-
 function summarizeTradeSlice(trades, fromSec, toSec) {
   let count = 0;
   let wins = 0;
   let netR = 0;
   let r2 = 0;
   for (const tr of trades) {
-    if (tr.entryTime >= fromSec && tr.entryTime < toSec) {
+    if (tr.entryTime >= fromSec && tr.entryTime < toSec && tr.exitTime <= toSec) {
       count++;
       if (tr.r > 0) wins++;
       netR += tr.r;
@@ -1520,35 +1484,23 @@ async function runLongTermRetrain() {
     await new Promise(r => setTimeout(r, 15));
 
     const bars = state.rawBarsBySymbol.get(combo.symbol) || [];
-    const prod = PRODUCTS[combo.symbol];
-    const group = prod?.group || 'metals';
-    const units = prod?.units || 100;
-
-    // All eligible strategies for this product group (exclude bookImbalance which needs L2 orderbook)
+    const group = PRODUCTS[combo.symbol]?.group;
     const eligibleIds = Object.entries(STRATEGIES)
-      .filter(([id, s]) => id !== 'bookImbalance' && s.groups.includes(group))
+      .filter(([id, strategy]) => id !== 'bookImbalance' && strategy.groups.includes(group))
       .map(([id]) => id);
-    const baseIds = eligibleIds.filter(id => id !== 'walkMl');
-
-    const baseSigs = buildSignals(bars, baseIds);
-    const mlSigs = eligibleIds.includes('walkMl') ? walkForwardSignals(bars) : [];
-    const allSigs = [...baseSigs, ...mlSigs].sort((a, b) => a.entryIdx - b.entryIdx || a.entryTime - b.entryTime);
-
-    const sigsByStrat = new Map();
-    for (const id of eligibleIds) sigsByStrat.set(id, []);
-    for (const s of allSigs) sigsByStrat.get(s.strategy)?.push(s);
+    const streamFor = (strategies, rr) => getSoloTradeStream(
+      { ...combo, strategies, rr }, bars, commissionPerLot, slipRate, p.maxHoldMin,
+    );
 
     let best = null;
     for (const rr of [1, 2, 3]) {
       // 1. Score each single strategy strictly on Train period
       const singles = [];
       for (const id of eligibleIds) {
-        const sList = sigsByStrat.get(id) || [];
-        if (sList.length < 5) continue;
-        const tr = evaluateSignalList(bars, sList, rr, commissionPerLot, slipRate, p.maxHoldMin, units);
+        const tr = streamFor([id], rr);
         const trainStat = summarizeTradeSlice(tr, trainStart, splitTime);
         if (trainStat.netR > 0 && trainStat.count >= 5) {
-          singles.push({ id, trainStat, sigs: sList });
+          singles.push({ id, trainStat });
         }
       }
       singles.sort((a, b) => b.trainStat.score - a.trainStat.score);
@@ -1561,9 +1513,7 @@ async function runLongTermRetrain() {
       if (singles.length >= 2) candSets.push([singles[1].id]);
 
       for (const ids of candSets) {
-        const idSet = new Set(ids);
-        const merged = allSigs.filter(s => idSet.has(s.strategy));
-        const tr = evaluateSignalList(bars, merged, rr, commissionPerLot, slipRate, p.maxHoldMin, units);
+        const tr = streamFor(ids, rr);
         const train = summarizeTradeSlice(tr, trainStart, splitTime);
         const test = summarizeTradeSlice(tr, splitTime, end);
         if (train.netR > 0 && train.count >= 5) {
