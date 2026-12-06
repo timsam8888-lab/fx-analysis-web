@@ -794,6 +794,82 @@ function evaluateWalkForwardScorecard(poolCombos, p) {
   };
 }
 
+function renderRotationAbComparison(p) {
+  const sumTbody = $('wf-ab-summary-tbody');
+  const prodTbody = $('wf-ab-prod-tbody');
+  const verdictEl = $('wf-ab-verdict');
+  if (!sumTbody || !prodTbody || !state.latestEnd) return;
+
+  const pool = state.combos.filter(c => c.enabled);
+  const targetCombos = pool.length ? pool : state.combos;
+  const resOn = simulatePortfolio(targetCombos, { ...p, wfEnable: true });
+  const resOff = simulatePortfolio(targetCombos, { ...p, wfEnable: false });
+
+  const fmtRoll = rw => (rw || []).map(w => (w.worst != null ? `${w.worst >= 0 ? '+' : ''}${w.worst.toFixed(1)}%` : '—')).join(' / ');
+  const fmtPf = pf => (pf === Infinity ? '∞' : pf.toFixed(2));
+  const deltaRet = resOn.returnPct - resOff.returnPct;
+  const deltaDd = resOff.maxDdPct - resOn.maxDdPct; // positive = rotation reduced DD
+  const deltaUsd = resOn.netUsd - resOff.netUsd;
+
+  if (verdictEl) {
+    if (resOn.netUsd <= 0 && resOff.netUsd <= 0) {
+      verdictEl.innerHTML = `<span class="neg"><strong>診斷：兩者皆虧（輪動 ${deltaRet >= 0 ? '少賠 +' : '多賠 '}${deltaRet.toFixed(1)}%、回撤${deltaDd >= 0 ? '少 ' : '多 '}${Math.abs(deltaDd).toFixed(1)}%）→ 核心問題在底層進出場策略</strong></span>`;
+    } else if (deltaUsd > 0 && deltaDd >= 0) {
+      verdictEl.innerHTML = `<span class="pos"><strong>診斷：輪動有效（報酬 +${deltaRet.toFixed(1)}%、回撤降 ${deltaDd.toFixed(1)}%）</strong></span>`;
+    } else if (deltaUsd > 0) {
+      verdictEl.innerHTML = `<span class="pos"><strong>診斷：輪動提升報酬 +${deltaRet.toFixed(1)}%，但回撤增加 ${Math.abs(deltaDd).toFixed(1)}%</strong></span>`;
+    } else {
+      verdictEl.innerHTML = `<span class="warn"><strong>診斷：輪動未優於關閉輪動（報酬 ${deltaRet.toFixed(1)}%）</strong></span>`;
+    }
+  }
+
+  sumTbody.innerHTML = `
+    <tr>
+      <td><strong>🧠 開啟每日輪動（回看 ${p.wfLookback}天·前${p.wfTopK}）</strong></td>
+      <td class="${resOn.netUsd >= 0 ? 'pos' : 'neg'}"><strong>${resOn.finalEquity.toFixed(2)} u</strong> (${resOn.returnPct >= 0 ? '+' : ''}${resOn.returnPct.toFixed(2)}%)</td>
+      <td class="${resOn.maxDdPct <= 15 ? '' : 'neg'}"><strong>-${resOn.maxDdPct.toFixed(2)}%</strong> <span class="muted">(壓力 -${resOn.stressMaxDdPct.toFixed(2)}%)</span></td>
+      <td>${resOn.trades.length} 筆 <span class="muted">(${resOn.winRate.toFixed(1)}% / PF ${fmtPf(resOn.profitFactor)})</span></td>
+      <td class="${resOn.netR >= 0 ? 'pos' : 'neg'}"><strong>${fmtR(resOn.netR)}</strong></td>
+      <td style="font-size:11.5px;">${fmtRoll(resOn.rollingWindows)}</td>
+    </tr>
+    <tr>
+      <td><strong>📌 關閉輪動（同 ${targetCombos.length} 商品全開基準）</strong></td>
+      <td class="${resOff.netUsd >= 0 ? 'pos' : 'neg'}"><strong>${resOff.finalEquity.toFixed(2)} u</strong> (${resOff.returnPct >= 0 ? '+' : ''}${resOff.returnPct.toFixed(2)}%)</td>
+      <td class="${resOff.maxDdPct <= 15 ? '' : 'neg'}"><strong>-${resOff.maxDdPct.toFixed(2)}%</strong> <span class="muted">(壓力 -${resOff.stressMaxDdPct.toFixed(2)}%)</span></td>
+      <td>${resOff.trades.length} 筆 <span class="muted">(${resOff.winRate.toFixed(1)}% / PF ${fmtPf(resOff.profitFactor)})</span></td>
+      <td class="${resOff.netR >= 0 ? 'pos' : 'neg'}"><strong>${fmtR(resOff.netR)}</strong></td>
+      <td style="font-size:11.5px;">${fmtRoll(resOff.rollingWindows)}</td>
+    </tr>
+    <tr style="background:var(--panel-2);">
+      <td><strong>Δ 輪動改善幅度（開 − 關）</strong></td>
+      <td class="${deltaUsd >= 0 ? 'pos' : 'neg'}"><strong>${fmtMoney(deltaUsd)} (${deltaRet >= 0 ? '+' : ''}${deltaRet.toFixed(2)}%)</strong></td>
+      <td class="${deltaDd >= 0 ? 'pos' : 'neg'}"><strong>${deltaDd >= 0 ? '回撤減少 ' : '回撤增加 '}${Math.abs(deltaDd).toFixed(2)}%</strong></td>
+      <td>${resOn.trades.length - resOff.trades.length >= 0 ? '+' : ''}${resOn.trades.length - resOff.trades.length} 筆</td>
+      <td class="${resOn.netR - resOff.netR >= 0 ? 'pos' : 'neg'}"><strong>${fmtR(resOn.netR - resOff.netR)}</strong></td>
+      <td class="muted">—</td>
+    </tr>
+  `;
+
+  prodTbody.replaceChildren();
+  for (const combo of targetCombos) {
+    const sOn = resOn.perProduct.get(combo.symbol) || { trades: 0, wins: 0, netUsd: 0, netR: 0 };
+    const sOff = resOff.perProduct.get(combo.symbol) || { trades: 0, wins: 0, netUsd: 0, netR: 0 };
+    const wrOn = sOn.trades ? `${((sOn.wins / sOn.trades) * 100).toFixed(1)}%` : '—';
+    const wrOff = sOff.trades ? `${((sOff.wins / sOff.trades) * 100).toFixed(1)}%` : '—';
+    const diffUsd = sOn.netUsd - sOff.netUsd;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><strong>${combo.pair}</strong> <span class="muted">1:${combo.rr}</span></td>
+      <td>${sOn.trades} 筆 <span class="muted">(${wrOn})</span></td>
+      <td class="${sOn.netUsd >= 0 ? 'pos' : 'neg'}"><strong>${fmtMoney(sOn.netUsd)}</strong> <span class="muted">(${fmtR(sOn.netR)})</span></td>
+      <td>${sOff.trades} 筆 <span class="muted">(${wrOff})</span></td>
+      <td class="${sOff.netUsd >= 0 ? 'pos' : 'neg'}"><strong>${fmtMoney(sOff.netUsd)}</strong> <span class="muted">(${fmtR(sOff.netR)})</span></td>
+      <td class="${diffUsd >= 0 ? 'pos' : 'neg'}"><strong>${fmtMoney(diffUsd)}</strong></td>
+    `;
+    prodTbody.append(tr);
+  }
+}
+
 function renderWalkForwardAudit() {
   const kpiHost = $('wf-audit-kpis');
   const matrixTbody = $('wf-matrix-tbody');
@@ -801,6 +877,7 @@ function renderWalkForwardAudit() {
   if (!kpiHost || !matrixTbody || !dailyTbody || !state.latestEnd) return;
 
   const p = readParams();
+  renderRotationAbComparison(p);
   const sc = evaluateWalkForwardScorecard(state.combos, p);
   $('cnt-wf-audit').textContent = sc.activeDays;
 

@@ -7,7 +7,7 @@
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit15"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit16"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -356,6 +356,49 @@
 
         <!-- Tab: Next-Day Walk-Forward Effectiveness Audit -->
         <div id="pane-wf-audit" hidden>
+          <div class="wf-section-head" style="background:rgba(14,165,233,0.08);">
+            <span>⚖️ 輪動開關 A/B 實戰對照（同商品・同成本・同風控・同期間）</span>
+            <span id="wf-ab-verdict" style="font-size:12px;">計算中…</span>
+          </div>
+          <div class="table-wrap" style="border-bottom:1px solid var(--border);">
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>模式</th>
+                  <th>期末淨值 / 淨報酬</th>
+                  <th>收盤最大回撤（盤中壓力）</th>
+                  <th>已平倉筆數（勝率 / PF）</th>
+                  <th>累計淨 R</th>
+                  <th>最差 7 / 30 / 90 天</th>
+                </tr>
+              </thead>
+              <tbody id="wf-ab-summary-tbody">
+                <tr><td colspan="6" class="empty-cell">計算 A/B 對照中…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="wf-section-head">
+            <span>📦 各商品損益貢獻並列拆解（開啟輪動 vs 關閉輪動）</span>
+            <span class="muted" style="font-size:11.5px;">快速分辨問題在「選品規則」還是「底層策略本身」</span>
+          </div>
+          <div class="table-wrap" style="border-bottom:1px solid var(--border);">
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>商品</th>
+                  <th>開啟輪動：筆數 / 勝率</th>
+                  <th>開啟輪動：淨損益 (u / R)</th>
+                  <th>關閉輪動：筆數 / 勝率</th>
+                  <th>關閉輪動：淨損益 (u / R)</th>
+                  <th>輪動改善差距 (Δu)</th>
+                </tr>
+              </thead>
+              <tbody id="wf-ab-prod-tbody">
+                <tr><td colspan="6" class="empty-cell">計算各商品貢獻中…</td></tr>
+              </tbody>
+            </table>
+          </div>
+
           <div class="wf-audit-intro">
             <strong>🔬 隔日實戰成效驗證（零未來函數 · 樣本外 Out-of-Sample）：</strong>
             每天開盤前只看「過去 N 天已平倉交易」挑出 LCB &gt; 0 的商品（入選組），然後直接追蹤<strong>隔天 24 小時</strong>「入選組」vs「被淘汰組」的真實 1R 淨損益，檢驗選品到底有沒有預測力。
