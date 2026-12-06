@@ -289,14 +289,18 @@ export function runH4EmaPullbackAudit(barsBySym, opts) {
   fmtRow('純 H4 `emaPullback` 1%（1× 隔夜費）', h4Swap1x);
   fmtRow('純 H4 `emaPullback` 1%（2× 壓力費）', h4Swap2x);
 
-  // Per-product breakdown for each period (comparing 0x vs 1x swap)
-  const printBreakdown = (title, resNoSwap, res1x, syms) => {
-    if (!resNoSwap || !res1x) return;
-    console.log(`\n### ${title}（已平倉 ${res1x.trades.length} 筆、期末持有 ${res1x.openCount} 筆、扣費後已實現 ${fmtUsd(res1x.realizedNetUsd)}）\n`);
-    console.log(`| 商品 | 成交筆 (多/空) | 勝率 | 跨夜筆 / 計費天數 | 均持倉(h) | 扣費前損益 | 1× 隔夜費 | 扣費後淨損益 | 跳過(手數/額度/持倉) |`);
+  // Per-product breakdown for each period (reconciled strictly on the 1x trade batch: preNet + swUsd === postNet)
+  const printBreakdown = (title, res1x, syms) => {
+    if (!res1x) return;
+    console.log(`\n### ${title}（1× 隔夜費同批成交對帳 · 已平倉 ${res1x.trades.length} 筆、期末持有 ${res1x.openCount} 筆、扣費後已實現 ${fmtUsd(res1x.realizedNetUsd)}）\n`);
+    console.log(`| 商品 | 成交筆 (多/空) | 勝率 | 跨夜筆 / 計費天數 | 均持倉(h) | 扣隔夜費前損益 | 1× 隔夜費 | 扣隔夜費後淨損益 | 跳過(手數/額度/持倉) |`);
     console.log(`|---|---:|---:|---:|---:|---:|---:|---:|---|`);
+    let totTrades = 0, totLongs = 0, totShorts = 0, totWins = 0, totOv = 0, totSwDays = 0, totHoldMin = 0;
+    let totPre = 0, totSw = 0, totPost = 0;
+    let totMinLot = 0, totBudget = 0, totPosCap = 0;
+    let rowReconcileFail = 0;
+
     for (const sym of syms) {
-      const trs0 = resNoSwap.trades.filter(t => t.symbol === sym);
       const trs1 = res1x.trades.filter(t => t.symbol === sym);
       const longs = trs1.filter(t => t.side > 0).length;
       const shorts = trs1.filter(t => t.side < 0).length;
@@ -304,33 +308,83 @@ export function runH4EmaPullbackAudit(barsBySym, opts) {
       const wr = trs1.length ? `${((wins / trs1.length) * 100).toFixed(1)}%` : '—';
       const ovTrades = trs1.filter(t => t.overnights > 0).length;
       const swDays = trs1.reduce((s, t) => s + (t.swapDays || 0), 0);
-      const avgH = trs1.length ? (trs1.reduce((s, t) => s + t.holdMin, 0) / trs1.length / 60).toFixed(1) : '—';
-      const preNet = trs0.reduce((s, t) => s + t.netUsd, 0);
+      const holdMinSum = trs1.reduce((s, t) => s + t.holdMin, 0);
+      const avgH = trs1.length ? (holdMinSum / trs1.length / 60).toFixed(1) : '—';
       const swUsd = trs1.reduce((s, t) => s + (t.swapUsd || 0), 0);
       const postNet = trs1.reduce((s, t) => s + t.netUsd, 0);
+      const preNet = trs1.reduce((s, t) => s + (t.netUsd - (t.swapUsd || 0)), 0);
+      if (Math.abs((preNet + swUsd) - postNet) > 1e-6) rowReconcileFail++;
       const sk = summarizeSkips(res1x.skips.filter(s => s.symbol === sym));
+
+      totTrades += trs1.length; totLongs += longs; totShorts += shorts; totWins += wins;
+      totOv += ovTrades; totSwDays += swDays; totHoldMin += holdMinSum;
+      totPre += preNet; totSw += swUsd; totPost += postNet;
+      totMinLot += sk.minLot; totBudget += sk.budget; totPosCap += sk.posCap;
+
       console.log(`| ${PAIR_BY_SYM[sym]} (\`${sym}\`) | ${trs1.length} (${longs}/${shorts}) | ${wr} | ${ovTrades} / ${swDays}d | ${avgH} | ${fmtUsd(preNet)} | ${fmtUsd(swUsd)} | ${fmtUsd(postNet)} | ${sk.minLot}/${sk.budget}/${sk.posCap} |`);
+    }
+    const totWr = totTrades ? `${((totWins / totTrades) * 100).toFixed(1)}%` : '—';
+    const totAvgH = totTrades ? (totHoldMin / totTrades / 60).toFixed(1) : '—';
+    console.log(`| **帳戶合計** | **${totTrades} (${totLongs}/${totShorts})** | **${totWr}** | **${totOv} / ${totSwDays}d** | **${totAvgH}** | **${fmtUsd(totPre)}** | **${fmtUsd(totSw)}** | **${fmtUsd(totPost)}** | **${totMinLot}/${totBudget}/${totPosCap}** |`);
+    if (rowReconcileFail > 0 || Math.abs((totPre + totSw) - totPost) > 1e-6) {
+      throw new Error(`逐商品隔夜費口徑對帳異常：${title}`);
     }
   };
 
-  printBreakdown('三、逐商品拆解 — 較早 6 商品段', h4NoSwap.E, h4Swap1x.E, SYMBOLS);
-  printBreakdown('四、逐商品拆解 — 最近 180 天段', h4NoSwap.R, h4Swap1x.R, SYMBOLS);
+  printBreakdown('三、逐商品拆解 — 較早 6 商品段', h4Swap1x.E, SYMBOLS);
+  printBreakdown('四、逐商品拆解 — 最近 180 天段', h4Swap1x.R, SYMBOLS);
   if (hasEarly5) {
-    printBreakdown('五、逐商品拆解 — 5 商品早期段（不含 BTC）', h4NoSwap.P5, h4Swap1x.P5, NON_BTC_SYMBOLS);
+    printBreakdown('五、逐商品拆解 — 5 商品早期段（不含 BTC）', h4Swap1x.P5, NON_BTC_SYMBOLS);
   }
 
-  // Freeze readiness verdict
-  const all3Pos1x = h4Swap1x.E.returnPct > 0 && h4Swap1x.R.returnPct > 0 && (!h4Swap1x.P5 || h4Swap1x.P5.returnPct > 0);
-  const all3DdBelow05 = h4Swap1x.E.maxDdPct < b05.E.maxDdPct && h4Swap1x.R.maxDdPct < b05.R.maxDdPct && (!h4Swap1x.P5 || h4Swap1x.P5.maxDdPct < b05.P5.maxDdPct);
-  const all3Pos2x = h4Swap2x.E.returnPct > 0 && h4Swap2x.R.returnPct > 0 && (!h4Swap2x.P5 || h4Swap2x.P5.returnPct > 0);
+  // Freeze readiness verdict (including user's rolling 7 / 30 / 90d worst-window gates)
+  const periods = [
+    { name: '較早段', r1x: h4Swap1x.E, r0x: h4NoSwap.E, b05: b05.E },
+    { name: '最近段', r1x: h4Swap1x.R, r0x: h4NoSwap.R, b05: b05.R },
+    ...(hasEarly5 ? [{ name: '5商品早期段', r1x: h4Swap1x.P5, r0x: h4NoSwap.P5, b05: b05.P5 }] : []),
+  ];
 
-  console.log(`\n### 六、凍結前門檻判定\n`);
-  console.log(`- **1× 隔夜費後三段皆為正報酬**：${all3Pos1x ? '✅ 通過' : '❌ 未通過'}（較早 ${fmtPct(h4Swap1x.E.returnPct)}、最近 ${fmtPct(h4Swap1x.R.returnPct)}${h4Swap1x.P5 ? `、5早 ${fmtPct(h4Swap1x.P5.returnPct)}` : ''}）`);
-  console.log(`- **1× 隔夜費後三段最大回撤皆低於布蘭特 0.5% 留空**：${all3DdBelow05 ? '✅ 通過' : '❌ 未通過'}`);
+  const getWorst = (res, idx) => res?.rollingWindows?.[idx]?.worst ?? null;
+  const checkWindowGate = (idx, minPct) => {
+    const failed = [];
+    for (const p of periods) {
+      const w = getWorst(p.r1x, idx);
+      if (w == null || w < minPct - 1e-9) failed.push(`${p.name} ${fmtPct(w, 1)}`);
+    }
+    return { pass: failed.length === 0, failed };
+  };
+
+  const all3Pos1x = periods.every(p => p.r1x.returnPct > 0);
+  const all3DdBelow05 = periods.every(p => p.r1x.maxDdPct < p.b05.maxDdPct);
+  const all3Pos2x = h4Swap2x.E.returnPct > 0 && h4Swap2x.R.returnPct > 0 && (!h4Swap2x.P5 || h4Swap2x.P5.returnPct > 0);
+  const gate7d = checkWindowGate(0, -5.0);
+  const gate30d = checkWindowGate(1, 0.0);
+  const gate90d = checkWindowGate(2, 0.0);
+  const freezeReady = all3Pos1x && all3DdBelow05 && gate7d.pass && gate30d.pass && gate90d.pass;
+
+  const fmtRollingSummary = idx => periods.map(p => `${p.name} ${fmtPct(getWorst(p.r1x, idx), 1)}`).join('、');
+
+  console.log(`\n### 六、凍結前門檻判定（含最差滾動 7／30／90 天檢核）\n`);
+  console.log(`- **1× 隔夜費後三段皆為正報酬**：${all3Pos1x ? '✅ 通過' : '❌ 未通過'}（${periods.map(p => `${p.name} ${fmtPct(p.r1x.returnPct)}`).join('、')}）`);
+  console.log(`- **1× 隔夜費後三段最大回撤皆低於布蘭特 0.5% 留空**：${all3DdBelow05 ? '✅ 通過' : '❌ 未通過'}（${periods.map(p => `${p.name} ${fmtDd(p.r1x.maxDdPct)} vs ${fmtDd(p.b05.maxDdPct)}`).join('、')}）`);
+  console.log(`- **1× 最差滾動 7 天（門檻 ≥ -5.0%）**：${gate7d.pass ? '✅ 通過' : `❌ 未通過（未達：${gate7d.failed.join('、')}）`}｜ 全段：${fmtRollingSummary(0)}`);
+  console.log(`- **1× 最差滾動 30 天（門檻 ≥ 0.0%）**：${gate30d.pass ? '✅ 通過' : `❌ 未通過（未達：${gate30d.failed.join('、')}）`}｜ 全段：${fmtRollingSummary(1)}`);
+  console.log(`- **1× 最差滾動 90 天（門檻 ≥ 0.0%）**：${gate90d.pass ? '✅ 通過' : `❌ 未通過（未達：${gate90d.failed.join('、')}）`}｜ 全段：${fmtRollingSummary(2)}`);
   console.log(`- **2× 隔夜費壓力測試三段仍為正報酬**：${all3Pos2x ? '✅ 通過' : '❌ 未通過'}（較早 ${fmtPct(h4Swap2x.E.returnPct)}、最近 ${fmtPct(h4Swap2x.R.returnPct)}${h4Swap2x.P5 ? `、5早 ${fmtPct(h4Swap2x.P5.returnPct)}` : ''}）`);
+  console.log(`- **綜合判定**：${freezeReady ? '✅ 符合凍結門檻（請以實盤券商 --swap-json 複驗後凍結）' : '⏸️ 暫緩凍結（留在研究清單）'}`);
   console.log(`- **全批次訊號對帳檢查**：共 ${reconcileTotal} 次模擬，通過 ${reconcileTotal - reconcileFail} 次，異常 ${reconcileFail} 次（raw = closed + open + skipped）\n`);
 
-  return { all3Pos1x, all3DdBelow05, all3Pos2x, reconcileTotal, reconcileFail };
+  return {
+    all3Pos1x,
+    all3DdBelow05,
+    all3Pos2x,
+    gate7dPass: gate7d.pass,
+    gate30dPass: gate30d.pass,
+    gate90dPass: gate90d.pass,
+    freezeReady,
+    reconcileTotal,
+    reconcileFail,
+  };
 }
 
 if (process.argv[1] && path.basename(process.argv[1]) === 'audit-h4-emapullback.mjs') {
