@@ -595,6 +595,7 @@ function renderAll() {
   renderDailyTable();
   renderSkipsTable();
   renderWalkForwardAudit();
+  renderDualPeriodCandidates();
 
   if (state.chartView === 'trade' && state.selectedTradeIdx >= 0) {
     renderSelectedTradeChart(false);
@@ -1259,17 +1260,17 @@ function runSingleStrategyDiagnosis() {
   }, 15);
 }
 
-function applyTop2Candidates() {
+function applyCandidatePreset(mode) {
   for (const combo of state.combos) {
-    if (combo.symbol === 'BRUSD') {
+    if (combo.symbol === 'BRUSD' && (mode === 'br' || mode === 'both')) {
       combo.strategies = ['opening'];
       combo.rr = 2;
-      combo.label = '首小時突破（候選實測）';
+      combo.label = '首小時突破（優先觀察）';
       combo.enabled = true;
-    } else if (combo.symbol === 'XAGUSD') {
+    } else if (combo.symbol === 'XAGUSD' && (mode === 'xag' || mode === 'both')) {
       combo.strategies = ['retest'];
       combo.rr = 3;
-      combo.label = '箱體突破回踩（候選實測）';
+      combo.label = '箱體突破回踩（研究保留）';
       combo.enabled = true;
     } else {
       combo.enabled = false;
@@ -1281,7 +1282,93 @@ function applyTop2Candidates() {
   renderProductCheckStrip();
   buildComboControls();
   runPortfolioSimulation({ rerank: false });
-  setStatus('已切換為候選組合：布蘭特 opening (1:2) ＋ 白銀 retest (1:3)（已關閉 LCB 輪動）', 'ok');
+  const label = mode === 'br' ? '布蘭特 opening (1:2)' : mode === 'xag' ? '白銀 retest (1:3)' : '布蘭特 opening (1:2) ＋ 白銀 retest (1:3)';
+  setStatus(`已切換為候選配置：${label}（已關閉 LCB 輪動）`, 'ok');
+}
+
+function applyTop2Candidates() {
+  applyCandidatePreset('both');
+}
+
+function renderDualPeriodCandidates() {
+  const tbody = $('candidates-dual-tbody');
+  if (!tbody || !state.latestEnd) return;
+
+  const brBars = state.rawBarsBySymbol.get('BRUSD') || [];
+  const xagBars = state.rawBarsBySymbol.get('XAGUSD') || [];
+  if (!brBars.length || !xagBars.length) {
+    tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">缺少布蘭特或白銀 K 線資料</td></tr>';
+    return;
+  }
+
+  const commonStart = Math.max(brBars[0][0], xagBars[0][0]);
+  const end = Math.min(brBars.at(-1)[0], xagBars.at(-1)[0]) + STEP;
+  const recentStart = end - 95 * DAY;
+  const earlierStart = recentStart - 85 * DAY;
+  const hasEarlier = earlierStart >= commonStart - 5 * DAY;
+
+  const p = readParams();
+  const baseP = { ...p, wfEnable: false };
+
+  const brCombo = { symbol: 'BRUSD', pair: 'XBR/USD', strategies: ['opening'], rr: 2, digits: 3 };
+  const xagCombo = { symbol: 'XAGUSD', pair: 'XAG/USD', strategies: ['retest'], rr: 3, digits: 3 };
+  const rowsDef = [
+    { mode: 'br',   title: '⭐ 布蘭特 opening (1:2)', tag: '優先觀察', combos: [brCombo] },
+    { mode: 'xag',  title: '白銀 retest (1:3)',       tag: '研究保留', combos: [xagCombo] },
+    { mode: 'both', title: '布蘭特＋白銀共用帳戶',      tag: '研究保留', combos: [brCombo, xagCombo] },
+  ];
+
+  const fmtCell = res => {
+    const raw = res.trades.length + res.openCount + res.skips.length;
+    const retCls = res.returnPct >= 0 ? 'pos' : 'neg';
+    return {
+      retHtml: `<strong class="${retCls}">${res.returnPct >= 0 ? '+' : ''}${res.returnPct.toFixed(2)}%</strong> <span class="muted">(${res.finalEquity.toFixed(0)}u · 回撤 -${res.maxDdPct.toFixed(1)}%)</span>`,
+      sigHtml: `${raw} <span class="muted">(${res.trades.length}平 / ${res.openCount}持 / ${res.skips.length}跳)</span>`,
+    };
+  };
+
+  tbody.replaceChildren();
+  for (const item of rowsDef) {
+    const rRecent = engineSimulatePortfolio(item.combos, { ...baseP, days: 95 }, {
+      rawBarsBySymbol: state.rawBarsBySymbol,
+      allCombos: item.combos,
+      macroEvents: state.macroEvents,
+      windowStart: Math.max(commonStart, recentStart),
+      end,
+      signalCache: state.signalCache,
+      soloTradeCache: state.soloTradeCache,
+      fmtDateKey,
+    });
+    const c1 = fmtCell(rRecent);
+
+    let c2 = { retHtml: '<span class="muted">需匯入 ≥180 天歷史</span>', sigHtml: '—' };
+    if (hasEarlier) {
+      const rEarlier = engineSimulatePortfolio(item.combos, { ...baseP, days: 85 }, {
+        rawBarsBySymbol: state.rawBarsBySymbol,
+        allCombos: item.combos,
+        macroEvents: state.macroEvents,
+        windowStart: earlierStart,
+        end: recentStart,
+        signalCache: state.signalCache,
+        soloTradeCache: state.soloTradeCache,
+        fmtDateKey,
+      });
+      c2 = fmtCell(rEarlier);
+    }
+
+    const tr = document.createElement('tr');
+    tr.className = 'is-clickable';
+    tr.innerHTML = `
+      <td><strong>${item.title}</strong> <span class="pill ${item.mode === 'br' ? 'pill-tp' : 'pill-time'}">${item.tag}</span></td>
+      <td>${c1.retHtml}</td>
+      <td style="font-size:11.5px;">${c1.sigHtml}</td>
+      <td>${c2.retHtml}</td>
+      <td style="font-size:11.5px;">${c2.sigHtml}</td>
+      <td><button type="button" class="btn btn-sm">套用</button></td>
+    `;
+    tr.addEventListener('click', () => applyCandidatePreset(item.mode));
+    tbody.append(tr);
+  }
 }
 
 function renderDateFilter() {

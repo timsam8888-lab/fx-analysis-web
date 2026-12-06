@@ -7,7 +7,7 @@
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit19"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit20"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -349,6 +349,28 @@
               </thead>
               <tbody id="retrain-tbody">
                 <tr><td colspan="7" class="empty-cell">尚未執行重訓 — 點擊上方「▶ 開始重訓」即可開始</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="wf-section-head" style="margin-top:8px;border-top:1px solid var(--border);background:rgba(20,184,166,0.08);">
+            <span>📌 候選策略跨期對照看板（最近 95 天 vs 較早 85 天不重疊對照 · 關閉 LCB 輪動）</span>
+            <span class="muted" style="font-size:11.5px;">優先觀察：布蘭特 opening 1:2 ｜ 點擊任一列立即套用到上方圖表</span>
+          </div>
+          <div class="table-wrap" style="border-bottom:1px solid var(--border);">
+            <table class="audit-table">
+              <thead>
+                <tr>
+                  <th>候選配置（研究狀態）</th>
+                  <th>最近 95 天：淨報酬 / 收盤回撤</th>
+                  <th>最近 95 天：訊號（平倉 / 持倉 / 跳過）</th>
+                  <th>較早 85 天：淨報酬 / 收盤回撤</th>
+                  <th>較早 85 天：訊號（平倉 / 持倉 / 跳過）</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="candidates-dual-tbody">
+                <tr><td colspan="6" class="empty-cell">計算跨期對照中…</td></tr>
               </tbody>
             </table>
           </div>
