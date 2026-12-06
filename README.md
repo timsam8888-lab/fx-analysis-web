@@ -6,7 +6,6 @@
 - [手機版](https://timsam8888-lab.github.io/fx-analysis-web/FX-analysis-phone/)
 - [歷史覆盤室](https://timsam8888-lab.github.io/fx-analysis-web/replay.html)支援按日期跳轉、播放 K 線、繪圖及手動模擬下單。
 
-- [五分盤策略組合回測](https://timsam8888-lab.github.io/fx-analysis-web/replay-auto.html)比較金銀、能源和 BTC 在 1–20 天的組合排名。
 
 ## 開發
 
