@@ -493,10 +493,11 @@ export function runIntradayM15H1Analysis(barsBySym, filesBySym, opts) {
   };
 
   // Print Report Header
-  console.log(`\n## 6 商品免隔夜費 M15／H1 日內多商品策略實測報告（新務實標準）\n`);
+  const runwayMin = Math.max(0, opts.noNewEntryBeforeMin - opts.flattenBeforeMin);
+  console.log(`\n## 6 商品日切前平倉 M15／H1 日內多商品策略實測報告（新務實標準）\n`);
   console.log(`- **實盤帳戶與成本口徑**：起始 \`${opts.capital}u\` Pro 標準倉（最小 \`0.01\` 手、容忍 \`1.0x\`、上限 \`0.10\` 手）｜ 總同時持倉預估停損風險上限 \`≤ ${opts.maxRiskPct.toFixed(2)}%\` ｜ 佣金 \`6 USD/手\`（BTCUSD 規格表未列佣金，沿用共用假設 \`6 USD/手\`）＋滑價 \`${opts.slipBps}bps\` ｜ 隔夜費套用 ${swapSource}（BTC 逐次日切當時價累計）｜ 單日熔斷 \`-${opts.dailyLossPct}%\`。`);
-  console.log(`- **日內免隔夜費紀律**：日切 \`${String(rolloverUtcHour).padStart(2, '0')}:00 UTC\` 前 \`${opts.noNewEntryBeforeMin}\` 分鐘起停止開新倉（預留 ≥ 2 小時走勢空間），日切前 \`${opts.flattenBeforeMin}\` 分鐘強制平倉（位於 BTC \`23:55\` 與大宗商品 \`23:59\` 收盤前）。`);
-  console.log(`- **新務實達標門檻**：三段皆正報酬 ｜ 三段收盤最大回撤 ≤ \`${REALISTIC_GATES.maxDdPct}%\` ｜ 最差 7 / 30 / 90 天 ≥ \`${REALISTIC_GATES.minWorst7dPct}% / ${REALISTIC_GATES.minWorst30dPct}% / ${REALISTIC_GATES.minWorst90dPct}%\` ｜ 年化 ≥ \`+${REALISTIC_GATES.minAnnualizedPct}%\` 且 Calmar ≥ \`${REALISTIC_GATES.minCalmar}\` ｜ 最近 180 天至少 \`${REALISTIC_GATES.minActiveSymbols}\` 個商品各成交 ≥ \`${REALISTIC_GATES.minTradesPerActiveSymbol}\` 筆。\n`);
+  console.log(`- **日切前平倉紀律**：日切 \`${String(rolloverUtcHour).padStart(2, '0')}:00 UTC\` 前 \`${opts.noNewEntryBeforeMin}\` 分鐘起停止開新倉，日切前 \`${opts.flattenBeforeMin}\` 分鐘強制平倉（位於 BTC \`23:55\` 與大宗商品 \`23:59\` 收盤前；兩截點相距 **${runwayMin} 分鐘**；若遇平倉視窗無 M5 棒仍可能產生少數跨夜成交）。`);
+  console.log(`- **新務實達標門檻**：三段皆正報酬 ｜ 三段收盤最大回撤 ≤ \`${REALISTIC_GATES.maxDdPct}%\` ｜ 最差 7 / 30 / 90 天 ≥ \`${REALISTIC_GATES.minWorst7dPct}% / ${REALISTIC_GATES.minWorst30dPct}% / ${REALISTIC_GATES.minWorst90dPct}%\` ｜ 分段估算年化 ≥ \`+${REALISTIC_GATES.minAnnualizedPct}%\` 且分段估算 Calmar ≥ \`${REALISTIC_GATES.minCalmar}\`（由兩段各自起跑報酬串接並取兩段最大回撤，候選接近達標時須另以單一連續淨值曲線複驗）｜ 最近 180 天至少 \`${REALISTIC_GATES.minActiveSymbols}\` 個商品各成交 ≥ \`${REALISTIC_GATES.minTradesPerActiveSymbol}\` 筆。\n`);
 
   console.log(`### 資料期間與重採樣明細\n`);
   console.log(`| 商品 | 首根 K 棒 (UTC) | 末根收盤 (UTC / 台灣) | M5 根數 | M15 根數 | H1 根數 |`);
@@ -538,7 +539,7 @@ export function runIntradayM15H1Analysis(barsBySym, filesBySym, opts) {
   // Part 2: Pure M15 / H1 6-Product Fixed Portfolios (6 templates x 3 risk modes = 18 combos)
   // -------------------------------------------------------------------------
   console.log(`\n### 第二部分：純 M15／H1 六商品固定多商品組合（6 固定模板 × 3 風險配置 = 18 組，總風險 ≤ 1.0%）\n`);
-  console.log(`| 判定 | 配置 | 較早 報酬/DD | 較早 最差7/30/90天 | 最近 報酬/DD | 最近 最差7/30/90天 | 5早 報酬/DD | 年化 / Calmar | 活躍商品(金銀筆) | 累計隔夜費 [早；近；5早] |`);
+  console.log(`| 判定 | 配置 | 較早 報酬/DD | 較早 最差7/30/90天 | 最近 報酬/DD | 最近 最差7/30/90天 | 5早 報酬/DD | 分段估算年化 / Calmar | 活躍商品(金銀筆) | 累計隔夜費 [早；近；5早] |`);
   console.log(`|---|---|---:|---:|---:|---:|---:|---:|---:|---|`);
 
   const printPortRow = (tag, label, b, g) => {
