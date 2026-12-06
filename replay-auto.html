@@ -3,13 +3,47 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>策略已下架 · FX-analysis</title>
-  <link rel="stylesheet" href="./style.css">
+  <title>自動交易復盤 · 策略研究</title>
+  <link rel="stylesheet" href="./replay-research.css">
+  <script type="module" src="./replay-research.mjs"></script>
 </head>
 <body>
-  <main class="shell">
-    <h1>自動交易策略已下架</h1>
-    <p><a href="./replay.html">開啟歷史 K 線覆盤</a></p>
+  <main>
+    <nav><a href="./">FX-analysis</a><a href="./replay.html">手動歷史覆盤</a></nav>
+    <h1>自動交易復盤</h1>
+    <p>逐商品驗證新的研究候選。7／30／90 天以台灣日界線的淨值計算。</p>
+    <form id="research-form">
+      <section>
+        <h2>商品與資料</h2>
+        <div id="candidates"></div>
+        <p>匯入 MT5 M5 CSV 時使用各商品的 CSV；未匯入的商品讀取近期歷史庫，未涵蓋完整期間時顯示資料不足。</p>
+        <p>BTC 的 NostalgiaForInfinity 原版目前只有研究連結。下方 BTC 試算是逆向均線對照，加上固定 1% 保護停損。</p>
+        <a href="https://github.com/iterativv/NostalgiaForInfinity">NostalgiaForInfinity 原始專案</a>
+      </section>
+      <section>
+        <h2>試算設定</h2>
+        <div class="inputs">
+          <label>CSV 伺服器 UTC 時差（小時）<input id="offset" type="number" value="2" min="-12" max="14" required></label>
+          <label>起始資金（u）<input id="capital" type="number" value="500" min="10" required></label>
+          <label>單筆風險（%）<input id="risk" type="number" value="1" min=".1" max="10" step=".1" required></label>
+          <label>來回佣金（u／0.1 手）<input id="fee" type="number" value=".60" min="0" step=".01" required></label>
+          <label>無報價點差時估算（基點）<input id="spread" type="number" value="2" min="0" step=".1" required></label>
+          <label>來回滑價（基點）<input id="slippage" type="number" value="1" min="0" step=".1" required></label>
+          <label>估算隔夜費（u／手／日）<input id="swap" type="number" value="0" min="0" step=".01" required></label>
+        </div>
+        <p>最小手數 0.01，單筆上限 0.10。觸價按五分 K 估算，同根停損優先。WTI 使用簡化量能規則，天然氣目前無完整 EIA 歷史時點，本頁不做新聞過濾。白銀可跨日，隔夜費請用券商數值設定。CSV 使用指定固定時差；跨夏令時間的檔案可先按券商交易時間拆分或統一時區。</p>
+        <button type="submit" id="run">開始試算</button>
+        <p id="status" role="status"></p>
+      </section>
+    </form>
+    <section id="results" hidden>
+      <h2>各商品的滾動淨值</h2>
+      <p>每列使用自己的可用日期與獨立資金。負窗口／完整窗口後列最差淨值報酬；結果為研究試算。</p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>商品</th><th>期間（台灣）</th><th>淨損益</th><th>平倉／勝率</th><th>跳過進場</th><th>最大回撤</th><th>7 天</th><th>30 天</th><th>90 天</th><th>窗口檢查</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+    </section>
   </main>
 </body>
 </html>
