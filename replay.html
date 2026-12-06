@@ -7,7 +7,7 @@
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit4">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit6"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit7"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -51,10 +51,6 @@
             </span>
           </div>
           <div class="top-group">
-            <label class="btn btn-sm" style="cursor:pointer;" title="從電腦版 MT5 (Ctrl+U → 柱狀圖 → M5 → 匯出柱狀圖) 選擇 1 或多個商品 CSV，自動補齊 60～180 天歷史並保存在本機瀏覽器">
-              📂 匯入 MT5 5分K補歷史
-              <input id="mt5-bars-file" type="file" accept=".csv,.txt" multiple hidden>
-            </label>
             <button type="button" id="btn-clear-mt5-bars" class="btn btn-sm" hidden title="清除已保存在瀏覽器的 MT5 匯入歷史">清除匯入 K 線</button>
             <button type="button" id="toggle-settings-btn" class="btn btn-sm">⚙ 展開 EA 參數</button>
           </div>
@@ -67,6 +63,25 @@
             <button type="button" id="btn-select-all" class="btn btn-sm">全選 (6)</button>
             <button type="button" id="btn-select-5" class="btn btn-sm">實盤 3 主力</button>
             <button type="button" id="btn-rank-combos" class="btn btn-sm btn-primary" title="自動把目前勾選的所有商品跑完所有排列組合並排出績效名次">🔀 排列組合排名</button>
+          </div>
+        </div>
+
+        <!-- 3 Dedicated MT5 5m CSV Import Slots -->
+        <div class="product-check-strip" style="background:var(--panel-2);padding:7px 14px;">
+          <div class="top-group" style="gap:8px;flex-wrap:wrap;width:100%;">
+            <span class="muted" style="font-size:12px;font-weight:600;">MT5 5分K補歷史：</span>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 匯入 XAU/USD <span id="slot-status-XAUUSD" class="muted" style="margin-left:4px;font-size:11px;">(雲端)</span>
+              <input type="file" class="mt5-slot-input" data-symbol="XAUUSD" accept=".csv,.txt" hidden>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 匯入 XBR/USD <span id="slot-status-BRUSD" class="muted" style="margin-left:4px;font-size:11px;">(雲端)</span>
+              <input type="file" class="mt5-slot-input" data-symbol="BRUSD" accept=".csv,.txt" hidden>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 匯入 BTC/USD <span id="slot-status-BTCUSD" class="muted" style="margin-left:4px;font-size:11px;">(雲端)</span>
+              <input type="file" class="mt5-slot-input" data-symbol="BTCUSD" accept=".csv,.txt" hidden>
+            </label>
           </div>
         </div>
 

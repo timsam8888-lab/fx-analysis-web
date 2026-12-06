@@ -1793,6 +1793,21 @@ function rebuildMergedBars() {
     clearBtn.hidden = nCustom === 0;
     if (nCustom > 0) clearBtn.textContent = `清除匯入 K 線 (${nCustom})`;
   }
+
+  for (const sym of ['XAUUSD', 'BRUSD', 'BTCUSD']) {
+    const el = $(`slot-status-${sym}`);
+    if (!el) continue;
+    const merged = state.rawBarsBySymbol.get(sym) ?? [];
+    const hasCustom = (state.customBarsBySymbol.get(sym)?.length ?? 0) > 0;
+    if (!merged.length) {
+      el.textContent = '(無資料)';
+      el.className = 'muted';
+      continue;
+    }
+    const spanDays = Math.round((merged.at(-1)[0] - merged[0][0]) / DAY);
+    el.textContent = hasCustom ? `✅ 已匯入 (${spanDays}天)` : `(雲端 ${spanDays}天)`;
+    el.className = hasCustom ? 'pos' : 'muted';
+  }
 }
 
 async function loadHistoricalData(daysNeeded = 20) {
@@ -1863,34 +1878,29 @@ function wireEvents() {
     $('toggle-settings-btn').textContent = collapsed ? '⚙ 展開 EA 參數' : '⚙ 收合 EA 參數';
   });
 
-  $('mt5-bars-file').addEventListener('change', async e => {
-    const files = [...(e.target.files || [])];
-    if (!files.length) return;
-    setStatus(`正在解析 ${files.length} 個 MT5 5 分 K 檔案…`, 'busy');
-    const summary = [];
-    for (const file of files) {
-      const sym = detectSymbolFromFilename(file.name);
-      if (!sym) {
-        summary.push(`${file.name}(無法辨識商品代碼)`);
-        continue;
-      }
+  document.querySelectorAll('.mt5-slot-input').forEach(input => {
+    input.addEventListener('change', async e => {
+      const file = e.target.files?.[0];
+      const sym = input.dataset.symbol;
+      if (!file || !sym) return;
+      setStatus(`正在解析 ${sym}（${file.name}）…`, 'busy');
       const text = await file.text();
       const arch = state.archiveBarsBySymbol.get(sym) ?? [];
       const { rows, offsetHours } = parseMt5BarsCsv(text, arch);
+      e.target.value = '';
       if (!rows.length) {
-        summary.push(`${file.name}(無有效5分K)`);
-        continue;
+        setStatus(`匯入失敗：${file.name} 找不到有效的 5 分 K 資料`, 'err');
+        return;
       }
       const mergedCustom = normalizeRows([...(state.customBarsBySymbol.get(sym) ?? []), ...rows]);
       state.customBarsBySymbol.set(sym, mergedCustom);
       await saveCustomBarsSymbol(sym, mergedCustom);
-      const spanDays = Math.round((mergedCustom.at(-1)[0] - mergedCustom[0][0]) / DAY);
-      summary.push(`${sym} +${rows.length}根(${spanDays}天, UTC${offsetHours >= 0 ? '+' : ''}${offsetHours})`);
-    }
-    e.target.value = '';
-    rebuildMergedBars();
-    runPortfolioSimulation({ rerank: true });
-    setStatus(`已匯入並保存至瀏覽器：${summary.join(' · ')}`, 'ok');
+      rebuildMergedBars();
+      runPortfolioSimulation({ rerank: true });
+      const totalBars = state.rawBarsBySymbol.get(sym) ?? [];
+      const spanDays = totalBars.length ? Math.round((totalBars.at(-1)[0] - totalBars[0][0]) / DAY) : 0;
+      setStatus(`已成功匯入 ${sym}：共 ${totalBars.length} 根 5 分 K（涵蓋 ${spanDays} 天，自動修正時差 UTC${offsetHours >= 0 ? '+' : ''}${offsetHours}）`, 'ok');
+    });
   });
 
   $('btn-clear-mt5-bars').addEventListener('click', async () => {
