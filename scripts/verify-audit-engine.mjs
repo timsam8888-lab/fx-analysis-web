@@ -14,6 +14,7 @@ import {
 } from '../replay-audit-engine.mjs';
 import { resampleM5ToHtf, buildHtfSignalMaps } from './analyze-htf-portfolio.mjs';
 import { getLocalClock, buildOrbSignalMap } from './analyze-orb-study.mjs';
+import { buildCausalDailyBars, buildD1DonchianSignals } from './analyze-d1-trend.mjs';
 
 const COMBOS = [
   { symbol: 'XAUUSD', pair: 'XAU/USD', strategies: ['range', 'macd', 'asia'], rr: 3, digits: 2 },
@@ -1006,6 +1007,139 @@ function testUsdJpyConversionGapAndUsDstRollover() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Test 13: D1 20/10 Warmup, Cross-Weekend/Missing-Bar Open, 10d Exit Exclusion & 4-Part Costs
+// ---------------------------------------------------------------------------
+function testD1TrendWarmupWeekendMissingBarAndExitExclusion() {
+  // Build 32 synthetic broker trading days (Mon-Fri, skipping Sat/Sun) starting Mon 2026-01-05 (US winter, UTC+2)
+  // Day 0..19: flat range [99, 101] (20 reference bars, ATR = 2.0)
+  // Day 20 (Fri 2026-01-30): closes at 103.0 > refHigh20(101.0) -> Long breakout signal!
+  // Day 21 (Mon 2026-02-02): simulate missing M5 bars for first 30m (first tradable M5 is 22:30Z Sun = 00:30 Mon broker)!
+  // Day 21..25: rallies to 116.0 (+6.5 ATR, must NOT hit fixed TP since rr=0)
+  // Day 26: drops to close at 105.0 (still above min(Low[16..25]) = 99.0 -> must NOT exit!)
+  // Day 27..30: stays 105..112 so Low[18..27] min rises to 103.0
+  // Day 30: closes at 102.0 < min(Low[20..29]) -> 10d exit signal! Executes at Day 31 first M5 open.
+  const m5Bars = [];
+  const startDay = Math.floor(Date.UTC(2026, 0, 5, 0, 0, 0) / 1000); // Mon 2026-01-05 00:00Z
+  let tradingDayCount = 0;
+  let dayCursor = startDay;
+  const daySpecs = [];
+
+  while (tradingDayCount < 33) {
+    const wd = new Date(dayCursor * 1000).getUTCDay();
+    if (wd === 6 || wd === 0) {
+      dayCursor += DAY;
+      continue;
+    }
+    const k = tradingDayCount;
+    let o = 100, h = 101, l = 99, c = 100;
+    if (k === 20) { o = 100.5; h = 103.5; l = 100.0; c = 103.0; }       // Fri breakout > 101
+    else if (k === 21) { o = 103.2; h = 106.0; l = 103.0; c = 105.5; }  // Mon gap/missing first 6 M5 bars
+    else if (k >= 22 && k <= 25) { o = 105.5 + (k - 22) * 2.5; h = o + 3.0; l = o - 0.5; c = o + 2.5; }
+    else if (k === 26) { o = 115.0; h = 115.5; l = 105.0; c = 105.0; }  // Pullback inside 10d channel (low[16..25]=99)
+    else if (k >= 27 && k <= 29) { o = 106.0; h = 108.0; l = 105.0; c = 107.0; }
+    else if (k === 30) { o = 106.0; h = 106.5; l = 101.5; c = 102.0; }  // Close 102.0 < min(Low[20..29])=100.0? Wait: k=20 low=100.0, so let's make k=30 close 99.5!
+    else if (k === 31) { o = 99.4; h = 100.0; l = 99.0; c = 99.5; }
+    else if (k === 32) { o = 99.5; h = 100.0; l = 99.0; c = 99.5; }
+    if (k === 30) { o = 106.0; h = 106.5; l = 99.5; c = 99.5; } // Strictly below min(Low[20..29])=100.0
+
+    // Broker winter day k starts at (dayCursor - 2h) = prev day 22:00Z
+    const dayStartUtc = dayCursor - 2 * 3600;
+    const missingStartBars = (k === 21) ? 6 : 0; // Simulate 30m missing M5 bars on Mon after weekend!
+    const barsPerDay = 24; // 2 hours of M5 bars per day for fast exact test
+    for (let b = missingStartBars; b < barsPerDay; b++) {
+      const t = dayStartUtc + b * STEP;
+      const bo = b === missingStartBars ? o : (b === barsPerDay - 1 ? c : (o + c) / 2);
+      const bc = b === barsPerDay - 1 ? c : (o + c) / 2;
+      const bh = b === missingStartBars + 1 ? h : Math.max(bo, bc);
+      const bl = b === missingStartBars + 2 ? l : Math.min(bo, bc);
+      m5Bars.push([t, bo, bh, bl, bc, 100]);
+    }
+    daySpecs.push({ k, dayStartUtc, missingStartBars });
+    tradingDayCount++;
+    dayCursor += DAY;
+  }
+
+  const dBars = buildCausalDailyBars(m5Bars, 'us_dst');
+  assert.equal(dBars.length, 33, 'Expected 33 broker trading days');
+  const { entrySignals, exitSignals, firstExecTime } = buildD1DonchianSignals(m5Bars, 'us_dst');
+
+  // 1. First eligible signal is k=20 -> executes at dBars[21].firstM5Time (Monday 00:30 broker after 30m missing bars!)
+  assert.equal(firstExecTime, dBars[21].firstM5Time);
+  const expectedMonExec = daySpecs[21].dayStartUtc + 6 * STEP;
+  assert.equal(dBars[21].firstM5Time, expectedMonExec, 'Cross-weekend + missing-bar execution must land on first tradable M5 open');
+  assert.ok(entrySignals.has(expectedMonExec), 'Expected Long breakout entry on day 21 first tradable M5');
+  assert.equal(entrySignals.get(expectedMonExec).side, 1);
+
+  // 2. Verify NO entry signals before k=20 (strict 20-bar warmup)
+  for (const [t] of entrySignals) {
+    assert.ok(t >= firstExecTime, `Found premature D1 entry signal before 20-bar warmup at ${t}`);
+  }
+
+  // 3. Verify 10d exit channel excludes signal bar itself:
+  // Day 26 closed at 105.0 (equal to its own Low[26]=105.0, but above min(Low[16..25])=99.0) -> must NOT fire closeLong on day 27!
+  assert.ok(!exitSignals.get(dBars[27].firstM5Time)?.closeLong, 'Day 26 pullback inside prior 10d low must not trigger exit');
+  // Day 30 closed at 99.5 < min(Low[20..29])=100.0 -> MUST fire closeLong on day 31 open!
+  assert.equal(exitSignals.get(dBars[31].firstM5Time)?.closeLong, true, 'Day 30 close below prior 10d low must trigger exit on day 31 open');
+
+  // 4. Simulate with rr=0 (no fixed TP cap) and verify trade runs past +5 ATR and exits via 10日通道出場 on day 31 open
+  const combo = {
+    symbol: 'BRUSD',
+    pair: 'XBR/USD',
+    strategies: ['D1_donchian20_10'],
+    stratName: 'D1 20/10 趨勢突破',
+    rr: 0,
+    digits: 3,
+    maxHoldMin: 0,
+    customSignals: entrySignals,
+    customExitSignals: exitSignals,
+  };
+  const simP = {
+    ...DEFAULT_PARAMS,
+    capital: 3000,
+    accountType: 'cent', // 0.0001 diagnostic lot
+    riskPct: 1.0,
+    maxTotalOpenRiskPct: 1.0,
+    maxOpenPos: 1,
+    maxLot: 0.10,
+    feePer01: 0.60,
+    slipBps: 2,
+    wfEnable: false,
+    brokerRolloverMode: 'us_dst',
+    brokerRolloverUtcHour: 22,
+  };
+  const res = simulatePortfolio([combo], simP, {
+    rawBarsBySymbol: new Map([['BRUSD', m5Bars]]),
+    windowStart: dBars[21].firstM5Time,
+    end: m5Bars.at(-1)[0] + STEP,
+  });
+  assert.equal(res.trades.length, 1, 'Expected exactly 1 D1 trend trade');
+  const tr = res.trades[0];
+  assert.equal(tr.entryTime, expectedMonExec);
+  assert.equal(tr.exitTime, dBars[31].firstM5Time);
+  assert.equal(tr.reason, '10日通道出場');
+  assert.equal(tr.exitPhase, 'open');
+  assert.ok(Math.abs((tr.grossUsd - tr.commUsd - tr.slipUsd + tr.swapUsd) - tr.netUsd) < 1e-9, '4-part cost breakdown must reconcile exactly');
+  assert.equal(res.signalReconciled, true);
+
+  // 5. Prefix-invariance check at cutoff day 26
+  const cutIdx = dBars[26].firstM5Idx + 10;
+  const pref = buildD1DonchianSignals(m5Bars.slice(0, cutIdx), 'us_dst');
+  assert.ok(pref.entrySignals.has(expectedMonExec), 'Prefix run must produce identical entry signal on day 21');
+  assert.ok(Math.abs(pref.entrySignals.get(expectedMonExec).stop - entrySignals.get(expectedMonExec).stop) < 1e-9);
+
+  console.log('✅ Test 13 PASS (D1 20/10 Warmup, Cross-Weekend/Missing-Bar Open, 10d Exit Exclusion & 4-Part Costs):', {
+    d1Bars: dBars.length,
+    entryReason: tr.stratName,
+    exitReason: tr.reason,
+    lots: tr.lots,
+    grossUsd: tr.grossUsd.toFixed(2),
+    commUsd: tr.commUsd.toFixed(2),
+    slipUsd: tr.slipUsd.toFixed(2),
+    netUsd: tr.netUsd.toFixed(2),
+  });
+}
+
 test1000uDrawdownAcceptance();
 testMidnightOpenExitCausality();
 testPrefixInvariance();
@@ -1019,4 +1153,5 @@ testPctCurrentSwapAndPreRolloverFlatten();
 testPctCurrentMultiRolloverDistinctPrices();
 testOrbDstAndCausalPrefixInvariance();
 testUsdJpyConversionGapAndUsDstRollover();
+testD1TrendWarmupWeekendMissingBarAndExitExclusion();
 console.log('\n🎉 ALL AUDIT ENGINE ACCEPTANCE TESTS PASSED!');

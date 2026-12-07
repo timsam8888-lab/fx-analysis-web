@@ -740,6 +740,9 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
       holdMin,
       overnights,
       swapDays,
+      grossUsd,
+      commUsd,
+      slipUsd,
       swapUsd,
       reason,
       plannedRiskUsd: pos.plannedRiskUsd,
@@ -770,13 +773,21 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     if (pos.side > 0 ? open <= pos.sl : open >= pos.sl) {
       exitPrice = open;
       reason = '停損 SL (跳空)';
-    } else if (pos.side > 0 ? open >= pos.tp : open <= pos.tp) {
+    } else if (pos.tp != null && (pos.side > 0 ? open >= pos.tp : open <= pos.tp)) {
       exitPrice = pos.tp;
       reason = '止盈 TP';
-    } else if (pos.maxHoldTime > 0 && t >= pos.maxHoldTime) {
+    }
+    if (exitPrice == null && pos.customExitSignals) {
+      const ex = pos.customExitSignals.get(t);
+      if (ex && ((pos.side > 0 && ex.closeLong) || (pos.side < 0 && ex.closeShort))) {
+        exitPrice = open;
+        reason = ex.reason || '動態通道出場';
+      }
+    }
+    if (exitPrice == null && pos.maxHoldTime > 0 && t >= pos.maxHoldTime) {
       exitPrice = open;
       reason = `${Math.round((pos.maxHoldMin ?? p.maxHoldMin) / 60)}h 時間平倉`;
-    } else if (flattenBeforeRolloverMin > 0 && isInPreRolloverWindow(t, rolloverUtcHour, flattenBeforeRolloverMin, rolloverMode)) {
+    } else if (exitPrice == null && flattenBeforeRolloverMin > 0 && isInPreRolloverWindow(t, rolloverUtcHour, flattenBeforeRolloverMin, rolloverMode)) {
       exitPrice = open;
       reason = '日切前平倉';
     }
@@ -796,7 +807,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     if (pos.side > 0 ? low <= pos.sl : high >= pos.sl) {
       exitPrice = pos.sl;
       reason = '停損 SL';
-    } else if (pos.side > 0 ? high >= pos.tp : low <= pos.tp) {
+    } else if (pos.tp != null && (pos.side > 0 ? high >= pos.tp : low <= pos.tp)) {
       exitPrice = pos.tp;
       reason = '止盈 TP';
     }
@@ -1099,7 +1110,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
         }
       }
 
-      const tp = entryPrice + sig.side * riskDist * combo.rr;
+      const tp = combo.rr > 0 ? entryPrice + sig.side * riskDist * combo.rr : null;
       const comboMaxHoldMin = combo.maxHoldMin ?? p.maxHoldMin;
 
       openPositions.push({
@@ -1122,6 +1133,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
         maxHoldTime: comboMaxHoldMin > 0 ? t + comboMaxHoldMin * 60 : 0,
         plannedRiskUsd,
         estSlRiskUsd,
+        customExitSignals: combo.customExitSignals || null,
         lastPrice: entryPrice, // Strictly starts at actual entry price (no look-ahead to bar close)
       });
     }
