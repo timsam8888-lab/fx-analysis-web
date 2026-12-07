@@ -31,8 +31,8 @@ import { getLocalClock } from './analyze-orb-study.mjs';
 export const INDEX_SYMBOLS = ['SPXUSD', 'NASUSD'];
 
 export const INDEX_SPECS = {
-  SPXUSD: { pair: 'SPX/USD', digits: 2, openMin: 9 * 60 + 30, ctrlMin: 13 * 60 + 30 },
-  NASUSD: { pair: 'NAS/USD', digits: 1, openMin: 9 * 60 + 30, ctrlMin: 13 * 60 + 30 },
+  SPXUSD: { pair: 'SPX/USD', digits: 2, openMin: 9 * 60 + 30, ctrlMin: 13 * 60 + 30, minStopDist: 0.50 }, // 50 pts * 0.01
+  NASUSD: { pair: 'NAS/USD', digits: 1, openMin: 9 * 60 + 30, ctrlMin: 13 * 60 + 30, minStopDist: 5.0 },  // 50 pts * 0.1
 };
 
 const FILE_PATTERNS = {
@@ -94,7 +94,7 @@ function loadIndexBars(csvDir, offsetMode) {
  * - `entryWindowMin`: 90 for fair control (<= 11:30 / <= 15:30 NY), 180 for causal exec sim
  * - `allowedDaysSet`: optional Set<dateKey> for post-hoc common complete-day fair control
  */
-export function buildIndexOrbSignals(m5Bars, rangeStartMin, entryWindowMin, stratId, stratName, allowedDaysSet = null) {
+export function buildIndexOrbSignals(m5Bars, rangeStartMin, entryWindowMin, stratId, stratName, allowedDaysSet = null, minStopDist = 0, statsOut = null) {
   const signals = new Map();
   const rangeEndMin = rangeStartMin + 30;
   const maxEntryMin = rangeEndMin + entryWindowMin; // inclusive! e.g. 11:30 NY (690) or 15:30 NY (930)
@@ -131,6 +131,12 @@ export function buildIndexOrbSignals(m5Bars, rangeStartMin, entryWindowMin, stra
 
     const entryOpen = nextBar[1];
     const stop = side > 0 ? dayState.rangeLow : dayState.rangeHigh;
+    const stopDist = Math.abs(entryOpen - stop);
+    if (minStopDist > 0 && stopDist < minStopDist - 1e-9) {
+      if (statsOut) statsOut.stopLevelSkips = (statsOut.stopLevelSkips || 0) + 1;
+      dayState.fired = true;
+      continue;
+    }
     if ((side > 0 && stop < entryOpen) || (side < 0 && stop > entryOpen)) {
       signals.set(nextT, {
         id: stratId,
@@ -253,18 +259,29 @@ export function runIndexOrbStudy(barsBySym, opts) {
     }
   }
 
-  // Post-hoc common complete-day audit
-  console.log(`\n### 二、事後共同完整交易日篩選檢核（僅用於主對照）\n`);
-  const validBySym = new Map();
-  for (const sym of INDEX_SYMBOLS) {
-    const aud = auditCommonCompleteDays(barsBySym.get(sym));
-    validBySym.set(sym, aud.validDays);
-    console.log(`- \`${sym}\`：總交易日 ${aud.totalDays} 天｜完整日 **${aud.validDays.size} 天**｜剔除 **${aud.excluded.length} 天**（前 5 筆：${aud.excluded.slice(0, 5).map(e => `${e.dateKey}[${e.reason}]`).join('、') || '無'}）`);
+  // Post-hoc common complete-day audit per timezone (us_dst & fixed_utc2)
+  const barsByOffset = new Map([
+    ['us_dst', barsBySym],
+    ['fixed_utc2', loadIndexBars(opts.csvDir, 'fixed_utc2')],
+  ]);
+  const validByOffset = new Map();
+  console.log(`\n### 二、各時區事後共同完整交易日篩選檢核（僅用於主對照，完整列出剔除日）\n`);
+  for (const offsetMode of ['us_dst', 'fixed_utc2']) {
+    const bMap = barsByOffset.get(offsetMode);
+    const vSym = new Map();
+    console.log(`#### 時區情境：\`${offsetMode}\``);
+    for (const sym of INDEX_SYMBOLS) {
+      const aud = auditCommonCompleteDays(bMap.get(sym));
+      vSym.set(sym, aud.validDays);
+      console.log(`- \`${sym}\`：總交易日 ${aud.totalDays} 天｜完整日 **${aud.validDays.size} 天**｜剔除 **${aud.excluded.length} 天**：${aud.excluded.map(e => `${e.dateKey}[${e.reason}]`).join('、') || '無'}`);
+    }
+    validByOffset.set(offsetMode, vSym);
   }
 
   let reconcileTotal = 0, reconcileFail = 0;
   const runMatrix = (offsetMode, commPerLot) => {
-    const barsCache = offsetMode === 'us_dst' ? barsBySym : loadIndexBars(opts.csvDir, 'fixed_utc2');
+    const barsCache = barsByOffset.get(offsetMode);
+    const validBySym = validByOffset.get(offsetMode);
     const runSim = (combos, days, riskPct, maxPos, useFlatten, wStart, wEnd) => {
       const res = simulatePortfolio(combos, {
         days: Math.ceil(days),
@@ -298,14 +315,16 @@ export function runIndexOrbStudy(barsBySym, opts) {
     };
 
     console.log(`\n---\n### 情境：${offsetMode} × 來回佣金 ${commPerLot} USD/手\n`);
-    console.log(`| 類別 | 配置 | 連續報酬 / DD | 年化 / Calmar | 最差 7/30/90d | 筆數 (成本前/後均R) | 毛 / 佣 / 滑 / 息 / 淨損益 | 跨夜筆數 |`);
-    console.log(`|---|---|---:|---:|---:|---:|---|---:|`);
+    console.log(`| 類別 | 配置 | 連續報酬 / DD | 年化 / Calmar | 最差 7/30/90d | 筆數 (0.01手跳 / <50點跳) | 成本前/後均R | 毛 / 佣 / 滑 / 息 / 淨損益 | 跨夜筆數 |`);
+    console.log(`|---|---|---:|---:|---:|---:|---:|---|---:|`);
 
+    const anomalyRows = [];
     for (const [modeLbl, entryWin, holdMin, usePostHoc, useFlat] of [
       ['公平對照(90m/75m)', 90, 75, true, false],
       ['因果模擬(3h/6h)', 180, 360, false, true],
     ]) {
       for (const [grpLbl, isOpen] of [['09:30 開盤', true], ['13:30 對照', false]]) {
+        const stopStats = { stopLevelSkips: 0 };
         const combos = INDEX_SYMBOLS.map(sym => {
           const sp = INDEX_SPECS[sym];
           const min = isOpen ? sp.openMin : sp.ctrlMin;
@@ -319,16 +338,41 @@ export function runIndexOrbStudy(barsBySym, opts) {
             rr: 2.0,
             digits: sp.digits,
             maxHoldMin: holdMin,
-            customSignals: buildIndexOrbSignals(barsCache.get(sym), min, entryWin, 'index_orb', grpLbl, allowed),
+            customSignals: buildIndexOrbSignals(barsCache.get(sym), min, entryWin, 'index_orb', grpLbl, allowed, sp.minStopDist, stopStats),
           };
         });
         const res = runSim(combos, contDays, 0.5, 2, useFlat, contStart, contEnd);
         const cs = summarizeCosts(res.trades);
+        const minLotSkips = (res.skips || []).filter(s => s.category === '最小手數風險超標').length;
         const ann = (1 + res.returnPct / 100) > 0 ? (Math.pow(1 + res.returnPct / 100, 365 / contDays) - 1) * 100 : -100;
         const cal = res.maxDdPct > 0 ? ann / res.maxDdPct : 0;
         console.log(
-          `| ${modeLbl} | ${grpLbl} (0.5%×2) | ${fmtPct(res.returnPct)} / ${fmtDd(res.maxDdPct)} | ${fmtPct(ann, 1)} / ${cal.toFixed(2)} | ${fmtRoll(res)} | ${cs.n} (${fmtR(cs.preAvgR)}/${fmtR(cs.postAvgR)}) | ${fmtUsd(cs.gross)} / -${cs.comm.toFixed(2)}u / -${cs.slip.toFixed(2)}u / ${fmtUsd(cs.swap)} / ${fmtUsd(cs.net)} | ${cs.overnights} |`
+          `| ${modeLbl} | ${grpLbl} (0.5%×2) | ${fmtPct(res.returnPct)} / ${fmtDd(res.maxDdPct)} | ${fmtPct(ann, 1)} / ${cal.toFixed(2)} | ${fmtRoll(res)} | ${cs.n} (${minLotSkips} / ${stopStats.stopLevelSkips}) | ${fmtR(cs.preAvgR)}/${fmtR(cs.postAvgR)} | ${fmtUsd(cs.gross)} / -${cs.comm.toFixed(2)}u / -${cs.slip.toFixed(2)}u / ${fmtUsd(cs.swap)} / ${fmtUsd(cs.net)} | ${cs.overnights} |`
         );
+        for (const tr of res.trades) {
+          const schedExit = tr.entryTime + holdMin * 60;
+          if ((tr.overnights || 0) > 0 || tr.exitTime > schedExit) {
+            anomalyRows.push({
+              tag: `${modeLbl}·${grpLbl}`,
+              sym: tr.symbol,
+              entryTw: fmtTw(tr.entryTime),
+              schedTw: fmtTw(schedExit),
+              actualTw: fmtTw(tr.exitTime),
+              reason: tr.reason,
+              overnights: tr.overnights || 0,
+              swapUsd: tr.swapUsd || 0,
+            });
+          }
+        }
+      }
+    }
+
+    if (anomalyRows.length) {
+      console.log(`\n#### 逐筆異常出場／跨夜明細（${offsetMode} × ${commPerLot}u，共 ${anomalyRows.length} 筆）\n`);
+      console.log(`| 類別 | 商品 | 實際進場 | 預定最晚出場 | 實際出場 | 出場原因 | 跨夜數 | 隔夜費 |`);
+      console.log(`|---|---|---|---|---|---|---:|---:|`);
+      for (const a of anomalyRows) {
+        console.log(`| ${a.tag} | \`${a.sym}\` | ${a.entryTw} | ${a.schedTw} | ${a.actualTw} | ${a.reason} | ${a.overnights} | ${fmtUsd(a.swapUsd)} |`);
       }
     }
   };
