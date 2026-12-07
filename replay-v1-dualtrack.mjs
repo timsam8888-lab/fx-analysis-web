@@ -1,3 +1,5 @@
+import { latestCompletedPrices, replayHistoryLabel, replayStrategyBars } from './replay-csv-history.mjs?v=1';
+
 // Clean-Slate v1.3 Dual-Track Automated Strategy Simulator for replay.html
 // Implements ECC Frozen Spec v1 (CP-02) + LLM Council #2 Governance (CP-05) + Codex Audit Spec (CP-08):
 // - Shared chronological Mark-to-Market (M2M) equity path between chart and 15% halt breaker
@@ -47,6 +49,7 @@ const ENGINE_BY_ID = Object.fromEntries(V1_ENGINES.map(e => [e.id, e]));
 
 let swapSpecs = { ...FALLBACK_SWAPS };
 let getBarsFn = () => new Map();
+let getHigherBars = () => new Map();
 let initialized = false;
 
 const v1State = {
@@ -115,25 +118,6 @@ export function evaluateUsdJpyInclusion({
 // =====================================================================
 // Core Indicators & Cost Helpers
 // =====================================================================
-function resampleM5(rows, tfSec) {
-  const buckets = new Map();
-  for (let i = 0; i < rows.length; i++) {
-    const r = rows[i];
-    const t = r[0], o = r[1], h = r[2], l = r[3], c = r[4], v = r[5] || 0;
-    if (!Number.isFinite(t) || !(o > 0) || h < l) continue;
-    const key = Math.floor(t / tfSec) * tfSec;
-    const cur = buckets.get(key);
-    if (!cur) buckets.set(key, { t: key, o, h, l, c, v });
-    else {
-      if (h > cur.h) cur.h = h;
-      if (l < cur.l) cur.l = l;
-      cur.c = c;
-      cur.v += v;
-    }
-  }
-  return [...buckets.values()].sort((a, b) => a.t - b.t);
-}
-
 function calcEMA(bars, period) {
   const out = new Array(bars.length).fill(NaN);
   const k = 2 / (period + 1);
@@ -255,9 +239,8 @@ function scaleTradeByLots(tr, newLots) {
 // =====================================================================
 // Single Engine Signal & Trade Generator (includes Gap-Past-SL tracking)
 // =====================================================================
-export function simulateV1Engine(cfg, m5Rows, capital = 3000) {
-  if (!m5Rows || m5Rows.length < 200) return [];
-  const bars = resampleM5(m5Rows, cfg.tfSec);
+export function simulateV1Engine(cfg, m5Rows, capital = 3000, imports) {
+  const bars = replayStrategyBars(m5Rows, cfg.tfSec, imports);
   if (bars.length < 60) return [];
 
   const spec = swapSpecs[cfg.symbol] || FALLBACK_SWAPS[cfg.symbol];
@@ -267,6 +250,7 @@ export function simulateV1Engine(cfg, m5Rows, capital = 3000) {
   const ema20 = calcEMA(bars, 20);
   const ema50 = calcEMA(bars, 50);
   const midTs = bars[Math.floor(bars.length / 2)].t;
+  const usesHigherBars = [...(imports?.keys() || [])].some(seconds => seconds <= cfg.tfSec);
 
   let pos = null;
   const trades = [];
@@ -274,6 +258,7 @@ export function simulateV1Engine(cfg, m5Rows, capital = 3000) {
 
   for (let i = 52; i < bars.length - 1; i++) {
     const b = bars[i], nextB = bars[i + 1];
+    const nextEntryTs = usesHigherBars ? nextB.openAt : nextB.t;
     const d = new Date(b.t * 1000);
     const dayKey = Math.floor(b.t / 86400);
     const hour = d.getUTCHours();
@@ -337,17 +322,24 @@ export function simulateV1Engine(cfg, m5Rows, capital = 3000) {
       }
       if (!exitPx && flatReason) { exitPx = b.c; exitReason = flatReason; }
       if (exitPx !== null) {
+        // Exit information from a higher-period candle becomes available at its close.
+        let exitTs = b.t;
+        if (usesHigherBars) {
+          if (exitReason === 'DC10出場') exitTs = nextEntryTs;
+          else if (exitReason.includes('跳空')) exitTs = b.openAt;
+          else exitTs += cfg.tfSec;
+        }
         const gross = (exitPx - pos.entry) * pos.side * spec.contractSize * pos.lots;
         const spreadCost = spread * spec.contractSize * pos.lots;
         const commCost = commPerLot * pos.lots;
-        const swapUsd = calcSwapUsd(cfg.symbol, pos.side, pos.lots, pos.entryTs, b.t, (pos.entry + exitPx) / 2);
+        const swapUsd = calcSwapUsd(cfg.symbol, pos.side, pos.lots, pos.entryTs, exitTs, (pos.entry + exitPx) / 2);
         const net = gross - spreadCost - commCost + swapUsd;
         trades.push({
           engineId: cfg.id,
           symbol: cfg.symbol,
           label: cfg.label,
           entryTs: pos.entryTs,
-          exitTs: b.t,
+          exitTs,
           side: pos.side,
           lots: pos.lots,
           slDist: pos.initRisk,
@@ -369,7 +361,7 @@ export function simulateV1Engine(cfg, m5Rows, capital = 3000) {
     }
 
     if (!Number.isFinite(atr[i]) || !Number.isFinite(ema50[i])) continue;
-    if (isFlatTime(cfg.symbol, nextB.t, cfg.intradayOnly)) continue;
+    if (isFlatTime(cfg.symbol, nextEntryTs, cfg.intradayOnly)) continue;
     if (cfg.intradayOnly && hour >= 19) continue;
 
     let signal = 0, slDist = 1.5 * atr[i], tpMult = 2.0;
@@ -415,18 +407,18 @@ export function simulateV1Engine(cfg, m5Rows, capital = 3000) {
     const sl = signal > 0 ? entry - slDist : entry + slDist;
     const tp = tpMult > 0 ? (signal > 0 ? entry + slDist * tpMult : entry - slDist * tpMult) : null;
     pos = {
-      side: signal, entry, entryTs: nextB.t, sl, tp, lots,
+      side: signal, entry, entryTs: nextEntryTs, sl, tp, lots,
       initRisk: slDist, riskPerLotWithCost, riskUsd: lots * riskPerLotWithCost,
     };
   }
   return trades;
 }
 
-export function auditSoloEngines(rawBarsBySymbol, capital = 3000) {
+export function auditSoloEngines(rawBarsBySymbol, capital = 3000, higherBars) {
   const map = new Map();
   for (const cfg of V1_ENGINES) {
     const rows = rawBarsBySymbol.get(cfg.symbol);
-    const trades = rows && rows.length ? simulateV1Engine(cfg, rows, capital) : [];
+    const trades = simulateV1Engine(cfg, rows, capital, higherBars?.get(cfg.symbol));
     let net = 0, isN = 0, oosN = 0, swap = 0, wins = 0, gp = 0, gl = 0, gapLoss = 0;
     let eq = capital, peak = capital, maxDd = 0;
     for (const t of trades) {
@@ -493,7 +485,10 @@ export function simulatePortfolioTrades(rawTrades, rawBarsBySymbol, opts = {}) {
 
   const getBarPrices = (symbol, ts) => {
     if (markPriceFn) return markPriceFn(symbol, ts);
-    const bar = findLatestBarAtOrBefore(rawBarsBySymbol?.get(symbol), ts);
+    const m5Rows = rawBarsBySymbol?.get(symbol);
+    const imports = opts.higherBars?.get(symbol);
+    if (imports?.size) return latestCompletedPrices(m5Rows, imports, ts);
+    const bar = findLatestBarAtOrBefore(m5Rows, ts);
     if (!bar) return null;
     return { close: bar[4], high: bar[2], low: bar[3] };
   };
@@ -506,7 +501,9 @@ export function simulatePortfolioTrades(rawTrades, rawBarsBySymbol, opts = {}) {
       const spec = swapSpecs[pos.symbol] || FALLBACK_SWAPS[pos.symbol];
       const spread = TYPICAL_SPREAD[pos.symbol] ?? 0.04;
       const commPerLot = spec.commissionUsdPerLot ?? spec.commissionAssumptionUsdPerLot ?? 6;
-      const markPx = stressWorst ? (pos.side > 0 ? pxObj.low : pxObj.high) : pxObj.close;
+      const markPx = pxObj.knownAt <= pos.entryTs
+        ? pos.entry
+        : stressWorst ? (pos.side > 0 ? pxObj.low : pxObj.high) : pxObj.close;
       const gross = (markPx - pos.entry) * pos.side * spec.contractSize * pos.lots;
       const estCost = (spread * spec.contractSize + commPerLot) * pos.lots;
       total += gross - estCost;
@@ -666,7 +663,7 @@ export function simulatePortfolioTrades(rawTrades, rawBarsBySymbol, opts = {}) {
 export function simulateV1Portfolio(rawBarsBySymbol, opts = {}) {
   const capital = Number(opts.capital) > 0 ? Number(opts.capital) : 3000;
   const enabled = opts.enabled || new Set(V1_ENGINES.filter(e => e.defaultOn).map(e => e.id));
-  const soloMap = opts.soloStats || auditSoloEngines(rawBarsBySymbol, capital);
+  const soloMap = opts.soloStats || auditSoloEngines(rawBarsBySymbol, capital, opts.higherBars);
 
   const rawTrades = [];
   for (const cfg of V1_ENGINES) {
@@ -716,10 +713,7 @@ function renderV1UI() {
 
   const barsMap = getBarsFn();
   const spans = ['XAUUSD', 'BRUSD', 'BTCUSD', 'XTIUSD'].map(s => {
-    const arr = barsMap.get(s) || [];
-    if (!arr.length) return `${s}:無`;
-    const days = Math.max(1, Math.round((arr[arr.length - 1][0] - arr[0][0]) / 86400));
-    return `${s}:${days}天`;
+    return `${s}:${replayHistoryLabel(barsMap.get(s), getHigherBars().get(s)) || '無'}`;
   });
   const qualifiedCount = [...sim.soloMap.values()].filter(s => s.qualified).length;
   const spanEl = document.getElementById('v1-data-span');
@@ -920,7 +914,8 @@ export function refreshV1DualTrack(autoSelectWhitelist = false) {
   const barsMap = getBarsFn();
   if (!barsMap || !barsMap.size) return;
 
-  const soloStats = auditSoloEngines(barsMap, v1State.capital);
+  const higherBars = getHigherBars();
+  const soloStats = auditSoloEngines(barsMap, v1State.capital, higherBars);
   v1State.soloStats = soloStats;
 
   if (autoSelectWhitelist) {
@@ -941,12 +936,14 @@ export function refreshV1DualTrack(autoSelectWhitelist = false) {
     useGlobalHalt: v1State.useGlobalHalt,
     window: v1State.window,
     soloStats,
+    higherBars,
   });
   renderV1UI();
 }
 
-export function initV1DualTrack(getRawBarsFn) {
+export function initV1DualTrack(getRawBarsFn, getHigherBarsFn = () => new Map()) {
   getBarsFn = getRawBarsFn;
+  getHigherBars = getHigherBarsFn;
   if (initialized) return;
   const section = document.getElementById('v1-dualtrack-section');
   if (!section) return;

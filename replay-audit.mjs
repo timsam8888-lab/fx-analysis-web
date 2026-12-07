@@ -1,20 +1,20 @@
 import { DAY, STEP, normalizeRows } from './replay-audit-engine.mjs?v=20261206eng6';
 import { readRecentReplayIndex, readRecentReplayRange } from './replay-recent.mjs?v=1';
-import { initV1DualTrack, refreshV1DualTrack, V1_ENGINES } from './replay-v1-dualtrack.mjs?v=20261206v3';
-import { initFxV1 } from './replay-fx-v1.mjs?v=20261206fx1';
+import { initV1DualTrack, refreshV1DualTrack, V1_ENGINES } from './replay-v1-dualtrack.mjs?v=20261207csv1';
+import { initFxV1, refreshFxV1, FX_SYMBOLS } from './replay-fx-v1.mjs?v=20261207csv1';
+import { CSV_PERIODS, parseReplayCsv, replayHistoryLabel } from './replay-csv-history.mjs?v=1';
 
 const $ = id => document.getElementById(id);
-const whitelistSymbols = [...new Set(V1_ENGINES.map(engine => engine.symbol))];
 const archiveBars = new Map();
-const rawBars = new Map();
-let importedBars = new Map();
+const whitelist = {
+  id: 'v1-csv-import', symbols: [...new Set(V1_ENGINES.map(engine => engine.symbol))],
+  slotPrefix: 'slot-status-', raw: new Map(), higher: new Map(), refresh: refreshV1DualTrack,
+};
+const fx = {
+  id: 'fx-csv-import', symbols: FX_SYMBOLS,
+  slotPrefix: 'fx-slot-', raw: new Map(), higher: new Map(), refresh: refreshFxV1,
+};
 
-function setStatus(text, mode = 'ok') {
-  $('status-text').textContent = text;
-  $('status-dot').className = mode === 'ok' ? 'status-dot' : `status-dot ${mode}`;
-}
-
-// Keep the existing database and keys so prior CSV uploads are still available.
 const IDB_NAME = 'fx_audit_mt5_bars_v1';
 const IDB_STORE = 'bars';
 
@@ -31,218 +31,164 @@ function openBarsDb() {
   });
 }
 
-async function loadSavedCustomBars() {
+// The existing M5 keys still work. Each other resolution has its own key.
+function storageKey(symbol, period) {
+  return period === 'M5' ? symbol : `${symbol}:${period}`;
+}
+
+async function loadSavedBars() {
   try {
     const db = await openBarsDb();
-    return await new Promise(resolve => {
-      const tx = db.transaction(IDB_STORE, 'readonly');
-      const store = tx.objectStore(IDB_STORE);
-      const out = new Map();
-      const req = store.openCursor();
-      req.onsuccess = () => {
-        const cur = req.result;
-        if (cur) {
-          if (Array.isArray(cur.value) && cur.value.length) out.set(String(cur.key), cur.value);
-          cur.continue();
-        } else {
-          resolve(out);
-        }
+    return await new Promise((resolve, reject) => {
+      const store = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE);
+      const bars = new Map();
+      const request = store.openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return resolve(bars);
+        if (Array.isArray(cursor.value) && cursor.value.length) bars.set(cursor.key, cursor.value);
+        cursor.continue();
       };
-      req.onerror = () => resolve(out);
-    });
+      request.onerror = () => reject(request.error);
+    }).finally(() => db.close());
   } catch {
     return new Map();
   }
 }
 
-async function saveCustomBarsSymbol(symbol, rows) {
+async function updateSavedBars(update) {
+  const db = await openBarsDb();
   try {
-    const db = await openBarsDb();
     await new Promise((resolve, reject) => {
       const tx = db.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).put(rows, symbol);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+      update(tx.objectStore(IDB_STORE));
     });
-  } catch {}
+  } finally {
+    db.close();
+  }
 }
 
-async function clearSavedCustomBars() {
-  try {
-    const db = await openBarsDb();
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      for (const symbol of whitelistSymbols) tx.objectStore(IDB_STORE).delete(symbol);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-  } catch {}
+let importedBars = new Map();
+
+function setStatus(group, text, mode = 'ok') {
+  const panel = $(group.id);
+  panel.querySelector('.csv-status').textContent = text;
+  const dot = panel.querySelector('.status-dot');
+  if (dot) dot.className = mode === 'ok' ? 'status-dot' : `status-dot ${mode}`;
 }
 
-function parseMt5BarsCsv(text, archiveUtcBars = []) {
-  const lines = text.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
-  if (lines.length < 2) return { rows: [], offsetHours: 0 };
-
-  const headerLine = lines[0];
-  const sep = headerLine.includes('\t') ? '\t' : (headerLine.includes(';') ? ';' : ',');
-  const headers = headerLine.split(sep).map(s => s.trim().replace(/[<>"']/g, '').toLowerCase());
-
-  const findCol = (...keys) => headers.findIndex(h => keys.some(k => h === k || h.includes(k)));
-  const iDate = findCol('date', '日期');
-  const iTime = findCol('time', '時間');
-  const iOpen = findCol('open', '開');
-  const iHigh = findCol('high', '高');
-  const iLow = findCol('low', '低');
-  const iClose = findCol('close', '收');
-  const iTick = findCol('tickvol', 'tick_volume', 'tick');
-  const iVol = headers.findIndex(h => h === 'vol' || h === 'volume' || h === '成交量');
-
-  const rawParsed = [];
-  const startLine = iOpen >= 0 ? 1 : 0;
-
-  for (let i = startLine; i < lines.length; i++) {
-    const line = lines[i].trim();
-    if (!line) continue;
-    const cols = line.split(sep).map(s => s.trim().replace(/^"|"$/g, ''));
-
-    let t = NaN;
-    if (iDate >= 0 && iTime >= 0 && iDate !== iTime) {
-      const d = (cols[iDate] || '').replace(/\./g, '-').replace(/\//g, '-');
-      const tm = cols[iTime] || '00:00:00';
-      t = Math.floor(Date.parse(`${d}T${tm.length === 5 ? tm + ':00' : tm}Z`) / 1000);
-    } else {
-      const stamp = (cols[iDate >= 0 ? iDate : (iTime >= 0 ? iTime : 0)] || '').replace(/\./g, '-').replace(/\//g, '-');
-      if (/^\d{10,13}$/.test(stamp)) {
-        const n = Number(stamp);
-        t = Math.floor(n > 1e12 ? n / 1000 : n);
-      } else {
-        t = Math.floor(Date.parse(stamp.includes('T') ? (stamp.endsWith('Z') ? stamp : stamp + 'Z') : stamp.replace(' ', 'T') + 'Z') / 1000);
-      }
+function refreshHistory(group) {
+  let hasImports = false;
+  for (const symbol of group.symbols) {
+    const localM5 = importedBars.get(symbol) || [];
+    const cloudM5 = archiveBars.get(symbol) || [];
+    // Cloud candles remain authoritative at overlapping M5 timestamps.
+    const m5 = group === whitelist ? normalizeRows([...localM5, ...cloudM5]) : localM5;
+    const higher = new Map();
+    for (const [period, seconds] of Object.entries(CSV_PERIODS)) {
+      if (seconds === STEP) continue;
+      const rows = importedBars.get(storageKey(symbol, period));
+      if (rows?.length) higher.set(seconds, rows);
     }
+    group.raw.set(symbol, m5);
+    if (higher.size) group.higher.set(symbol, higher);
+    else group.higher.delete(symbol);
 
-    const o = Number(cols[iOpen >= 0 ? iOpen : 1]);
-    const h = Number(cols[iHigh >= 0 ? iHigh : 2]);
-    const l = Number(cols[iLow >= 0 ? iLow : 3]);
-    const c = Number(cols[iClose >= 0 ? iClose : 4]);
-    const v1 = iVol >= 0 ? Number(cols[iVol]) : 0;
-    const v2 = iTick >= 0 ? Number(cols[iTick]) : 0;
-    const vol = (Number.isFinite(v1) && v1 > 0) ? v1 : ((Number.isFinite(v2) && v2 > 0) ? v2 : 0);
-
-    if (Number.isInteger(t) && t % STEP === 0 && [o, h, l, c].every(n => Number.isFinite(n) && n > 0) &&
-        h >= Math.max(o, c) && l <= Math.min(o, c)) {
-      rawParsed.push([t, o, h, l, c, vol]);
-    }
+    const hasLocal = localM5.length > 0 || higher.size > 0;
+    hasImports ||= hasLocal;
+    const slot = $(group.slotPrefix + symbol);
+    const localLabel = replayHistoryLabel(localM5, higher);
+    const cloudLabel = group === whitelist && !localM5.length ? replayHistoryLabel(cloudM5) : '';
+    slot.textContent = localLabel || cloudLabel
+      ? `(${[localLabel, cloudLabel && `雲端 ${cloudLabel}`].filter(Boolean).join(' · ')})`
+      : '(未匯入)';
+    slot.className = hasLocal ? 'pos' : 'muted';
   }
-
-  if (!rawParsed.length) return { rows: [], offsetHours: 0 };
-
-  // Auto-detect broker server UTC offset by comparing overlapping close prices with archiveUtcBars
-  let bestOffsetHours = 0;
-  if (archiveUtcBars.length) {
-    const archiveMap = new Map(archiveUtcBars.map(b => [b[0], b[4]]));
-    let bestScore = Infinity;
-    for (const offsetH of [0, 2, 3, 1, -2, -3, -4, -5, 8]) {
-      const shift = offsetH * 3600;
-      let matched = 0;
-      let errSum = 0;
-      const step = Math.max(1, Math.floor(rawParsed.length / 400));
-      for (let i = 0; i < rawParsed.length; i += step) {
-        const [t, , , , c] = rawParsed[i];
-        const ref = archiveMap.get(t - shift);
-        if (ref != null) {
-          matched++;
-          errSum += Math.abs(c - ref) / ref;
-        }
-      }
-      if (matched >= 10) {
-        const avgErr = errSum / matched;
-        if (avgErr < bestScore) {
-          bestScore = avgErr;
-          bestOffsetHours = offsetH;
-        }
-      }
-    }
-  }
-
-  const shiftSec = bestOffsetHours * 3600;
-  const aligned = shiftSec === 0
-    ? rawParsed
-    : rawParsed.map(([t, o, h, l, c, v]) => [t - shiftSec, o, h, l, c, v]);
-
-  return { rows: aligned, offsetHours: bestOffsetHours };
-}
-
-function refreshWhitelist() {
-  for (const symbol of whitelistSymbols) {
-    const imported = importedBars.get(symbol) ?? [];
-    const archived = archiveBars.get(symbol) ?? [];
-    // The cloud archive remains authoritative where candle timestamps overlap.
-    const byTime = new Map([...imported, ...archived].map(row => [row[0], row]));
-    const rows = normalizeRows([...byTime.values()]);
-    rawBars.set(symbol, rows);
-
-    const slot = $(`slot-status-${symbol}`);
-    const days = rows.length ? Math.round((rows.at(-1)[0] - rows[0][0]) / DAY) : 0;
-    slot.textContent = imported.length ? `✅ 已匯入 (${days}天)` : rows.length ? `(雲端 ${days}天)` : '(無資料)';
-    slot.className = imported.length ? 'pos' : 'muted';
-  }
-  const importedCount = whitelistSymbols.filter(symbol => importedBars.get(symbol)?.length).length;
-  const clearButton = $('btn-clear-mt5-bars');
-  clearButton.hidden = importedCount === 0;
-  clearButton.textContent = `清除匯入 K 線 (${importedCount})`;
-  refreshV1DualTrack();
+  $(group.id).querySelector('.csv-clear').hidden = !hasImports;
+  group.refresh();
 }
 
 async function loadArchive() {
   try {
     const index = await readRecentReplayIndex();
-    const ends = whitelistSymbols.map(symbol => index.coverage?.[symbol]?.[1]).filter(Number.isFinite);
+    const ends = whitelist.symbols.map(symbol => index.coverage?.[symbol]?.[1]).filter(Number.isFinite);
     if (!ends.length) throw new Error('找不到 5 分 K 歷史存檔索引');
 
     const latestCommon = Math.min(...ends) + STEP;
     const blocks = await readRecentReplayRange(latestCommon - 122 * DAY, latestCommon, { strict: false });
-    for (const symbol of whitelistSymbols) {
+    for (const symbol of whitelist.symbols) {
       const rows = blocks.flatMap(block => block[symbol] ?? []);
       archiveBars.set(symbol, normalizeRows(rows, latestCommon));
     }
     if (![...archiveBars.values()].some(rows => rows.length)) throw new Error('雲端存檔沒有可用的 5 分 K');
-    setStatus('5 分 K 歷史資料已載入');
+    if ($(whitelist.id).querySelector('.csv-status').textContent.startsWith('正在讀取')) {
+      setStatus(whitelist, '雲端 M5 歷史資料已載入');
+    }
   } catch (err) {
-    setStatus(`雲端資料載入失敗：${err.message}，可上傳 MT5 CSV。`, 'err');
+    if ($(whitelist.id).querySelector('.csv-status').textContent.startsWith('正在讀取')) {
+      setStatus(whitelist, `雲端資料載入失敗：${err.message}，可上傳 MT5 CSV。`, 'err');
+    }
   }
-  refreshWhitelist();
+  refreshHistory(whitelist);
 }
 
-function wireWhitelistImports() {
-  document.querySelectorAll('.mt5-slot-input').forEach(input => {
-    input.addEventListener('change', async () => {
+function wireImports(group) {
+  const panel = $(group.id);
+  const periodSelect = panel.querySelector('.csv-period');
+  const timezoneSelect = panel.querySelector('.csv-offset');
+  let pending = Promise.resolve();
+
+  panel.querySelectorAll('input[type="file"][data-symbol]').forEach(input => {
+    input.addEventListener('change', () => {
       const file = input.files?.[0];
-      const symbol = input.dataset.symbol;
+      input.value = '';
       if (!file) return;
+      const { symbol } = input.dataset;
+      const period = periodSelect.value;
+      const zone = timezoneSelect.value;
+      const offset = zone === 'default'
+        ? (group === whitelist && period === 'M5' ? 'auto' : 2)
+        : zone === 'us_dst' ? zone : Number(zone);
 
-      setStatus(`正在解析 ${symbol}（${file.name}）…`, 'busy');
-      try {
-        const { rows, offsetHours } = parseMt5BarsCsv(await file.text(), archiveBars.get(symbol));
-        if (!rows.length) throw new Error('找不到有效的 5 分 K 資料');
-
-        const merged = normalizeRows([...(importedBars.get(symbol) ?? []), ...rows]);
-        importedBars.set(symbol, merged);
-        await saveCustomBarsSymbol(symbol, merged);
-        refreshWhitelist();
-        setStatus(`已匯入 ${symbol}：${merged.length} 根 5 分 K（修正時差 UTC${offsetHours >= 0 ? '+' : ''}${offsetHours}）`);
-      } catch (err) {
-        setStatus(`匯入失敗：${file.name} · ${err.message}`, 'err');
-      } finally {
-        input.value = '';
-      }
+      pending = pending.then(async () => {
+        setStatus(group, `正在解析 ${symbol} ${period}…`, 'busy');
+        try {
+          const { rows } = parseReplayCsv(await file.text(), {
+            period, offset, archive: archiveBars.get(symbol),
+          });
+          const key = storageKey(symbol, period);
+          const merged = normalizeRows([...(importedBars.get(key) || []), ...rows]);
+          let persisted = true;
+          try {
+            await updateSavedBars(store => store.put(merged, key));
+          } catch {
+            persisted = false;
+          }
+          importedBars.set(key, merged);
+          refreshHistory(group);
+          const detail = persisted ? '' : '（瀏覽器未儲存，本次可用）';
+          setStatus(group, `已匯入 ${symbol} ${period}：${merged.length} 根${detail}`);
+        } catch (err) {
+          setStatus(group, `匯入失敗：${file.name} · ${err.message}`, 'err');
+        }
+      });
     });
   });
 
-  $('btn-clear-mt5-bars').addEventListener('click', async () => {
-    for (const symbol of whitelistSymbols) importedBars.delete(symbol);
-    await clearSavedCustomBars();
-    refreshWhitelist();
-    setStatus('已清除白名單匯入的 5 分 K');
+  panel.querySelector('.csv-clear').addEventListener('click', () => {
+    pending = pending.then(async () => {
+      const keys = group.symbols.flatMap(symbol => Object.keys(CSV_PERIODS).map(period => storageKey(symbol, period)));
+      try {
+        await updateSavedBars(store => keys.forEach(key => store.delete(key)));
+        keys.forEach(key => importedBars.delete(key));
+        refreshHistory(group);
+        setStatus(group, '已清除本區匯入的 K 線');
+      } catch {
+        setStatus(group, '清除失敗：瀏覽器無法更新已儲存的 K 線', 'err');
+      }
+    });
   });
 }
 
@@ -263,9 +209,11 @@ $('theme-btn').addEventListener('click', () => {
   window.dispatchEvent(new Event('resize'));
 });
 
-initV1DualTrack(() => rawBars);
-initFxV1();
-importedBars = await loadSavedCustomBars();
-if (importedBars.size) refreshWhitelist();
-wireWhitelistImports();
+initV1DualTrack(() => whitelist.raw, () => whitelist.higher);
+initFxV1(fx.raw, fx.higher);
+importedBars = await loadSavedBars();
+for (const group of [whitelist, fx]) {
+  refreshHistory(group);
+  wireImports(group);
+}
 void loadArchive();

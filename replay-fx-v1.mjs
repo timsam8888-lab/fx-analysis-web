@@ -1,5 +1,5 @@
 // Clean-Slate FX-v1 Major FX & EURJPY Expansion Simulator (ECC FX-CP-01)
-// Isolated from XBR+BTC v1.3 core — lets user upload 1-2yr MT5 5m CSVs for 6 FX pairs:
+// Isolated from XBR+BTC v1.3 core — lets user upload multi-timeframe MT5 CSVs for 6 FX pairs:
 // USDJPY, EURUSD, AUDUSD, EURJPY (non-USD cross), USDCAD, USDCHF
 // Enforces:
 // - Exact USD pip-value conversion for USD-quote, JPY-quote, CAD/CHF-quote pairs
@@ -8,7 +8,7 @@
 // - 3 classic zero-overfit FX families: H4 Carry-Aligned Donchian20/10, H4 BB(20,2)+RSI(14) Mean-Reversion, M15 Zero-Swap ORB
 // - Shared chronological M2M equity path, 15% no-rebound halt, 3% daily breaker, Friday 20:55 UTC flat, gapExcessLossUsd
 
-import { normalizeRows, parseMt5Csv } from './replay-audit-engine.mjs?v=20261206eng6';
+import { replayHistoryLabel, replayStrategyBars } from './replay-csv-history.mjs?v=1';
 
 const FX_FALLBACK_SWAPS = {
   USDJPY: { mode: 'points_jpy', digits: 3, contractSize: 100000, commissionUsdPerLot: 6, longPoints: 5.328, shortPoints: -16.19, tripleSwapUtcDay: 3, verified: true },
@@ -55,7 +55,8 @@ export const FX_ENGINES = [
 const FX_ENGINE_BY_ID = Object.fromEntries(FX_ENGINES.map(e => [e.id, e]));
 
 let fxSwapSpecs = { ...FX_FALLBACK_SWAPS };
-const fxBarsBySymbol = new Map();
+let fxBarsBySymbol = new Map();
+let fxHigherBars = new Map();
 let fxInitialized = false;
 
 const fxState = {
@@ -109,24 +110,6 @@ function isNegativeCarry(symbol, side) {
   const spec = fxSwapSpecs[symbol] || FX_FALLBACK_SWAPS[symbol];
   if (spec.mode === 'points_jpy') return (side > 0 ? spec.longPoints : spec.shortPoints) < -2.0;
   return (side > 0 ? spec.longUsdPerLotDay : spec.shortUsdPerLotDay) < -2.0;
-}
-
-function resampleM5(rows, tfSec) {
-  const buckets = new Map();
-  for (let i = 0; i < rows.length; i++) {
-    const r = rows[i];
-    const t = r[0], o = r[1], h = r[2], l = r[3], c = r[4], v = r[5] || 0;
-    if (!Number.isFinite(t) || !(o > 0) || h < l) continue;
-    const key = Math.floor(t / tfSec) * tfSec;
-    const cur = buckets.get(key);
-    if (!cur) buckets.set(key, { t: key, o, h, l, c, v });
-    else {
-      if (h > cur.h) cur.h = h;
-      if (l < cur.l) cur.l = l;
-      cur.c = c; cur.v += v;
-    }
-  }
-  return [...buckets.values()].sort((a, b) => a.t - b.t);
 }
 
 function calcATR(bars, period = 14) {
@@ -200,9 +183,8 @@ function isFlatTimeFx(tsSec, intradayOnly) {
   return null;
 }
 
-export function simulateFxEngine(cfg, m5Rows, capital = 3000) {
-  if (!m5Rows || m5Rows.length < 200) return [];
-  const bars = resampleM5(m5Rows, cfg.tfSec);
+export function simulateFxEngine(cfg, m5Rows, capital = 3000, imports) {
+  const bars = replayStrategyBars(m5Rows, cfg.tfSec, imports);
   if (bars.length < 40) return [];
 
   const spec = fxSwapSpecs[cfg.symbol] || FX_FALLBACK_SWAPS[cfg.symbol];
@@ -213,6 +195,7 @@ export function simulateFxEngine(cfg, m5Rows, capital = 3000) {
   const sd20 = calcStdDev(bars, sma20, 20);
   const rsi14 = calcRSI(bars, 14);
   const midTs = bars[Math.floor(bars.length / 2)].t;
+  const usesHigherBars = [...(imports?.keys() || [])].some(seconds => seconds <= cfg.tfSec);
 
   let pos = null;
   const trades = [];
@@ -220,6 +203,7 @@ export function simulateFxEngine(cfg, m5Rows, capital = 3000) {
 
   for (let i = 25; i < bars.length - 1; i++) {
     const b = bars[i], nextB = bars[i + 1];
+    const nextEntryTs = usesHigherBars ? nextB.openAt : nextB.t;
     const d = new Date(b.t * 1000);
     const dayKey = Math.floor(b.t / 86400);
     const hour = d.getUTCHours();
@@ -269,16 +253,23 @@ export function simulateFxEngine(cfg, m5Rows, capital = 3000) {
       if (!exitPx && flatReason) { exitPx = b.c; exitReason = flatReason; }
 
       if (exitPx !== null) {
+        // Exit information from a higher-period candle becomes available at its close.
+        let exitTs = b.t;
+        if (usesHigherBars) {
+          if (exitReason === 'DC10出場') exitTs = nextEntryTs;
+          else if (exitReason.includes('跳空')) exitTs = b.openAt;
+          else exitTs += cfg.tfSec;
+        }
         const avgPx = (pos.entry + exitPx) / 2;
         const unitUsd = usdPerPriceUnitPerLot(cfg.symbol, avgPx);
         const gross = (exitPx - pos.entry) * pos.side * unitUsd * pos.lots;
         const spreadCost = spread * unitUsd * pos.lots;
         const commCost = commPerLot * pos.lots;
-        const swapUsd = calcFxSwapUsd(cfg.symbol, pos.side, pos.lots, pos.entryTs, b.t, avgPx);
+        const swapUsd = calcFxSwapUsd(cfg.symbol, pos.side, pos.lots, pos.entryTs, exitTs, avgPx);
         const net = gross - spreadCost - commCost + swapUsd;
         trades.push({
           engineId: cfg.id, symbol: cfg.symbol, label: cfg.label,
-          entryTs: pos.entryTs, exitTs: b.t, side: pos.side, lots: pos.lots,
+          entryTs: pos.entryTs, exitTs, side: pos.side, lots: pos.lots,
           riskPerLotWithCost: pos.riskPerLotWithCost, riskUsd: +pos.riskUsd.toFixed(2),
           entry: +pos.entry.toFixed(spec.digits), exit: +exitPx.toFixed(spec.digits),
           gross: +gross.toFixed(2), cost: +(-(spreadCost + commCost)).toFixed(2),
@@ -292,7 +283,7 @@ export function simulateFxEngine(cfg, m5Rows, capital = 3000) {
     }
 
     if (!Number.isFinite(atr[i]) || !Number.isFinite(sma20[i])) continue;
-    if (isFlatTimeFx(nextB.t, cfg.intradayOnly)) continue;
+    if (isFlatTimeFx(nextEntryTs, cfg.intradayOnly)) continue;
     if (cfg.intradayOnly && hour >= 19) continue;
 
     let signal = 0, slDist = 1.5 * atr[i], tpMult = 2.0;
@@ -339,7 +330,7 @@ export function simulateFxEngine(cfg, m5Rows, capital = 3000) {
     const sl = signal > 0 ? entry - slDist : entry + slDist;
     const tp = tpMult > 0 ? (signal > 0 ? entry + slDist * tpMult : entry - slDist * tpMult) : null;
     pos = {
-      side: signal, entry, entryTs: nextB.t, sl, tp, lots,
+      side: signal, entry, entryTs: nextEntryTs, sl, tp, lots,
       riskPerLotWithCost: rplWithCost, riskUsd: lots * rplWithCost,
       negCarry: isNegativeCarry(cfg.symbol, signal),
     };
@@ -347,11 +338,11 @@ export function simulateFxEngine(cfg, m5Rows, capital = 3000) {
   return trades;
 }
 
-export function auditFxSolo(barsMap, capital = 3000) {
+export function auditFxSolo(barsMap, capital = 3000, higherBars) {
   const map = new Map();
   for (const cfg of FX_ENGINES) {
     const rows = barsMap.get(cfg.symbol);
-    const trades = rows && rows.length ? simulateFxEngine(cfg, rows, capital) : [];
+    const trades = simulateFxEngine(cfg, rows, capital, higherBars?.get(cfg.symbol));
     let net = 0, isN = 0, oosN = 0, swap = 0, wins = 0, gp = 0, gl = 0;
     let eq = capital, peak = capital, maxDd = 0;
     for (const t of trades) {
@@ -385,7 +376,7 @@ export function simulateFxPortfolio(barsMap, opts = {}) {
   const useGlobalHalt = opts.useGlobalHalt !== false;
   const win = opts.window || 'all';
 
-  const soloMap = auditFxSolo(barsMap, capital);
+  const soloMap = opts.soloStats || auditFxSolo(barsMap, capital, opts.higherBars);
   const rawTrades = [];
   for (const cfg of FX_ENGINES) {
     if (!enabled.has(cfg.id)) continue;
@@ -475,10 +466,7 @@ function renderFxUI() {
   const retPct = (sim.net / sim.capital) * 100;
 
   const spans = FX_SYMBOLS.map(s => {
-    const arr = fxBarsBySymbol.get(s) || [];
-    if (!arr.length) return `${s}:無`;
-    const days = Math.max(1, Math.round((arr[arr.length - 1][0] - arr[0][0]) / 86400));
-    return `${s}:${days}天`;
+    return `${s}:${replayHistoryLabel(fxBarsBySymbol.get(s), fxHigherBars.get(s)) || '無'}`;
   });
   const spanEl = document.getElementById('fx-data-span');
   if (spanEl) spanEl.textContent = `外匯載入長度：${spans.join(' ｜ ')}`;
@@ -528,7 +516,7 @@ function renderFxUI() {
 export function refreshFxV1(autoWhitelist = false) {
   const sec = document.getElementById('fx-v1-section');
   if (!sec) return;
-  const solo = auditFxSolo(fxBarsBySymbol, fxState.capital);
+  const solo = auditFxSolo(fxBarsBySymbol, fxState.capital, fxHigherBars);
   if (autoWhitelist) {
     const passed = [...solo.values()].filter(s => s.qualified).map(s => s.id);
     if (passed.length) {
@@ -547,11 +535,14 @@ export function refreshFxV1(autoWhitelist = false) {
     useDaily: fxState.useDaily,
     useGlobalHalt: fxState.useGlobalHalt,
     window: fxState.window,
+    soloStats: solo,
   });
   renderFxUI();
 }
 
-export function initFxV1() {
+export function initFxV1(barsBySymbol, higherBars) {
+  fxBarsBySymbol = barsBySymbol;
+  fxHigherBars = higherBars;
   if (fxInitialized) return;
   const sec = document.getElementById('fx-v1-section');
   if (!sec) return;
@@ -584,27 +575,6 @@ export function initFxV1() {
       });
     });
   }
-
-  sec.querySelectorAll('.fx-csv-input').forEach(inp => {
-    inp.addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      const sym = inp.dataset.symbol;
-      if (!file || !sym) return;
-      try {
-        const text = await file.text();
-        const rows = parseMt5Csv(text, 2);
-        const merged = normalizeRows([...(fxBarsBySymbol.get(sym) || []), ...rows]);
-        fxBarsBySymbol.set(sym, merged);
-        const days = Math.max(1, Math.round((merged[merged.length - 1][0] - merged[0][0]) / 86400));
-        const st = document.getElementById(`fx-slot-${sym}`);
-        if (st) st.textContent = `(${days}天)`;
-        refreshFxV1(false);
-      } catch (err) {
-        alert(`匯入 ${sym} 失敗：${err.message}`);
-      }
-      e.target.value = '';
-    });
-  });
 
   document.getElementById('fx-toggle-body')?.addEventListener('click', () => {
     const body = document.getElementById('fx-v1-body');
