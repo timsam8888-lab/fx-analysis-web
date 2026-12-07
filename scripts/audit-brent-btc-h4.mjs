@@ -130,7 +130,7 @@ export function runBrentBtcAudit(barsBySym, opts, slipBps, labelSuffix) {
   const earlyDays = (recentStart - contStart) / DAY;
 
   // Exact BTC H4 donchianBreak from analyze-htf-portfolio.mjs (a638f4a)
-  const btcH4Maps = buildHtfSignalMaps(btcBars, 14400, 1.5);
+  const btcH4Maps = buildHtfSignalMaps(btcBars, 'H4', 14400);
   const btcH4Combo = {
     key: 'BTCUSD:H4_donchianBreak',
     symbol: 'BTCUSD',
@@ -140,7 +140,7 @@ export function runBrentBtcAudit(barsBySym, opts, slipBps, labelSuffix) {
     rr: 2.0,
     digits: 2,
     maxHoldMin: 120 * 60,
-    customSignals: btcH4Maps.donchianBreak,
+    customSignals: btcH4Maps.maps.donchianBreak,
   };
 
   const brentM5Combo = {
