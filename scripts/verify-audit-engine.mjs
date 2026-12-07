@@ -15,6 +15,7 @@ import {
 import { resampleM5ToHtf, buildHtfSignalMaps } from './analyze-htf-portfolio.mjs';
 import { getLocalClock, buildOrbSignalMap } from './analyze-orb-study.mjs';
 import { buildCausalDailyBars, buildD1DonchianSignals } from './analyze-d1-trend.mjs';
+import { buildIndexOrbSignals } from './analyze-index-orb.mjs';
 
 const COMBOS = [
   { symbol: 'XAUUSD', pair: 'XAU/USD', strategies: ['range', 'macd', 'asia'], rr: 3, digits: 2 },
@@ -1211,6 +1212,56 @@ function testUsdJpyPerRolloverPointsJpySwap() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Test 15: Index ORB Endpoint Entry (11:30 NY), Missing-Bar Delay Skip & 75m Hold
+// ---------------------------------------------------------------------------
+function testIndexOrbEndpointAndMissingBarDelay() {
+  // Winter day 2026-01-15 (EST = UTC-5): 09:30 NY = 14:30Z, 11:30 NY = 16:30Z
+  const mkDayBars = (year, month, day, skip1130) => {
+    const out = [];
+    const startZ = Math.floor(Date.UTC(year, month - 1, day, 14, 30, 0) / 1000); // 09:30 NY
+    // 6 range bars (09:30..09:55 NY): [5999, 6001]
+    for (let i = 0; i < 6; i++) out.push([startZ + i * STEP, 6000, 6001, 5999, 6000, 100]);
+    // 10:00..11:20 NY (17 bars): stay inside [5999.5, 6000.5]
+    for (let i = 6; i < 23; i++) out.push([startZ + i * STEP, 6000, 6000.5, 5999.5, 6000, 100]);
+    // 11:25 NY (i=23, 16:25Z): breakout close = 6002 > 6001!
+    out.push([startZ + 23 * STEP, 6000, 6002.5, 6000, 6002, 100]);
+    // 11:30 NY (i=24, 16:30Z): if not skipped, entry bar!
+    if (!skip1130) out.push([startZ + 24 * STEP, 6002.1, 6003, 6001, 6002.2, 100]);
+    // 11:35..12:50 NY (16 bars): flat at 6002.2
+    for (let i = 25; i <= 40; i++) out.push([startZ + i * STEP, 6002.2, 6003, 6001, 6002.2, 100]);
+    return out;
+  };
+
+  // Case A: Exact endpoint 11:30 NY (16:30Z) must enter and exit at 12:45 NY (17:45Z, +75m)
+  const barsOk = mkDayBars(2026, 1, 15, false);
+  const sigOk = buildIndexOrbSignals(barsOk, 9 * 60 + 30, 90, 'index_orb', 'Index ORB');
+  const expectedEntry = Math.floor(Date.UTC(2026, 0, 15, 16, 30, 0) / 1000);
+  const expectedExit = expectedEntry + 75 * 60;
+  assert.equal(sigOk.size, 1);
+  assert.ok(sigOk.has(expectedEntry), 'Entry at exact 11:30 NY endpoint must be allowed');
+
+  const res = simulatePortfolio([{
+    symbol: 'SPXUSD', pair: 'SPX/USD', strategies: ['index_orb'], rr: 2.0, digits: 2, maxHoldMin: 75, customSignals: sigOk,
+  }], {
+    ...DEFAULT_PARAMS, capital: 3000, riskPct: 0.5, maxTotalOpenRiskPct: 1.0, maxOpenPos: 2, maxLot: 0.10, feePer01: 0.60, slipBps: 2, wfEnable: false,
+  }, { rawBarsBySymbol: new Map([['SPXUSD', barsOk]]), windowStart: barsOk[0][0], end: barsOk.at(-1)[0] + STEP });
+  assert.equal(res.trades.length, 1);
+  assert.equal(res.trades[0].entryTime, expectedEntry);
+  assert.equal(res.trades[0].exitTime, expectedExit, '75m hold must be counted from actual entry time');
+
+  // Case B: Missing 11:30 NY bar delays next bar to 11:35 NY -> must be skipped!
+  const barsMiss = mkDayBars(2026, 1, 16, true);
+  const sigMiss = buildIndexOrbSignals(barsMiss, 9 * 60 + 30, 90, 'index_orb', 'Index ORB');
+  assert.equal(sigMiss.size, 0, 'Missing-bar delay past 11:30 NY endpoint must be skipped');
+
+  console.log('✅ Test 15 PASS (Index ORB Endpoint 11:30 NY, Missing-Bar Delay Skip & 75m Hold):', {
+    endpointEntryOk: sigOk.has(expectedEntry),
+    holdMin: (res.trades[0].exitTime - res.trades[0].entryTime) / 60,
+    delayedPastEndpointSignals: sigMiss.size,
+  });
+}
+
 test1000uDrawdownAcceptance();
 testMidnightOpenExitCausality();
 testPrefixInvariance();
@@ -1226,4 +1277,5 @@ testOrbDstAndCausalPrefixInvariance();
 testUsdJpyConversionGapAndUsDstRollover();
 testD1TrendWarmupWeekendMissingBarAndExitExclusion();
 testUsdJpyPerRolloverPointsJpySwap();
+testIndexOrbEndpointAndMissingBarDelay();
 console.log('\n🎉 ALL AUDIT ENGINE ACCEPTANCE TESTS PASSED!');
