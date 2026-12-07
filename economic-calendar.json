@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-07T07:53:17.135Z",
+  "updatedAt": "2026-12-07T13:39:06.688Z",
   "rangeFrom": "2026-11-30T00:00:00.000Z",
   "rangeTo": "2027-01-01T23:59:59.999Z",
   "count": 80,
@@ -585,7 +585,7 @@
       "titleEn": "SNB Interest Rate Decision",
       "titleZh": "瑞士央行 SNB 利率決議（升／降息）",
       "previous": "0%",
-      "forecast": null,
+      "forecast": "0%",
       "actual": null,
       "affectsMetals": true
     },
