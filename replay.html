@@ -3,11 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="FX-analysis 自動化交易檢視室：以與 MT5 EA v2.0 100% 相同的 5 商品策略組合、以損定倉與風控規則，檢視真實資金曲線、逐筆 5 分 K 覆盤、風控跳過原因與 MT5 實戰報表對照。">
+  <meta name="description" content="FX-analysis 自動化交易檢視室：匯入 MT5 五分 K 歷史資料，檢視 v1.2 靜態白名單與 FX-v1 外匯組合。">
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
-  <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit25"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261207panels1"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -15,33 +14,18 @@
     <header class="audit-topbar">
       <div class="top-group">
         <a href="./" class="btn">← 返回主頁</a>
-        <a href="./replay-auto.html" class="btn">策略組合回測</a>
         <span class="divider"></span>
         <div class="brand">
           <span class="brand-badge">AUTO</span>
           <h1 class="brand-title">自動化交易檢視室</h1>
         </div>
-        <span class="divider"></span>
-        <label class="top-group" style="gap:5px;font-size:12.5px;color:var(--muted);">
-          近
-          <input id="p-days" class="ctrl" type="number" min="1" max="180" step="1" value="20" style="width:62px;text-align:center;" aria-label="檢視天數 (1-180天)">
-          天
-        </label>
-        <button type="button" id="btn-run" class="btn btn-primary">重新模擬</button>
       </div>
-
       <div class="top-group">
-        <button type="button" class="btn btn-preset is-active" data-preset="500u-demo" title="500u · 2% 風險 · 容忍 1.5x · 熔斷 8%">500u 模擬倉</button>
-        <button type="button" class="btn btn-preset" data-preset="3000u-strict" title="3000u · 1% 風險 · 容忍 1.0x · 熔斷 5%">3000u 嚴格版</button>
-        <button type="button" class="btn btn-preset" data-preset="100u-cent" title="100u 美分倉 · 1% 風險 · 最小 0.0001 手 · 熔斷 5%">100u 美分倉</button>
-        <button type="button" class="btn btn-preset" data-preset="100u-std" title="100u 標準倉 · 5% 風險 · 容忍 1.5x · 熔斷 15%">100u 標準倉</button>
-        <span class="divider"></span>
         <button type="button" id="theme-btn" class="btn">☀️ 淺色</button>
       </div>
     </header>
 
     <main class="audit-main">
-      <!-- EA Parameter Mirror & Product Selection Panel -->
       <section class="settings-card">
         <div class="settings-head">
           <div class="settings-head-left">
@@ -52,66 +36,15 @@
           </div>
           <div class="top-group">
             <button type="button" id="btn-clear-mt5-bars" class="btn btn-sm" hidden title="清除已保存在瀏覽器的 MT5 匯入歷史">清除匯入 K 線</button>
-            <button type="button" id="toggle-settings-btn" class="btn btn-sm">⚙ 展開 EA 參數</button>
           </div>
         </div>
 
-        <!-- Always-Visible Product Checkboxes & Combination Ranker -->
-        <div class="product-check-strip">
-          <div id="product-check-group" class="product-check-group" aria-label="勾選參與模擬與排列組合的商品"></div>
-          <div class="top-group">
-            <button type="button" id="btn-select-all" class="btn btn-sm">全選 (6)</button>
-            <button type="button" id="btn-select-5" class="btn btn-sm">實盤 3 主力</button>
-            <button type="button" id="btn-rank-combos" class="btn btn-sm btn-primary" title="自動把目前勾選的所有商品跑完所有排列組合並排出績效名次">🔀 排列組合排名</button>
-            <button type="button" id="btn-retrain-180" class="btn btn-sm btn-primary" style="background:#0d9488;border-color:#0d9488;" title="用你匯入的 180 天歷史做『前 120 天訓練 → 後 60 天樣本外盲測』，幫每個商品重新找出經得起半年考驗的新策略配方">🧬 180天策略重訓</button>
-          </div>
-        </div>
-
-        <!-- Walk-Forward Scientific Daily Selector Bar -->
-        <div class="product-check-strip" style="background:rgba(20, 184, 166, 0.06);">
-          <div class="top-group" style="gap:10px;flex-wrap:wrap;">
-            <label class="prod-toggle-pill is-checked" id="wf-toggle-pill" title="開啟後，模擬器在歷史上的『每一天開盤前』只准偷看過去 N 天已平倉交易（零未來函數），用貝氏信賴下界 LCB + 指數衰減 EWMA 自動選出當天有統計勝算的前 K 個商品交易！">
-              <input type="checkbox" id="p-wf-enable" checked>
-              <span>🧠 啟用「逐日滾動科學選品（Walk-Forward 零未來函數）」</span>
-            </label>
-            <label class="muted" style="font-size:12px;">
-              回看
-              <select id="p-wf-lookback" class="ctrl" style="padding:3px 6px;">
-                <option value="3">過去 3 天</option>
-                <option value="5">過去 5 天</option>
-                <option value="7">過去 7 天</option>
-                <option value="10">過去 10 天</option>
-                <option value="14" selected>過去 14 天</option>
-                <option value="21">過去 21 天</option>
-                <option value="30">過去 30 天</option>
-              </select>
-            </label>
-            <label class="muted" style="font-size:12px;">
-              每日挑前
-              <select id="p-wf-topk" class="ctrl" style="padding:3px 6px;">
-                <option value="1">1 個最強</option>
-                <option value="2">2 個最強</option>
-                <option value="3" selected>3 個最強</option>
-                <option value="4">4 個最強</option>
-              </select>
-              （且 LCB &gt; 0）
-            </label>
-            <button type="button" id="btn-open-wf-audit" class="btn btn-sm btn-primary" title="驗證『前一天選出來的商品，隔天到底有沒有真的賺錢、有沒有跑贏沒選的』">🔬 隔日成效驗證</button>
-          </div>
-          <div id="wf-today-pick" style="font-size:12.5px;font-weight:600;">計算今日科學推薦中…</div>
-        </div>
-
-        <!-- 6 Dedicated MT5 5m CSV Import Slots -->
         <div class="product-check-strip" style="background:var(--panel-2);padding:7px 14px;">
           <div class="top-group" style="gap:7px;flex-wrap:wrap;width:100%;">
-            <span class="muted" style="font-size:12px;font-weight:600;">MT5 5分K補歷史：</span>
+            <span class="muted" style="font-size:12px;font-weight:600;">白名單 v1.2 · MT5 5 分 K 匯入：</span>
             <label class="btn btn-sm" style="cursor:pointer;">
               📂 XAU/USD <span id="slot-status-XAUUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
               <input type="file" class="mt5-slot-input" data-symbol="XAUUSD" accept=".csv,.txt" hidden>
-            </label>
-            <label class="btn btn-sm" style="cursor:pointer;">
-              📂 XAG/USD <span id="slot-status-XAGUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
-              <input type="file" class="mt5-slot-input" data-symbol="XAGUSD" accept=".csv,.txt" hidden>
             </label>
             <label class="btn btn-sm" style="cursor:pointer;">
               📂 XBR/USD <span id="slot-status-BRUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
@@ -122,89 +55,12 @@
               <input type="file" class="mt5-slot-input" data-symbol="XTIUSD" accept=".csv,.txt" hidden>
             </label>
             <label class="btn btn-sm" style="cursor:pointer;">
-              📂 XNG/USD <span id="slot-status-XNGUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
-              <input type="file" class="mt5-slot-input" data-symbol="XNGUSD" accept=".csv,.txt" hidden>
-            </label>
-            <label class="btn btn-sm" style="cursor:pointer;">
               📂 BTC/USD <span id="slot-status-BTCUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
               <input type="file" class="mt5-slot-input" data-symbol="BTCUSD" accept=".csv,.txt" hidden>
             </label>
           </div>
         </div>
 
-        <div id="settings-body" class="settings-body" hidden>
-          <div class="param-grid">
-            <div class="field">
-              <label for="p-capital">起始本金 (u)</label>
-              <input id="p-capital" class="ctrl" type="number" min="10" step="10" value="500">
-            </div>
-            <div class="field">
-              <label for="p-account-type">帳戶規格（最小手數）</label>
-              <select id="p-account-type" class="ctrl">
-                <option value="standard" selected>標準倉 (0.01 手)</option>
-                <option value="cent">美分倉 (0.0001 手)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="p-sizing-mode">倉位計算模式</label>
-              <select id="p-sizing-mode" class="ctrl">
-                <option value="pct" selected>淨值風險百分比 (%)</option>
-                <option value="usd">固定風險金額 (u)</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="p-risk-pct">單筆風險百分比 (%)</label>
-              <input id="p-risk-pct" class="ctrl" type="number" min="0.1" max="20" step="0.5" value="3.0">
-            </div>
-            <div class="field">
-              <label for="p-fixed-usd">固定風險金額 (u)</label>
-              <input id="p-fixed-usd" class="ctrl" type="number" min="1" step="1" value="15">
-            </div>
-            <div class="field">
-              <label for="p-minlot-tol">最小手數風險容忍倍數</label>
-              <input id="p-minlot-tol" class="ctrl" type="number" min="1.0" max="5.0" step="0.1" value="1.5">
-            </div>
-            <div class="field">
-              <label for="p-max-lot">單筆最大手數上限</label>
-              <input id="p-max-lot" class="ctrl" type="number" min="0.01" step="0.01" value="0.10">
-            </div>
-            <div class="field">
-              <label for="p-max-pos">最大同時持倉數</label>
-              <input id="p-max-pos" class="ctrl" type="number" min="1" max="10" step="1" value="2">
-            </div>
-            <div class="field">
-              <label for="p-max-per-sym">單商品最大持倉</label>
-              <input id="p-max-per-sym" class="ctrl" type="number" min="1" max="3" step="1" value="1">
-            </div>
-            <div class="field">
-              <label for="p-daily-loss">單日虧損熔斷 (%)</label>
-              <input id="p-daily-loss" class="ctrl" type="number" min="0" max="50" step="1" value="10">
-            </div>
-            <div class="field">
-              <label for="p-max-hold">最大持倉時間 (分鐘)</label>
-              <input id="p-max-hold" class="ctrl" type="number" min="0" step="30" value="240">
-            </div>
-            <div class="field">
-              <label for="p-fee">來回手續費 (u / 0.1 手)</label>
-              <input id="p-fee" class="ctrl" type="number" min="0" step="0.05" value="0.60">
-            </div>
-            <div class="field">
-              <label for="p-slip">來回滑價 (基點 bps)</label>
-              <input id="p-slip" class="ctrl" type="number" min="0" step="0.5" value="1.0">
-            </div>
-            <div class="field field-check">
-              <input id="p-skip-minlot" type="checkbox" checked>
-              <label for="p-skip-minlot">最小手數超標自動跳過</label>
-            </div>
-            <div class="field field-check">
-              <input id="p-skip-news" type="checkbox" checked>
-              <label for="p-skip-news">重大新聞前後 30 分暫停</label>
-            </div>
-          </div>
-
-          <!-- 5-Product Strategy Combos -->
-          <div id="combo-config-bar" class="combo-config-bar"></div>
-        </div>
       </section>
 
       <!-- Clean-Slate v1.2 Static Whitelist & Governance Simulator -->
@@ -361,453 +217,6 @@
                 </tr>
               </thead>
               <tbody id="fx-engine-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- KPI Strip -->
-      <section class="kpi-grid" aria-label="自動化交易核心績效">
-        <div class="kpi-card">
-          <span class="kpi-label">期末模擬淨值</span>
-          <strong id="kpi-equity" class="kpi-val">—</strong>
-          <span id="kpi-ret" class="kpi-sub">—</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">總淨損益 (u)</span>
-          <strong id="kpi-netu" class="kpi-val">—</strong>
-          <span id="kpi-netu-sub" class="kpi-sub">—</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">累計淨 R 倍數</span>
-          <strong id="kpi-netr" class="kpi-val">—</strong>
-          <span id="kpi-netr-sub" class="kpi-sub">—</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">勝率</span>
-          <strong id="kpi-wr" class="kpi-val">—</strong>
-          <span id="kpi-wr-sub" class="kpi-sub">—</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">獲利因子 (PF)</span>
-          <strong id="kpi-pf" class="kpi-val">—</strong>
-          <span id="kpi-pf-sub" class="kpi-sub">—</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">最大資金回撤</span>
-          <strong id="kpi-dd" class="kpi-val">—</strong>
-          <span id="kpi-dd-sub" class="kpi-sub">—</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">總平倉筆數</span>
-          <strong id="kpi-count" class="kpi-val">—</strong>
-          <span id="kpi-hold" class="kpi-sub">—</span>
-        </div>
-        <div class="kpi-card">
-          <span class="kpi-label">風控跳過訊號</span>
-          <strong id="kpi-skips" class="kpi-val warn">—</strong>
-          <span id="kpi-skips-sub" class="kpi-sub">—</span>
-        </div>
-      </section>
-
-      <!-- Shared UTC+8 Daily Close MTM Rolling 7 / 30 / 90d Return Strip -->
-      <div id="rolling-strip" style="padding:8px 14px;border-radius:10px;background:var(--panel);border:1px solid var(--border);font-size:12.5px;display:flex;align-items:center;flex-wrap:wrap;gap:6px;">
-        <span class="muted">📊 日末淨值滾動報酬（UTC+8 台灣時間）：計算中…</span>
-      </div>
-
-      <!-- Chart Stage + 5-Product Breakdown -->
-      <section class="stage-grid">
-        <div class="chart-panel">
-          <div class="chart-head">
-            <div class="chart-tabs">
-              <button type="button" id="view-equity-btn" class="tab-btn is-active">📈 資金曲線（Equity）</button>
-              <button type="button" id="view-trade-btn" class="tab-btn">🕯️ 單筆 5 分 K 覆盤圖</button>
-            </div>
-            <div id="trade-replay-bar" class="replay-bar" hidden>
-              <button type="button" id="rp-prev-trade" class="btn btn-sm" title="上一筆交易">← 上一筆</button>
-              <button type="button" id="rp-next-trade" class="btn btn-sm" title="下一筆交易">下一筆 →</button>
-              <span class="divider"></span>
-              <button type="button" id="rp-start-entry" class="btn btn-sm" title="回到進場當根 K 棒">⏮ 進場點</button>
-              <button type="button" id="rp-prev-bar" class="btn btn-sm">◀</button>
-              <button type="button" id="rp-play" class="btn btn-sm btn-primary">▶ 重播</button>
-              <button type="button" id="rp-next-bar" class="btn btn-sm">▶|</button>
-              <button type="button" id="rp-show-full" class="btn btn-sm">顯示全程</button>
-              <span id="rp-progress" class="muted" style="font-size:11.5px;">—</span>
-            </div>
-          </div>
-
-          <div id="trade-meta-strip" class="trade-meta-strip" hidden>
-            <div id="trade-meta-text">—</div>
-            <span class="muted">藍線＝進場 ｜ 紅線＝硬停損 SL ｜ 綠線＝停利 TP</span>
-          </div>
-
-          <div class="chart-host-wrap">
-            <div id="equity-chart" class="chart-host"></div>
-            <div id="trade-chart" class="chart-host" hidden></div>
-            <div id="chart-empty" class="chart-empty" hidden>點擊下方「成交明細」中的任一筆交易，即可在 5 分 K 線圖上檢視進場、SL、TP 並逐根重播</div>
-          </div>
-        </div>
-
-        <aside class="products-panel" aria-label="6 商品分項績效">
-          <div class="products-head">
-            <span>6 商品績效拆解</span>
-            <span class="muted" style="font-weight:400;font-size:11.5px;">點擊可篩選明細</span>
-          </div>
-          <div id="product-list" class="product-list"></div>
-        </aside>
-      </section>
-
-      <!-- Bottom Audit Ledger -->
-      <section class="ledger-panel">
-        <div class="ledger-head">
-          <div class="chart-tabs">
-            <button type="button" class="tab-btn is-active" data-ledger-tab="trades">成交明細 <span id="cnt-trades" class="badge-cnt">0</span></button>
-            <button type="button" class="tab-btn" data-ledger-tab="wf-audit">🔬 隔日成效驗證 <span id="cnt-wf-audit" class="badge-cnt">0</span></button>
-            <button type="button" class="tab-btn" data-ledger-tab="retrain">🧬 策略重訓 <span id="cnt-retrain" class="badge-cnt">0</span></button>
-            <button type="button" class="tab-btn" data-ledger-tab="combos">🏆 排列組合排名 <span id="cnt-combos" class="badge-cnt">0</span></button>
-            <button type="button" class="tab-btn" data-ledger-tab="daily">📅 每日損益 <span id="cnt-daily" class="badge-cnt">0</span></button>
-            <button type="button" class="tab-btn" data-ledger-tab="skips">風控跳過紀錄 <span id="cnt-skips" class="badge-cnt">0</span></button>
-            <button type="button" class="tab-btn" data-ledger-tab="mt5">MT5 實戰報表對照 <span id="cnt-mt5" class="badge-cnt">0</span></button>
-          </div>
-          <div class="top-group">
-            <select id="filter-date" class="ctrl" aria-label="篩選日期">
-              <option value="ALL">全部日期</option>
-            </select>
-            <span class="muted" style="font-size:12px;">點擊成交看 K 線 ｜ 點擊組合一鍵套用</span>
-          </div>
-        </div>
-
-        <!-- Tab: 180-Day Long-Term Strategy Retrainer (Train/Test Out-of-Sample) -->
-        <div id="pane-retrain" hidden>
-          <div class="wf-audit-intro" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-            <div>
-              <strong>🧬 長週期策略重訓器（前 2/3 訓練 → 後 1/3 樣本外盲測）：</strong>
-              嚴格切分「訓練期」與「完全沒看過的樣本外驗證期」，幫 6 個商品重新篩選所有策略 × 盈虧比（1:1 / 1:2 / 1:3），只留下經得起半年考驗的雙期正期望新配方。
-            </div>
-            <div class="top-group">
-              <button type="button" id="btn-run-retrain" class="btn btn-sm btn-primary">▶ 開始重訓</button>
-              <button type="button" id="btn-apply-retrain" class="btn btn-sm btn-primary" style="background:#0d9488;border-color:#0d9488;" disabled>✅ 一鍵套用通過驗證的新配方</button>
-              <button type="button" id="btn-reset-combos" class="btn btn-sm">↩ 還原預設舊配方</button>
-            </div>
-          </div>
-          <div id="retrain-status-bar" class="combo-rank-bar">
-            <span id="retrain-summary" class="muted">按下「▶ 開始重訓」（或上方「🧬 180天策略重訓」），將使用你目前已匯入的完整 5 分 K 歷史進行前 120 天訓練、後 60 天樣本外盲測。</span>
-          </div>
-          <div class="table-wrap">
-            <table class="audit-table">
-              <thead>
-                <tr>
-                  <th>商品</th>
-                  <th>舊配方（20天）</th>
-                  <th>新訓練配方（策略 × 盈虧比）</th>
-                  <th>訓練期（前2/3）淨 R / 勝率</th>
-                  <th>樣本外盲測（後1/3）淨 R / 勝率</th>
-                  <th>全期合計淨 R</th>
-                  <th>驗證結論</th>
-                </tr>
-              </thead>
-              <tbody id="retrain-tbody">
-                <tr><td colspan="7" class="empty-cell">尚未執行重訓 — 點擊上方「▶ 開始重訓」即可開始</td></tr>
-              </tbody>
-            </table>
-          </div>
-
-          <!-- Independent Frozen Forward-Verification Baseline (BRUSD opening 1:2) -->
-          <div class="wf-section-head" style="margin-top:8px;border-top:1px solid var(--border);background:rgba(245,158,11,0.10);">
-            <span>🔒 布蘭特 opening 1:2 向前驗證（獨立凍結基準 · 只統計起算日後新訊號）</span>
-            <span id="fwd-brent-meta" class="muted" style="font-size:11.5px;">載入凍結基準中…</span>
-          </div>
-          <div id="fwd-brent-body" style="padding:10px 14px;background:var(--panel-2);border-bottom:1px solid var(--border);font-size:12.5px;line-height:1.55;">
-            載入向前驗證基準中…
-          </div>
-
-          <div class="wf-section-head" style="margin-top:8px;border-top:1px solid var(--border);background:rgba(20,184,166,0.08);">
-            <span>📌 候選策略跨期對照看板（最近 95 天 vs 較早 85 天不重疊對照 · 關閉 LCB 輪動）</span>
-            <span class="muted" style="font-size:11.5px;">點「套用近95天」或「套用較早85天」會同步套用該段起訖時間與設定，與上方完全一致</span>
-          </div>
-          <div class="table-wrap" style="border-bottom:1px solid var(--border);">
-            <table class="audit-table">
-              <thead>
-                <tr>
-                  <th>候選配置（研究狀態）</th>
-                  <th>最近 95 天：淨報酬 / 收盤回撤</th>
-                  <th>最近 95 天：訊號（平倉 / 持倉 / 跳過）</th>
-                  <th>較早 85 天：淨報酬 / 收盤回撤</th>
-                  <th>較早 85 天：訊號（平倉 / 持倉 / 跳過）</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody id="candidates-dual-tbody">
-                <tr><td colspan="6" class="empty-cell">計算跨期對照中…</td></tr>
-              </tbody>
-            </table>
-          </div>
-
-          <div class="wf-section-head" style="margin-top:8px;border-top:1px solid var(--border);background:rgba(14,165,233,0.06);">
-            <span>🔍 商品 × 單一進場策略 成本與前後半段診斷（區分「訊號虧損」vs「被成本吃掉」）</span>
-            <div class="top-group">
-              <button type="button" id="btn-apply-top2" class="btn btn-sm" style="border-color:#0d9488;color:#14b8a6;" title="關閉 LCB 輪動，一鍵套用布蘭特 opening (1:2) ＋ 白銀 retest (1:3) 到上方帳戶模擬">🎯 套用候選：布蘭特 opening ＋ 白銀 retest</button>
-              <button type="button" id="btn-run-diag" class="btn btn-sm btn-primary">▶ 執行單策略成本診斷</button>
-            </div>
-          </div>
-          <div id="diag-summary-bar" class="combo-rank-bar">
-            <span id="diag-summary" class="muted">點擊「▶ 執行單策略成本診斷」，將依目前天數與費用設定，把 6 商品所有可用單策略逐一獨立回測並拆解成本前/後平均 R 與前後半段表現。</span>
-          </div>
-          <div class="table-wrap">
-            <table class="audit-table">
-              <thead>
-                <tr>
-                  <th>商品</th>
-                  <th>單一進場策略 (RR)</th>
-                  <th>筆數</th>
-                  <th>成本前平均 R</th>
-                  <th>平均交易成本 R</th>
-                  <th>成本後平均 R</th>
-                  <th>前半段（筆 / 平均 R）</th>
-                  <th>後半段（筆 / 平均 R）</th>
-                  <th>診斷</th>
-                </tr>
-              </thead>
-              <tbody id="diag-tbody">
-                <tr><td colspan="9" class="empty-cell">尚未執行診斷 — 點擊上方「▶ 執行單策略成本診斷」</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Tab: Next-Day Walk-Forward Effectiveness Audit -->
-        <div id="pane-wf-audit" hidden>
-          <div class="wf-section-head" style="background:rgba(14,165,233,0.08);">
-            <span>⚖️ 輪動開關 A/B 實戰對照（同商品・同成本・同風控・同期間）</span>
-            <span id="wf-ab-verdict" style="font-size:12px;">計算中…</span>
-          </div>
-          <div class="table-wrap" style="border-bottom:1px solid var(--border);">
-            <table class="audit-table">
-              <thead>
-                <tr>
-                  <th>模式</th>
-                  <th>期末淨值 / 淨報酬</th>
-                  <th>收盤最大回撤（盤中壓力）</th>
-                  <th>已平倉筆數（勝率 / PF）</th>
-                  <th>累計淨 R</th>
-                  <th>最差 7 / 30 / 90 天</th>
-                </tr>
-              </thead>
-              <tbody id="wf-ab-summary-tbody">
-                <tr><td colspan="6" class="empty-cell">計算 A/B 對照中…</td></tr>
-              </tbody>
-            </table>
-          </div>
-          <div class="wf-section-head">
-            <span>📦 各商品損益貢獻並列拆解（開啟輪動 vs 關閉輪動）</span>
-            <span class="muted" style="font-size:11.5px;">快速分辨問題在「選品規則」還是「底層策略本身」</span>
-          </div>
-          <div class="table-wrap" style="border-bottom:1px solid var(--border);">
-            <table class="audit-table">
-              <thead>
-                <tr>
-                  <th>商品</th>
-                  <th>開啟輪動：筆數 / 勝率</th>
-                  <th>開啟輪動：淨損益 (u / R)</th>
-                  <th>關閉輪動：筆數 / 勝率</th>
-                  <th>關閉輪動：淨損益 (u / R)</th>
-                  <th>輪動改善差距 (Δu)</th>
-                </tr>
-              </thead>
-              <tbody id="wf-ab-prod-tbody">
-                <tr><td colspan="6" class="empty-cell">計算各商品貢獻中…</td></tr>
-              </tbody>
-            </table>
-          </div>
-
-          <div class="wf-audit-intro">
-            <strong>🔬 隔日實戰成效驗證（零未來函數 · 樣本外 Out-of-Sample）：</strong>
-            每天開盤前只看「過去 N 天已平倉交易」挑出 LCB &gt; 0 的商品（入選組），然後直接追蹤<strong>隔天 24 小時</strong>「入選組」vs「被淘汰組」的真實 1R 淨損益，檢驗選品到底有沒有預測力。
-          </div>
-          <div id="wf-audit-kpis" class="wf-kpi-strip"></div>
-
-          <div class="wf-section-head">
-            <span>📊 回看天數 × 挑前 K 個「隔日實戰」參數矩陣（點擊任一列即可一鍵套用）</span>
-            <span class="muted" style="font-size:11.5px;">依「入選組隔日累計淨 R」排序</span>
-          </div>
-          <div class="table-wrap" style="max-height:260px;overflow-y:auto;border-bottom:1px solid var(--border);">
-            <table class="audit-table">
-              <thead>
-                <tr>
-                  <th>名次</th>
-                  <th>選品設定（回看 × 挑前 K）</th>
-                  <th>入選組隔日累計淨 R</th>
-                  <th>淘汰組隔日累計淨 R</th>
-                  <th>每日超額勝算（入選 − 淘汰）</th>
-                  <th>隔日正報酬日勝率</th>
-                  <th>選品綜合有效率</th>
-                  <th>空手避險（天 / 擋下 R）</th>
-                </tr>
-              </thead>
-              <tbody id="wf-matrix-tbody">
-                <tr><td colspan="8" class="empty-cell">正在計算各回看週期的隔日實戰績效…</td></tr>
-              </tbody>
-            </table>
-          </div>
-
-          <div class="wf-section-head">
-            <span>📅 逐日「選前推斷 → 隔天實戰結果」對照表</span>
-            <span class="muted" style="font-size:11.5px;">點擊任一日期可跳轉查看當日成交明細</span>
-          </div>
-          <div class="table-wrap">
-            <table class="audit-table">
-              <thead>
-                <tr>
-                  <th>交易日期（台灣）</th>
-                  <th>開盤前科學推斷入選（LCB）</th>
-                  <th>隔日入選組實際（淨 R / 筆數）</th>
-                  <th>隔日淘汰組實際（淨 R / 筆數）</th>
-                  <th>單品平均超額（ΔR）</th>
-                  <th>隔日成效判定</th>
-                </tr>
-              </thead>
-              <tbody id="wf-daily-tbody">
-                <tr><td colspan="6" class="empty-cell">正在計算逐日隔日成效…</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Tab: Product Combination Ranking -->
-        <div id="pane-combos" hidden>
-          <div class="combo-rank-bar">
-            <span id="combo-rank-summary" class="muted">勾選想要比較的商品後，按上方「🔀 排列組合排名」即可計算全部子集合績效</span>
-            <div class="top-group">
-              <label for="combo-sort" class="muted">排序依據：</label>
-              <select id="combo-sort" class="ctrl" style="padding:4px 8px;">
-                <option value="netUsd" selected>總淨損益 (u) 最高</option>
-                <option value="calmar">風險報酬比（淨利 ÷ 最大回撤）</option>
-                <option value="netR">累計淨 R 最高</option>
-                <option value="pf">獲利因子 PF 最高</option>
-                <option value="maxDdPct">最大回撤最小</option>
-                <option value="winRate">勝率最高</option>
-              </select>
-            </div>
-          </div>
-          <div class="table-wrap">
-            <table class="audit-table">
-              <thead>
-                <tr>
-                  <th>名次</th>
-                  <th>商品組合</th>
-                  <th>商品數</th>
-                  <th>期末淨值</th>
-                  <th>總淨損益 (u / %)</th>
-                  <th>累計淨 R</th>
-                  <th>勝率</th>
-                  <th>獲利因子 PF</th>
-                  <th>最大回撤</th>
-                  <th>成交 / 跳過</th>
-                </tr>
-              </thead>
-              <tbody id="combos-tbody">
-                <tr><td colspan="10" class="empty-cell">點上方「🔀 排列組合排名」計算目前勾選商品的所有組合</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Tab 1: Closed Trades -->
-        <div id="pane-trades" class="table-wrap">
-          <table class="audit-table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>商品</th>
-                <th>觸發策略</th>
-                <th>方向</th>
-                <th>手數</th>
-                <th>進場日期時間 → 出場時間（台灣）</th>
-                <th>進場價</th>
-                <th>SL / TP</th>
-                <th>出場價</th>
-                <th>出場原因</th>
-                <th>淨損益 (u / R)</th>
-                <th>平倉後淨值</th>
-              </tr>
-            </thead>
-            <tbody id="trades-tbody">
-              <tr><td colspan="12" class="empty-cell">正在模擬計算…</td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <!-- Tab 2: Daily PnL Breakdown -->
-        <div id="pane-daily" class="table-wrap" hidden>
-          <table class="audit-table">
-            <thead>
-              <tr>
-                <th>日期（台灣）</th>
-                <th>當日科學入選商品</th>
-                <th>成交筆數（勝 / 負）</th>
-                <th>當日勝率</th>
-                <th>當日淨 R</th>
-                <th>當日淨損益 (u)</th>
-                <th>當日報酬 (%)</th>
-                <th>當日收盤淨值</th>
-                <th>當日跳過</th>
-              </tr>
-            </thead>
-            <tbody id="daily-tbody"></tbody>
-          </table>
-        </div>
-
-        <!-- Tab 3: Skipped Signals -->
-        <div id="pane-skips" hidden>
-          <div id="skip-summary-bar" class="skip-summary-bar"></div>
-          <div class="table-wrap">
-            <table class="audit-table">
-              <thead>
-                <tr>
-                  <th>日期時間（台灣）</th>
-                  <th>商品</th>
-                  <th>策略</th>
-                  <th>方向</th>
-                  <th>參考進場 / SL</th>
-                  <th>跳過原因</th>
-                  <th>詳細數值</th>
-                </tr>
-              </thead>
-              <tbody id="skips-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Tab 3: MT5 Report Import -->
-        <div id="pane-mt5" class="mt5-import-box" hidden>
-          <div class="mt5-dropzone">
-            <div>
-              <strong>匯入你的 MT5 模擬倉 / 實盤歷史報表</strong>
-              <div id="mt5-import-status" class="muted" style="font-size:12px;margin-top:3px;">
-                在電腦版 MT5 下方「歷史」分頁按右鍵 →「報告」→「HTML」存檔後上傳，即可與系統理論模擬績效直接對照。
-              </div>
-            </div>
-            <label class="btn btn-primary" style="cursor:pointer;">
-              選擇 MT5 HTML / CSV 報表
-              <input id="mt5-file" type="file" accept=".html,.htm,.csv,.txt" hidden>
-            </label>
-          </div>
-          <div id="mt5-kpi-row" class="mt5-kpi-row" hidden></div>
-          <div class="table-wrap">
-            <table class="audit-table">
-              <thead>
-                <tr>
-                  <th>開倉時間</th>
-                  <th>商品</th>
-                  <th>方向</th>
-                  <th>手數</th>
-                  <th>價格</th>
-                  <th>實戰淨損益 (含佣金/隔夜費)</th>
-                </tr>
-              </thead>
-              <tbody id="mt5-tbody">
-                <tr><td colspan="6" class="empty-cell">尚未匯入 MT5 報表 — 在 MT5「歷史」分頁按右鍵 → 報告 → HTML 儲存後匯入即可比對實戰績效</td></tr>
-              </tbody>
             </table>
           </div>
         </div>
