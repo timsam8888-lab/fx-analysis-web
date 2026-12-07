@@ -13,11 +13,16 @@ const mt5Csv = rows => '<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL
 
 for (const [period, seconds] of Object.entries(CSV_PERIODS)) {
   const rows = Array.from({ length: 8 }, (_, index) => makeRow(start + index * seconds, 100 + index));
-  const imported = parseReplayCsv(mt5Csv(rows), { period, offset: 2 });
+  const csvText = mt5Csv(rows);
+  const imported = parseReplayCsv(csvText, { period, offset: 2 });
   assert.equal(imported.rows.length, 8);
   assert.equal(imported.rows[0][0], start - 7200);
+  assert.equal(imported.period, period);
+  const autoImported = parseReplayCsv(csvText, { period: 'auto', offset: 2 });
+  assert.equal(autoImported.period, period, `auto-detect must resolve ${period}`);
+  assert.equal(autoImported.rows.length, 8);
   const wrong = period === 'M5' ? 'H4' : 'M5';
-  assert.throws(() => parseReplayCsv(mt5Csv(rows), { period: wrong, offset: 2 }), /請改選正確週期/);
+  assert.throws(() => parseReplayCsv(csvText, { period: wrong, offset: 2 }), /請改選正確週期/);
 }
 const timestamp = new Date(start * 1000).toISOString();
 const absolute = parseReplayCsv(`DateTime,Open,High,Low,Close\n${timestamp},100,101,99,100`, { period: 'H4', offset: 2 });

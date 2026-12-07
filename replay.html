@@ -6,7 +6,7 @@
   <meta name="description" content="FX-analysis 自動化交易檢視室：匯入各週期 MT5 K 線歷史資料，檢視 v1.2 靜態白名單與 FX-v1 外匯組合。">
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
-  <script type="module" src="./replay-audit.mjs?v=20261207capital1"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261207multi1"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -44,10 +44,11 @@
             <span class="muted" style="font-size:12px;font-weight:600;">白名單 v1.2 · MT5 CSV 匯入</span>
             <label class="muted" style="font-size:12px;">週期
               <select class="ctrl csv-period" aria-label="白名單 v1.2 · MT5 CSV 匯入週期">
-                <option value="M5">M5 · 5 分</option>
-                <option value="M15">M15 · 15 分</option>
-                <option value="H1">H1 · 1 小時</option>
-                <option value="H4">H4 · 4 小時</option>
+                <option value="auto" selected>自動偵測（可一次全選 M5/M15/H1/H4）</option>
+                <option value="M5">僅限 M5 · 5 分</option>
+                <option value="M15">僅限 M15 · 15 分</option>
+                <option value="H1">僅限 H1 · 1 小時</option>
+                <option value="H4">僅限 H4 · 4 小時</option>
               </select>
             </label>
             <label class="muted" style="font-size:12px;">CSV 時區
@@ -62,24 +63,24 @@
             </label>
             <label class="btn btn-sm" style="cursor:pointer;">
               📂 XAU/USD <span id="slot-status-XAUUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
-              <input type="file" class="mt5-slot-input" data-symbol="XAUUSD" accept=".csv,.txt" hidden>
+              <input type="file" class="mt5-slot-input" data-symbol="XAUUSD" accept=".csv,.txt" multiple hidden>
             </label>
             <label class="btn btn-sm" style="cursor:pointer;">
               📂 XBR/USD <span id="slot-status-BRUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
-              <input type="file" class="mt5-slot-input" data-symbol="BRUSD" accept=".csv,.txt" hidden>
+              <input type="file" class="mt5-slot-input" data-symbol="BRUSD" accept=".csv,.txt" multiple hidden>
             </label>
             <label class="btn btn-sm" style="cursor:pointer;">
               📂 XTI/USD <span id="slot-status-XTIUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
-              <input type="file" class="mt5-slot-input" data-symbol="XTIUSD" accept=".csv,.txt" hidden>
+              <input type="file" class="mt5-slot-input" data-symbol="XTIUSD" accept=".csv,.txt" multiple hidden>
             </label>
             <label class="btn btn-sm" style="cursor:pointer;">
               📂 BTC/USD <span id="slot-status-BTCUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
-              <input type="file" class="mt5-slot-input" data-symbol="BTCUSD" accept=".csv,.txt" hidden>
+              <input type="file" class="mt5-slot-input" data-symbol="BTCUSD" accept=".csv,.txt" multiple hidden>
             </label>
           </div>
         </div>
         <p class="muted" style="font-size:12px;margin:8px 14px 12px;">
-          選週期與 CSV 時區，再點商品。支援 MT5 的 DATE、TIME、OPEN、HIGH、LOW、CLOSE 欄位。較長週期可延伸同週期或更長週期策略，只有粗週期時，成交與回撤按可得 K 線估算。
+          點商品按鈕可<strong>一次框選多個週期 CSV（M5 / M15 / H1 / H4）</strong>，系統會自動辨識每檔週期並分別保存、互不覆蓋。原生週期負責產生訊號，最細可得已完成 K 線負責盯市估值。
         </p>
       </section>
 
@@ -211,10 +212,11 @@
             <span class="muted" style="font-size:12px;font-weight:600;">外匯 MT5 CSV 匯入</span>
             <label class="muted" style="font-size:12px;">週期
               <select class="ctrl csv-period" aria-label="外匯 MT5 CSV 匯入週期">
-                <option value="M5">M5 · 5 分</option>
-                <option value="M15">M15 · 15 分</option>
-                <option value="H1">H1 · 1 小時</option>
-                <option value="H4">H4 · 4 小時</option>
+                <option value="auto" selected>自動偵測（可一次全選 M5/M15/H1/H4）</option>
+                <option value="M5">僅限 M5 · 5 分</option>
+                <option value="M15">僅限 M15 · 15 分</option>
+                <option value="H1">僅限 H1 · 1 小時</option>
+                <option value="H4">僅限 H4 · 4 小時</option>
               </select>
             </label>
             <label class="muted" style="font-size:12px;">CSV 時區
@@ -227,14 +229,14 @@
                 <option value="us_dst">MT5 美東日切（冬 +2／夏 +3）</option>
               </select>
             </label>
-            <label class="btn btn-sm" style="cursor:pointer;">📂 USD/JPY <span id="fx-slot-USDJPY" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="USDJPY" accept=".csv,.txt" hidden></label>
-            <label class="btn btn-sm" style="cursor:pointer;">📂 EUR/USD <span id="fx-slot-EURUSD" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="EURUSD" accept=".csv,.txt" hidden></label>
-            <label class="btn btn-sm" style="cursor:pointer;">📂 AUD/USD <span id="fx-slot-AUDUSD" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="AUDUSD" accept=".csv,.txt" hidden></label>
-            <label class="btn btn-sm" style="cursor:pointer;">📂 EUR/JPY <span id="fx-slot-EURJPY" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="EURJPY" accept=".csv,.txt" hidden></label>
-            <label class="btn btn-sm" style="cursor:pointer;">📂 USD/CAD <span id="fx-slot-USDCAD" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="USDCAD" accept=".csv,.txt" hidden></label>
-            <label class="btn btn-sm" style="cursor:pointer;">📂 USD/CHF <span id="fx-slot-USDCHF" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="USDCHF" accept=".csv,.txt" hidden></label>
+            <label class="btn btn-sm" style="cursor:pointer;">📂 USD/JPY <span id="fx-slot-USDJPY" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="USDJPY" accept=".csv,.txt" multiple hidden></label>
+            <label class="btn btn-sm" style="cursor:pointer;">📂 EUR/USD <span id="fx-slot-EURUSD" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="EURUSD" accept=".csv,.txt" multiple hidden></label>
+            <label class="btn btn-sm" style="cursor:pointer;">📂 AUD/USD <span id="fx-slot-AUDUSD" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="AUDUSD" accept=".csv,.txt" multiple hidden></label>
+            <label class="btn btn-sm" style="cursor:pointer;">📂 EUR/JPY <span id="fx-slot-EURJPY" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="EURJPY" accept=".csv,.txt" multiple hidden></label>
+            <label class="btn btn-sm" style="cursor:pointer;">📂 USD/CAD <span id="fx-slot-USDCAD" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="USDCAD" accept=".csv,.txt" multiple hidden></label>
+            <label class="btn btn-sm" style="cursor:pointer;">📂 USD/CHF <span id="fx-slot-USDCHF" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="USDCHF" accept=".csv,.txt" multiple hidden></label>
             <button type="button" class="btn btn-sm csv-clear" hidden>清除外匯匯入資料</button>
-            <span class="muted csv-status" role="status" style="font-size:12px;">可按商品匯入多個週期。</span>
+            <span class="muted csv-status" role="status" style="font-size:12px;">點商品可一次框選 M5/M15/H1/H4 多檔，自動偵測並存。</span>
           </div>
 
           <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;font-size:12px;">

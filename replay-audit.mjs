@@ -2,7 +2,7 @@ import { DAY, STEP, normalizeRows } from './replay-audit-engine.mjs?v=20261206en
 import { readRecentReplayIndex, readRecentReplayRange } from './replay-recent.mjs?v=1';
 import { initV1DualTrack, refreshV1DualTrack, V1_ENGINES } from './replay-v1-dualtrack.mjs?v=20261207capital1';
 import { initFxV1, refreshFxV1, FX_SYMBOLS } from './replay-fx-v1.mjs?v=20261207capital1';
-import { CSV_PERIODS, parseReplayCsv, replayHistoryLabel } from './replay-csv-history.mjs?v=1';
+import { CSV_PERIODS, parseReplayCsv, replayHistoryLabel } from './replay-csv-history.mjs?v=2';
 
 const $ = id => document.getElementById(id);
 const archiveBars = new Map();
@@ -142,36 +142,50 @@ function wireImports(group) {
 
   panel.querySelectorAll('input[type="file"][data-symbol]').forEach(input => {
     input.addEventListener('change', () => {
-      const file = input.files?.[0];
+      const files = [...(input.files || [])];
       input.value = '';
-      if (!file) return;
+      if (!files.length) return;
       const { symbol } = input.dataset;
-      const period = periodSelect.value;
+      const selectedPeriod = periodSelect.value;
       const zone = timezoneSelect.value;
       const offset = zone === 'default'
-        ? (group === whitelist && period === 'M5' ? 'auto' : 2)
+        ? (group === whitelist ? 'default' : 2)
         : zone === 'us_dst' ? zone : Number(zone);
 
       pending = pending.then(async () => {
-        setStatus(group, `正在解析 ${symbol} ${period}…`, 'busy');
-        try {
-          const { rows } = parseReplayCsv(await file.text(), {
-            period, offset, archive: archiveBars.get(symbol),
-          });
-          const key = storageKey(symbol, period);
-          const merged = normalizeRows([...(importedBars.get(key) || []), ...rows]);
-          let persisted = true;
+        const importedSummary = [];
+        const errors = [];
+        let persistedAll = true;
+        for (let idx = 0; idx < files.length; idx++) {
+          const file = files[idx];
+          setStatus(group, `正在解析 ${symbol} (${idx + 1}/${files.length})：${file.name}…`, 'busy');
           try {
-            await updateSavedBars(store => store.put(merged, key));
-          } catch {
-            persisted = false;
+            const { rows, period } = parseReplayCsv(await file.text(), {
+              period: selectedPeriod,
+              offset,
+              archive: group === whitelist ? (archiveBars.get(symbol) || []) : [],
+            });
+            const key = storageKey(symbol, period);
+            const merged = normalizeRows([...(importedBars.get(key) || []), ...rows]);
+            try {
+              await updateSavedBars(store => store.put(merged, key));
+            } catch {
+              persistedAll = false;
+            }
+            importedBars.set(key, merged);
+            importedSummary.push(`${period} (${merged.length}根)`);
+          } catch (err) {
+            errors.push(`${file.name}: ${err.message}`);
           }
-          importedBars.set(key, merged);
-          refreshHistory(group);
-          const detail = persisted ? '' : '（瀏覽器未儲存，本次可用）';
-          setStatus(group, `已匯入 ${symbol} ${period}：${merged.length} 根${detail}`);
-        } catch (err) {
-          setStatus(group, `匯入失敗：${file.name} · ${err.message}`, 'err');
+        }
+        if (importedSummary.length) refreshHistory(group);
+        if (errors.length && !importedSummary.length) {
+          setStatus(group, `匯入失敗：${errors.join('；')}`, 'err');
+        } else if (errors.length) {
+          setStatus(group, `部分匯入 ${symbol}：${importedSummary.join('、')} ｜ 失敗：${errors.join('；')}`, 'err');
+        } else {
+          const detail = persistedAll ? '' : '（瀏覽器未儲存，本次可用）';
+          setStatus(group, `已匯入 ${symbol}：${importedSummary.join('、')}${detail}`);
         }
       });
     });

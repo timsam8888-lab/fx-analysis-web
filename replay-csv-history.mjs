@@ -38,9 +38,10 @@ function inferOffset(rows, archive) {
   return bestOffset;
 }
 
-export function parseReplayCsv(text, { period, offset, archive = [] }) {
-  const seconds = CSV_PERIODS[period];
-  if (!seconds) throw new Error('請選擇 K 線週期');
+export function parseReplayCsv(text, { period = 'auto', offset = 'default', archive = [] } = {}) {
+  const isAuto = period === 'auto';
+  const expectedSeconds = isAuto ? null : CSV_PERIODS[period];
+  if (!isAuto && !expectedSeconds) throw new Error('請選擇 K 線週期');
   const lines = text.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
   const separator = lines[0].includes('\t') ? '\t' : lines[0].includes(';') ? ';' : ',';
   const split = line => line.split(separator).map(value => value.trim().replace(/^"|"$/g, ''));
@@ -72,26 +73,40 @@ export function parseReplayCsv(text, { period, offset, archive = [] }) {
       parsed.push({ ts, absolute, open: o, high: h, low: l, close: c, volume: Number(values[vol]) || Number(values[ticks]) || (!hasHeader && Number(values[5])) || 0 });
     }
   }
+  if (!parsed.length) throw new Error('找不到有效的 K 線。請檢查日期、時間與 OHLC 欄位。');
 
-  const offsetHours = offset === 'auto' ? inferOffset(parsed, archive) : offset;
+  // Detect predominant candle interval before offset conversion (invariant to constant shift)
+  const sortedTs = [...new Set(parsed.map(r => r.ts))].sort((a, b) => a - b);
+  const counts = new Map();
+  for (let i = 1; i < sortedTs.length; i++) {
+    const delta = sortedTs[i] - sortedTs[i - 1];
+    if (delta > 0 && delta <= CSV_PERIODS.H4) counts.set(delta, (counts.get(delta) || 0) + 1);
+  }
+  const [cadence, votes] = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0] || [];
+  const detectedPeriod = periods.find(([, n]) => n === cadence)?.[0] || null;
+
+  let resolvedPeriod = period;
+  if (isAuto) {
+    if (!detectedPeriod || votes < 2) {
+      throw new Error(`無法自動辨識週期（主要間距 ${cadence ? `${cadence / 60} 分` : '不明'}），僅支援 M5 / M15 / H1 / H4。`);
+    }
+    resolvedPeriod = detectedPeriod;
+  } else if (votes >= 2 && cadence !== expectedSeconds) {
+    const detected = detectedPeriod || `${cadence / 60} 分 K`;
+    throw new Error(`所選為 ${period}，CSV 主要間距為 ${detected}。請改選正確週期或切換為「自動偵測」。`);
+  }
+
+  const effectiveOffset = offset === 'default'
+    ? (resolvedPeriod === 'M5' && archive.length ? 'auto' : 2)
+    : offset;
+  const offsetHours = effectiveOffset === 'auto' ? inferOffset(parsed, archive) : effectiveOffset;
   const rows = normalizeRows(parsed.map(({ ts, absolute, open, high, low, close, volume }) => {
     const hours = offsetHours === 'us_dst' ? getUsDstServerOffsetHours(ts - 2 * 3600) : offsetHours;
     return [ts - (absolute ? 0 : hours * 3600), open, high, low, close, volume];
   }));
   if (!rows.length) throw new Error('找不到有效的 K 線。請檢查日期、時間與 OHLC 欄位。');
 
-  // Session gaps and short opening candles can occur, so use the predominant interval.
-  const counts = new Map();
-  for (let i = 1; i < rows.length; i++) {
-    const delta = rows[i][0] - rows[i - 1][0];
-    if (delta <= CSV_PERIODS.H4) counts.set(delta, (counts.get(delta) || 0) + 1);
-  }
-  const [cadence, votes] = [...counts].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0] || [];
-  if (votes >= 2 && cadence !== seconds) {
-    const detected = periods.find(([, n]) => n === cadence)?.[0] || `${cadence / 60} 分 K`;
-    throw new Error(`所選為 ${period}，CSV 主要間距為 ${detected}。請改選正確週期。`);
-  }
-  return { rows, offsetHours };
+  return { rows, offsetHours, period: resolvedPeriod };
 }
 
 function aggregate(rows, source, target, phase) {
