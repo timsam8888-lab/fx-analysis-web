@@ -183,7 +183,7 @@ function isFlatTimeFx(tsSec, intradayOnly) {
   return null;
 }
 
-export function simulateFxEngine(cfg, m5Rows, capital = 3000, imports) {
+export function simulateFxEngine(cfg, m5Rows, capital = 3000, imports, diagnostics) {
   const bars = replayStrategyBars(m5Rows, cfg.tfSec, imports);
   if (bars.length < 40) return [];
 
@@ -323,7 +323,10 @@ export function simulateFxEngine(cfg, m5Rows, capital = 3000, imports) {
     let lots = Math.floor((targetRisk / rplWithCost) * 100) / 100;
     if (lots < 0.01) {
       if (0.01 * rplWithCost <= maxRisk) lots = 0.01;
-      else continue;
+      else {
+        if (diagnostics) diagnostics.minLotSkips++;
+        continue;
+      }
     }
     lots = Math.min(lots, 0.50);
     const entry = nextB.o;
@@ -342,7 +345,8 @@ export function auditFxSolo(barsMap, capital = 3000, higherBars) {
   const map = new Map();
   for (const cfg of FX_ENGINES) {
     const rows = barsMap.get(cfg.symbol);
-    const trades = simulateFxEngine(cfg, rows, capital, higherBars?.get(cfg.symbol));
+    const diagnostics = { minLotSkips: 0 };
+    const trades = simulateFxEngine(cfg, rows, capital, higherBars?.get(cfg.symbol), diagnostics);
     let net = 0, isN = 0, oosN = 0, swap = 0, wins = 0, gp = 0, gl = 0;
     let eq = capital, peak = capital, maxDd = 0;
     for (const t of trades) {
@@ -361,7 +365,7 @@ export function auditFxSolo(barsMap, capital = 3000, higherBars) {
     map.set(cfg.id, {
       id: cfg.id, n, net: +net.toFixed(2), isNet: +isN.toFixed(2), oosNet: +oosN.toFixed(2),
       swap: +swap.toFixed(2), wr: +wr.toFixed(1), pf: +pf.toFixed(2), maxDd: +maxDd.toFixed(2),
-      qualified, trades,
+      qualified, trades, ...diagnostics,
     });
   }
   return map;
@@ -476,8 +480,8 @@ function renderFxUI() {
     const items = [
       ['外匯模擬淨值', `$${sim.finalEq.toFixed(2)}`, `${fmtUsd(sim.net)} (${retPct >= 0 ? '+' : ''}${retPct.toFixed(1)}%)`, sim.net >= 0 ? 'pos' : 'neg'],
       ['樣本外 OOS', fmtUsd(oosNet), `IS：${fmtUsd(isNet)}`, oosNet >= 0 ? 'pos' : 'neg'],
-      ['獲利因子 (PF)', pf.toFixed(2), `勝率 ${wr.toFixed(1)}% (${wins}/${n})`, pf >= 1.3 ? 'pos' : ''],
-      ['最大回撤 (DD)', `${sim.maxDd.toFixed(2)}%`, '紅線 15.0%', sim.maxDd <= 15 ? 'pos' : 'neg'],
+      ['獲利因子 (PF)', n ? pf.toFixed(2) : '—', n ? `勝率 ${wr.toFixed(1)}% (${wins}/${n})` : '無已平倉交易', pf >= 1.3 ? 'pos' : ''],
+      ['已平倉最大回撤 (DD)', `${sim.maxDd.toFixed(2)}%`, '紅線 15.0%', sim.maxDd <= 15 ? 'pos' : 'neg'],
       ['淨隔夜息', fmtUsd(swap), `跳空損 $${sim.totalGapExcessLossUsd.toFixed(2)}`, swap >= -10 ? 'pos' : 'neg'],
       ['成交 / 鎖攔截', `${n} 筆`, `美元桶/互斥攔截 ${skipped} 筆`, ''],
     ];
@@ -495,12 +499,12 @@ function renderFxUI() {
       const solo = sim.soloMap.get(e.id) || { n: 0, net: 0, isNet: 0, oosNet: 0, swap: 0, wr: 0, pf: 0, maxDd: 0, qualified: false };
       const dim = fxState.enabled.has(e.id) ? '' : 'opacity:0.55;';
       const v = solo.n === 0
-        ? '<span class="muted">請匯入CSV</span>'
+        ? `<span class="muted">${fxBarsBySymbol.get(e.symbol)?.length || fxHigherBars.has(e.symbol) ? '無已平倉' : '請匯入 CSV'}</span>`
         : (solo.qualified ? '<span style="color:#34d399;font-weight:700;">✅ 入選白名單</span>' : '<span style="color:#f87171;">❌ 建議淘汰</span>');
       return `<tr style="${dim}">
         <td><strong>${e.label}</strong></td>
         <td>${v}</td>
-        <td style="text-align:right;">${solo.n}</td>
+        <td style="text-align:right;">${solo.n}${solo.minLotSkips ? `<br><span class="muted" title="獨立回測中，0.01 手的預估停損風險超過單筆上限">最小手數跳過 ${solo.minLotSkips}</span>` : ''}</td>
         <td style="text-align:right;">${solo.wr.toFixed(1)}%</td>
         <td style="text-align:right;" class="${solo.pf >= 1.15 ? 'pos' : 'neg'}">${solo.pf.toFixed(2)}</td>
         <td style="text-align:right;" class="${solo.isNet >= 0 ? 'pos' : 'neg'}">${fmtUsd(solo.isNet)}</td>
@@ -583,6 +587,10 @@ export function initFxV1(barsBySymbol, higherBars) {
     document.getElementById('fx-toggle-body').textContent = body.hidden ? '▼ 展開外匯 6 檔擴充模擬室' : '▲ 收合外匯 6 檔擴充模擬室';
   });
 
+  document.getElementById('fx-capital')?.addEventListener('change', (e) => {
+    const val = Number(e.target.value);
+    if (Number.isFinite(val) && val >= 100) { fxState.capital = val; refreshFxV1(false); }
+  });
   document.getElementById('fx-btn-whitelist')?.addEventListener('click', () => refreshFxV1(true));
   document.getElementById('fx-chk-usdcap')?.addEventListener('change', (e) => { fxState.useUsdCap = e.target.checked; refreshFxV1(false); });
   document.getElementById('fx-chk-eurchf')?.addEventListener('change', (e) => { fxState.useEurChfLock = e.target.checked; refreshFxV1(false); });

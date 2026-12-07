@@ -6,7 +6,7 @@
   <meta name="description" content="FX-analysis 自動化交易檢視室：匯入各週期 MT5 K 線歷史資料，檢視 v1.2 靜態白名單與 FX-v1 外匯組合。">
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
-  <script type="module" src="./replay-audit.mjs?v=20261207csv1"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261207capital1"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -104,9 +104,6 @@
           <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
             <div id="v1-data-span" class="muted" style="font-size:12px;">載入歷史長度中…</div>
             <div class="top-group" style="gap:10px;flex-wrap:wrap;font-size:12px;">
-              <label class="muted">本金 (u)
-                <input id="v1-capital" class="ctrl" type="number" min="100" step="100" value="3000" style="width:76px;text-align:center;">
-              </label>
               <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;" title="每引擎滿30筆檢查近30筆PF<0.95自動暫停，或單引擎回撤>=8%單獨熔斷，不連坐好引擎">
                 <input id="v1-chk-gov30" type="checkbox" checked> 30筆治理＋單引擎8%熔斷
               </label>
@@ -125,6 +122,17 @@
                 <option value="oos">僅看：樣本外 OOS（後 50%）</option>
               </select>
             </div>
+          </div>
+
+          <div class="top-group capital-presets" role="group" aria-label="模擬本金快選" style="gap:6px;flex-wrap:wrap;">
+            <label class="muted" style="font-size:12px;">模擬本金 (USD)
+              <input id="v1-capital" class="ctrl" type="number" min="100" step="any" value="3000" style="width:76px;text-align:center;">
+            </label>
+            <button type="button" class="btn btn-sm btn-preset" data-capital="100" aria-pressed="false">100u</button>
+            <button type="button" class="btn btn-sm btn-preset" data-capital="300" aria-pressed="false">300u</button>
+            <button type="button" class="btn btn-sm btn-preset" data-capital="1000" aria-pressed="false">1,000u</button>
+            <button type="button" class="btn btn-sm btn-preset is-active" data-capital="3000" aria-pressed="true">3,000u</button>
+            <span id="v1-capital-budget" class="muted" role="status" style="font-size:12px;"></span>
           </div>
 
           <div id="v1-engine-checks" class="product-check-group" style="gap:6px;"></div>
@@ -240,6 +248,17 @@
                 <option value="oos">僅看：樣本外 OOS</option>
               </select>
             </div>
+          </div>
+
+          <div class="top-group capital-presets" role="group" aria-label="模擬本金快選" style="gap:6px;flex-wrap:wrap;">
+            <label class="muted" style="font-size:12px;">模擬本金 (USD)
+              <input id="fx-capital" class="ctrl" type="number" min="100" step="any" value="3000" style="width:76px;text-align:center;">
+            </label>
+            <button type="button" class="btn btn-sm btn-preset" data-capital="100" aria-pressed="false">100u</button>
+            <button type="button" class="btn btn-sm btn-preset" data-capital="300" aria-pressed="false">300u</button>
+            <button type="button" class="btn btn-sm btn-preset" data-capital="1000" aria-pressed="false">1,000u</button>
+            <button type="button" class="btn btn-sm btn-preset is-active" data-capital="3000" aria-pressed="true">3,000u</button>
+            <span id="fx-capital-budget" class="muted" role="status" style="font-size:12px;"></span>
           </div>
 
           <div id="fx-engine-checks" class="product-check-group" style="gap:6px;"></div>

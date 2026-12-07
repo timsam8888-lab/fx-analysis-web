@@ -239,7 +239,7 @@ function scaleTradeByLots(tr, newLots) {
 // =====================================================================
 // Single Engine Signal & Trade Generator (includes Gap-Past-SL tracking)
 // =====================================================================
-export function simulateV1Engine(cfg, m5Rows, capital = 3000, imports) {
+export function simulateV1Engine(cfg, m5Rows, capital = 3000, imports, diagnostics) {
   const bars = replayStrategyBars(m5Rows, cfg.tfSec, imports);
   if (bars.length < 60) return [];
 
@@ -400,7 +400,10 @@ export function simulateV1Engine(cfg, m5Rows, capital = 3000, imports) {
     let lots = Math.floor((targetRisk / riskPerLotWithCost) * 100) / 100;
     if (lots < 0.01) {
       if (0.01 * riskPerLotWithCost <= maxRisk) lots = 0.01;
-      else continue;
+      else {
+        if (diagnostics) diagnostics.minLotSkips++;
+        continue;
+      }
     }
     lots = Math.min(lots, 0.50);
     const entry = nextB.o;
@@ -418,7 +421,8 @@ export function auditSoloEngines(rawBarsBySymbol, capital = 3000, higherBars) {
   const map = new Map();
   for (const cfg of V1_ENGINES) {
     const rows = rawBarsBySymbol.get(cfg.symbol);
-    const trades = simulateV1Engine(cfg, rows, capital, higherBars?.get(cfg.symbol));
+    const diagnostics = { minLotSkips: 0 };
+    const trades = simulateV1Engine(cfg, rows, capital, higherBars?.get(cfg.symbol), diagnostics);
     let net = 0, isN = 0, oosN = 0, swap = 0, wins = 0, gp = 0, gl = 0, gapLoss = 0;
     let eq = capital, peak = capital, maxDd = 0;
     for (const t of trades) {
@@ -437,7 +441,7 @@ export function auditSoloEngines(rawBarsBySymbol, capital = 3000, higherBars) {
     map.set(cfg.id, {
       id: cfg.id, n, net: +net.toFixed(2), isNet: +isN.toFixed(2), oosNet: +oosN.toFixed(2),
       swap: +swap.toFixed(2), wr: +wr.toFixed(1), pf: +pf.toFixed(2), maxDd: +maxDd.toFixed(2),
-      gapExcessLossUsd: +gapLoss.toFixed(2), qualified, trades,
+      gapExcessLossUsd: +gapLoss.toFixed(2), qualified, trades, ...diagnostics,
     });
   }
   return map;
@@ -726,7 +730,7 @@ function renderV1UI() {
     const items = [
       ['期末淨值 / 淨利', `$${sim.finalEq.toFixed(2)}`, `${fmtUsd(sim.net)} (${retPct >= 0 ? '+' : ''}${retPct.toFixed(1)}%)`, sim.net >= 0 ? 'pos' : 'neg'],
       ['樣本外 OOS 淨利', fmtUsd(oosNet), `樣本內 IS：${fmtUsd(isNet)}`, oosNet >= 0 ? 'pos' : 'neg'],
-      ['獲利因子 (PF)', pf.toFixed(2), `勝率 ${wr.toFixed(1)}% (${wins}/${n})`, pf >= 1.3 ? 'pos' : ''],
+      ['獲利因子 (PF)', n ? pf.toFixed(2) : '—', n ? `勝率 ${wr.toFixed(1)}% (${wins}/${n})` : '無已平倉交易', pf >= 1.3 ? 'pos' : ''],
       ['盯市最大回撤 (DD)', `${sim.maxDd.toFixed(2)}%`, `盤中壓力 ${sim.intrabarMaxDd.toFixed(2)}% · 紅線 15%`, sim.maxDd <= 15 ? 'pos' : 'neg'],
       ['淨隔夜息 / 跳空損', fmtUsd(swap), `跳空超額損 $${sim.totalGapExcessLossUsd.toFixed(2)}`, swap >= -10 ? 'pos' : 'neg'],
       ['成交 / 風控攔截', `${n} 筆`, `Brent1%/2%鎖/治理擋下 ${skipped} 筆`, ''],
@@ -778,7 +782,7 @@ function renderV1UI() {
       return `<tr style="${dim}">
         <td><strong>${e.label}</strong></td>
         <td>${verdict}</td>
-        <td style="text-align:right;">${solo.n}</td>
+        <td style="text-align:right;">${solo.n}${solo.minLotSkips ? `<br><span class="muted" title="獨立回測中，0.01 手的預估停損風險超過單筆上限">最小手數跳過 ${solo.minLotSkips}</span>` : ''}</td>
         <td style="text-align:right;">${solo.wr.toFixed(1)}%</td>
         <td style="text-align:right;font-weight:600;" class="${solo.pf >= 1.15 ? 'pos' : 'neg'}">${solo.pf.toFixed(2)}</td>
         <td style="text-align:right;" class="${solo.isNet >= 0 ? 'pos' : 'neg'}">${fmtUsd(solo.isNet)}</td>
@@ -996,7 +1000,7 @@ export function initV1DualTrack(getRawBarsFn, getHigherBarsFn = () => new Map())
 
   document.getElementById('v1-capital')?.addEventListener('change', (e) => {
     const val = Number(e.target.value);
-    if (val >= 100) { v1State.capital = val; refreshV1DualTrack(false); }
+    if (Number.isFinite(val) && val >= 100) { v1State.capital = val; refreshV1DualTrack(false); }
   });
   document.getElementById('v1-chk-cap')?.addEventListener('change', (e) => { v1State.useCap = e.target.checked; refreshV1DualTrack(false); });
   document.getElementById('v1-chk-daily')?.addEventListener('change', (e) => { v1State.useDaily = e.target.checked; refreshV1DualTrack(false); });

@@ -52,5 +52,11 @@ assert.ok(whitelistSolo.get('btc_h4_dc').n > 0, 'Whitelist H4 should backtest on
 assert.ok(fxSolo.get('usdjpy_h4_dc').n > 0, 'FX H4 should backtest on H4-only history');
 assert.equal(whitelistSolo.get('btc_m15_orb').n, 0);
 assert.equal(fxSolo.get('usdjpy_m15_orb').n, 0);
+const smallWhitelist = auditSoloEngines(new Map(), 100, btc).get('btc_h4_dc');
+const smallFx = auditFxSolo(new Map(), 100, fx).get('usdjpy_h4_dc');
+assert.equal(smallWhitelist.n, 0);
+assert.equal(smallFx.n, 0);
+assert.ok(smallWhitelist.minLotSkips > 0, 'H4 reports minimum-lot skips separately');
+assert.ok(smallFx.minLotSkips > 0, 'FX reports minimum-lot skips separately');
 
 console.log('Replay CSV: M5/M15/H1/H4 parsing, phase alignment, source priority, causal pricing and both H4 engines passed.');

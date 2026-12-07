@@ -1,7 +1,7 @@
 import { DAY, STEP, normalizeRows } from './replay-audit-engine.mjs?v=20261206eng6';
 import { readRecentReplayIndex, readRecentReplayRange } from './replay-recent.mjs?v=1';
-import { initV1DualTrack, refreshV1DualTrack, V1_ENGINES } from './replay-v1-dualtrack.mjs?v=20261207csv1';
-import { initFxV1, refreshFxV1, FX_SYMBOLS } from './replay-fx-v1.mjs?v=20261207csv1';
+import { initV1DualTrack, refreshV1DualTrack, V1_ENGINES } from './replay-v1-dualtrack.mjs?v=20261207capital1';
+import { initFxV1, refreshFxV1, FX_SYMBOLS } from './replay-fx-v1.mjs?v=20261207capital1';
 import { CSV_PERIODS, parseReplayCsv, replayHistoryLabel } from './replay-csv-history.mjs?v=1';
 
 const $ = id => document.getElementById(id);
@@ -209,8 +209,44 @@ $('theme-btn').addEventListener('click', () => {
   window.dispatchEvent(new Event('resize'));
 });
 
+function wireCapitalPresets(id, limitDescription) {
+  const input = $(`${id}-capital`);
+  const buttons = input.closest('.capital-presets').querySelectorAll('[data-capital]');
+  const budget = $(`${id}-capital-budget`);
+  let capital = Number(input.value);
+  const dollars = amount => `$${amount.toFixed(2)}`;
+
+  function render() {
+    for (const button of buttons) {
+      const active = Number(button.dataset.capital) === capital;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    }
+    budget.textContent = `單筆目標 ${dollars(capital * 0.005)} · ${limitDescription(capital, dollars)}`;
+  }
+
+  input.addEventListener('change', () => {
+    const next = Number(input.value);
+    if (Number.isFinite(next) && next >= 100) capital = next;
+    input.value = capital;
+    render();
+  });
+
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      input.value = button.dataset.capital;
+      input.dispatchEvent(new Event('change'));
+    });
+  }
+  render();
+}
+
 initV1DualTrack(() => whitelist.raw, () => whitelist.higher);
 initFxV1(fx.raw, fx.higher);
+wireCapitalPresets('v1', (capital, dollars) =>
+  `起始 Brent 上限 ${dollars(capital * 0.01)} · 起始總上限 ${dollars(capital * 0.02)}（啟用時）`);
+wireCapitalPresets('fx', (capital, dollars) =>
+  `起始美元桶／交叉盤桶各 ${dollars(capital * 0.01)}（啟用時）`);
 importedBars = await loadSavedBars();
 for (const group of [whitelist, fx]) {
   refreshHistory(group);
