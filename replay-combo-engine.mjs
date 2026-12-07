@@ -13,6 +13,8 @@ export const PRODUCTS = {
   GBPUSD: { label: 'GBP/USD', group: 'fx', units: 100000, quote: 'USD' },
   USDJPY: { label: 'USD/JPY', group: 'fx', units: 100000, quote: 'JPY' },
   AUDUSD: { label: 'AUD/USD', group: 'fx', units: 100000, quote: 'USD' },
+  SPXUSD: { label: 'SPX/USD', group: 'index', units: 100, quote: 'USD' },
+  NASUSD: { label: 'NAS/USD', group: 'index', units: 10, quote: 'USD' },
 };
 
 const strategy = (name, groups, detail, source) => ({ name, groups, detail, url: 'https://github.com/' + source });

@@ -151,5 +151,37 @@
     "is24x7": false,
     "tripleSwapUtcDay": 3,
     "note": "Pro實盤點模式: 多 -2.31pt / 空 -5.16pt (1pt=$1, 週三3×, 佣金$6/手)"
+  },
+  "SPXUSD": {
+    "mode": "points",
+    "digits": 2,
+    "contractSize": 100,
+    "commissionUsdPerLot": 6,
+    "commissionNote": "畫面標示 in 成交，實扣單邊或來回待成交紀錄核對",
+    "stopLevelPoints": 50,
+    "tradingHoursBroker": "Mon-Wed 01:03-23:59 (Thu-Fri pending)",
+    "longPoints": -130.731,
+    "shortPoints": 35.857,
+    "longUsdPerLotDay": -130.731,
+    "shortUsdPerLotDay": 35.857,
+    "is24x7": false,
+    "tripleSwapUtcDay": 5,
+    "note": "Pro實盤點模式(S&P 500): 多 -130.731pt / 空 +35.857pt (1pt=$1, 0.01手每1指數點=$1, 週五3×, 佣金$6/手)"
+  },
+  "NASUSD": {
+    "mode": "points",
+    "digits": 1,
+    "contractSize": 10,
+    "commissionUsdPerLot": 6,
+    "commissionNote": "畫面標示 in 成交，實扣單邊或來回待成交紀錄核對",
+    "stopLevelPoints": 50,
+    "tradingHoursBroker": "Mon-Tue 01:03-23:59 (Wed-Fri pending)",
+    "longPoints": -48.756,
+    "shortPoints": 13.373,
+    "longUsdPerLotDay": -48.756,
+    "shortUsdPerLotDay": 13.373,
+    "is24x7": false,
+    "tripleSwapUtcDay": 5,
+    "note": "Pro實盤點模式(NASDAQ-100): 多 -48.756pt / 空 +13.373pt (1pt=$1, 0.01手每1指數點=$0.10, 週五3×, 佣金$6/手)"
   }
 }
