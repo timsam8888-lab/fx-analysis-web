@@ -9,6 +9,7 @@ import {
 } from './replay-audit-engine.mjs?v=20261206eng6';
 import { readRecentReplayIndex, readRecentReplayRange } from './replay-recent.mjs?v=1';
 import { initV1DualTrack, refreshV1DualTrack } from './replay-v1-dualtrack.mjs?v=20261206v3';
+import { initFxV1 } from './replay-fx-v1.mjs?v=20261206fx1';
 
 const LC = window.LightweightCharts;
 const $ = id => document.getElementById(id);
@@ -2508,6 +2509,7 @@ function wireEvents() {
   initCharts();
   wireEvents();
   initV1DualTrack(() => state.rawBarsBySymbol);
+  initFxV1();
   applyPreset('500u-demo');
   void loadHistoricalData(104);
 })();

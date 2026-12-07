@@ -7,7 +7,7 @@
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit24"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit25"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -306,6 +306,63 @@
               </table>
             </div>
           </details>
+        </div>
+      </section>
+
+      <!-- FX-v1 Major FX & EURJPY Expansion Simulator (ECC FX-CP-01) -->
+      <section id="fx-v1-section" class="settings-card" style="border-color:rgba(59,130,246,0.45);">
+        <div class="settings-head">
+          <div class="settings-head-left" style="gap:8px;flex-wrap:wrap;">
+            <span class="brand-badge" style="background:#2563eb;color:#fff;">FX-v1 外匯</span>
+            <strong style="font-size:14px;">外匯 6 檔擴充模擬室（美元 1% 總桶鎖 · EUR/CHF 互斥 · EURJPY 非美元分散）</strong>
+          </div>
+          <div class="top-group" style="gap:6px;flex-wrap:wrap;">
+            <button type="button" id="fx-btn-whitelist" class="btn btn-sm btn-primary" style="background:#2563eb;border-color:#2563eb;">✨ 一鍵套用外匯白名單</button>
+            <button type="button" id="fx-toggle-body" class="btn btn-sm">▼ 展開外匯 6 檔擴充模擬室</button>
+          </div>
+        </div>
+
+        <div id="fx-v1-body" hidden style="padding:12px 14px;display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;background:var(--panel-2);padding:8px 10px;border-radius:8px;">
+            <span class="muted" style="font-size:12px;font-weight:600;">外匯 MT5 5分K CSV 匯入：</span>
+            <label class="btn btn-sm" style="cursor:pointer;">📂 USD/JPY <span id="fx-slot-USDJPY" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="USDJPY" accept=".csv,.txt" hidden></label>
+            <label class="btn btn-sm" style="cursor:pointer;">📂 EUR/USD <span id="fx-slot-EURUSD" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="EURUSD" accept=".csv,.txt" hidden></label>
+            <label class="btn btn-sm" style="cursor:pointer;">📂 AUD/USD <span id="fx-slot-AUDUSD" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="AUDUSD" accept=".csv,.txt" hidden></label>
+            <label class="btn btn-sm" style="cursor:pointer;">📂 EUR/JPY <span id="fx-slot-EURJPY" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="EURJPY" accept=".csv,.txt" hidden></label>
+            <label class="btn btn-sm" style="cursor:pointer;">📂 USD/CAD <span id="fx-slot-USDCAD" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="USDCAD" accept=".csv,.txt" hidden></label>
+            <label class="btn btn-sm" style="cursor:pointer;">📂 USD/CHF <span id="fx-slot-USDCHF" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="USDCHF" accept=".csv,.txt" hidden></label>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;font-size:12px;">
+            <div id="fx-data-span" class="muted">請匯入上方 1~2 年 MT5 5 分 K CSV 進行外匯獨立體檢</div>
+            <div class="top-group" style="gap:10px;flex-wrap:wrap;">
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="fx-chk-usdcap" type="checkbox" checked> 美元桶 1.0% 上限</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="fx-chk-eurchf" type="checkbox" checked> EUR/CHF 互斥鎖</label>
+              <select id="fx-sel-window" class="ctrl" style="padding:3px 6px;">
+                <option value="all">檢視：全期間（IS + OOS）</option>
+                <option value="is">僅看：樣本內 IS</option>
+                <option value="oos">僅看：樣本外 OOS</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="fx-engine-checks" class="product-check-group" style="gap:6px;"></div>
+          <div id="fx-kpi-grid" class="kpi-grid" style="margin:0;"></div>
+
+          <div style="overflow-x:auto;">
+            <table class="data-table" style="width:100%;font-size:12px;">
+              <thead>
+                <tr>
+                  <th>外匯候選引擎（3 大家族）</th><th>白名單判定</th><th style="text-align:right;">獨立筆數</th>
+                  <th style="text-align:right;">勝率</th><th style="text-align:right;">獨立PF</th>
+                  <th style="text-align:right;">獨立 IS</th><th style="text-align:right;">獨立 OOS</th>
+                  <th style="text-align:right;">獨立DD</th><th style="text-align:right;">獨立Swap</th>
+                  <th style="text-align:right;">獨立淨利 ($)</th>
+                </tr>
+              </thead>
+              <tbody id="fx-engine-tbody"></tbody>
+            </table>
+          </div>
         </div>
       </section>
 
