@@ -1,10 +1,13 @@
-// Clean-Slate v1.2 Dual-Track Automated Strategy Simulator for replay.html
-// Implements ECC Frozen Spec v1 (CP-02) + LLM Council #2 Governance (CP-05):
-// - Solo Independent Audit per engine (prevents one bad engine from blinding others via global halt)
-// - Static Whitelist Auto-Selector (prunes engines failing 1+ yr OOS / PF before live)
-// - Trade-Count Governance (30-trade rolling PF < 0.95 auto-pause per engine)
-// - Per-Engine Physical DD Circuit Breaker (pauses only the broken engine, not the whole roster)
-// - Portfolio-level 2.0% concurrent risk cap, 3.0% daily loss breaker, 15.0% global DD safety switch
+// Clean-Slate v1.3 Dual-Track Automated Strategy Simulator for replay.html
+// Implements ECC Frozen Spec v1 (CP-02) + LLM Council #2 Governance (CP-05) + Codex Audit Spec (CP-08):
+// - Shared chronological Mark-to-Market (M2M) equity path between chart and 15% halt breaker
+// - Exact exitTs chronological settlement (fixes reverse-entryTs splice order bug)
+// - M2M unrealized valuation using latest known M5 close <= t; intrabar stress DD tracked separately
+// - 15.0% M2M DD halt locks new entries until end of run (no unlock on rebound); open trades exit normally
+// - Gap-past-SL fills at gapped bar open and records gapExcessLossUsd separately
+// - Brent shared 1.0% risk bucket (with spread+comm included in SL risk) inside 2.0% portfolio cap;
+//   simultaneous entries prioritize Donchian20 > EMA, dynamically shrinking EMA to >= 0.01 lot or skipping
+// - Formal Unseal Gate (Q7: >=180d, >=35 H4 baseline, >=60 USD/JPY) & USD/JPY Inclusion Gate (Q8)
 
 const FALLBACK_SWAPS = {
   XAUUSD: { mode: 'points', digits: 2, contractSize: 100, commissionUsdPerLot: 6, longUsdPerLotDay: -52.973, shortUsdPerLotDay: 28.89, tripleSwapUtcDay: 3 },
@@ -15,7 +18,7 @@ const FALLBACK_SWAPS = {
   BTCUSD: { mode: 'pct_current', digits: 2, contractSize: 1, commissionAssumptionUsdPerLot: 6, longAnnualPct: -15.5, shortAnnualPct: 2.0, tripleSwapUtcDay: 5 },
 };
 
-const TYPICAL_SPREAD = {
+export const TYPICAL_SPREAD = {
   XAUUSD: 0.25,
   XAGUSD: 0.025,
   BRUSD: 0.04,
@@ -26,19 +29,21 @@ const TYPICAL_SPREAD = {
 
 export const V1_ENGINES = [
   // Core Intraday (Zero Swap, 21:55 UTC flat)
-  { id: 'xau_m15_orb',  symbol: 'XAUUSD', label: 'XAU/USD M15 歐美盤ORB突破（日內）', tfSec: 900,   strat: 'ORB',          intradayOnly: true,  riskPct: 0.5, maxRiskCap: 0.5, defaultOn: true,  tier: 'v1' },
-  { id: 'xau_m15_ema',  symbol: 'XAUUSD', label: 'XAU/USD M15 EMA回踩（日內）',       tfSec: 900,   strat: 'EMA_Pullback', intradayOnly: true,  riskPct: 0.5, maxRiskCap: 0.5, defaultOn: false, tier: 'v1' },
-  { id: 'btc_h1_ema',   symbol: 'BTCUSD', label: 'BTC/USD H1 EMA回踩（日內）',        tfSec: 3600,  strat: 'EMA_Pullback', intradayOnly: true,  riskPct: 0.5, maxRiskCap: 0.5, defaultOn: true,  tier: 'v1' },
-  { id: 'btc_m15_orb',  symbol: 'BTCUSD', label: 'BTC/USD M15 ORB突破（日內）',       tfSec: 900,   strat: 'ORB',          intradayOnly: true,  riskPct: 0.5, maxRiskCap: 0.5, defaultOn: true,  tier: 'v1' },
-  { id: 'xbr_m15_orb',  symbol: 'BRUSD',  label: 'XBR/USD M15 ORB突破（日內）',       tfSec: 900,   strat: 'ORB',          intradayOnly: true,  riskPct: 0.5, maxRiskCap: 0.5, defaultOn: true,  tier: 'v1' },
+  { id: 'xau_m15_orb',  symbol: 'XAUUSD', label: 'XAU/USD M15 歐美盤ORB突破（日內）', tfSec: 900,   strat: 'ORB',          intradayOnly: true,  riskPct: 0.5, maxRiskCap: 0.5, priority: 50, defaultOn: false, tier: 'v1' },
+  { id: 'xau_m15_ema',  symbol: 'XAUUSD', label: 'XAU/USD M15 EMA回踩（日內）',       tfSec: 900,   strat: 'EMA_Pullback', intradayOnly: true,  riskPct: 0.5, maxRiskCap: 0.5, priority: 60, defaultOn: false, tier: 'v1' },
+  { id: 'btc_h1_ema',   symbol: 'BTCUSD', label: 'BTC/USD H1 EMA回踩（日內）',        tfSec: 3600,  strat: 'EMA_Pullback', intradayOnly: true,  riskPct: 0.5, maxRiskCap: 0.5, priority: 55, defaultOn: false, tier: 'v1' },
+  { id: 'btc_m15_orb',  symbol: 'BTCUSD', label: 'BTC/USD M15 ORB突破（日內）',       tfSec: 900,   strat: 'ORB',          intradayOnly: true,  riskPct: 0.5, maxRiskCap: 0.5, priority: 65, defaultOn: false, tier: 'v1' },
+  { id: 'xbr_m15_orb',  symbol: 'BRUSD',  label: 'XBR/USD M15 ORB突破（日內）',       tfSec: 900,   strat: 'ORB',          intradayOnly: true,  riskPct: 0.5, maxRiskCap: 0.5, priority: 40, defaultOn: false, tier: 'v1' },
   // Core Swing (Carry-Filtered, Fri 20:55 flat for commodities)
-  { id: 'xbr_h4_long',  symbol: 'BRUSD',  label: 'XBR/USD H4 正息多頭波段（波段）',   tfSec: 14400, strat: 'H4_EmaTrail',  intradayOnly: false, riskPct: 0.5, maxRiskCap: 1.0, defaultOn: true,  tier: 'v1' },
-  { id: 'xbr_h4_dc',    symbol: 'BRUSD',  label: 'XBR/USD H4 Donchian20正息多（波段）', tfSec: 14400, strat: 'H4_Donchian', intradayOnly: false, riskPct: 0.5, maxRiskCap: 1.0, defaultOn: true,  tier: 'v1' },
-  { id: 'btc_h4_dc',    symbol: 'BTCUSD', label: 'BTC/USD H4 Donchian20突破（波段）', tfSec: 14400, strat: 'H4_Donchian',  intradayOnly: false, riskPct: 0.5, maxRiskCap: 1.0, defaultOn: true,  tier: 'v1' },
-  { id: 'btc_h4_trail', symbol: 'BTCUSD', label: 'BTC/USD H4 趨勢回踩追蹤（波段）',   tfSec: 14400, strat: 'H4_EmaTrail',  intradayOnly: false, riskPct: 0.5, maxRiskCap: 1.0, defaultOn: false, tier: 'v1' },
+  { id: 'xbr_h4_dc',    symbol: 'BRUSD',  label: 'XBR/USD H4 Donchian20正息多（波段）', tfSec: 14400, strat: 'H4_Donchian', intradayOnly: false, riskPct: 0.5, maxRiskCap: 1.0, priority: 10, defaultOn: true,  tier: 'v1' },
+  { id: 'btc_h4_dc',    symbol: 'BTCUSD', label: 'BTC/USD H4 Donchian20突破（波段）', tfSec: 14400, strat: 'H4_Donchian',  intradayOnly: false, riskPct: 0.5, maxRiskCap: 1.0, priority: 15, defaultOn: true,  tier: 'v1' },
+  { id: 'xbr_h4_long',  symbol: 'BRUSD',  label: 'XBR/USD H4 正息多頭波段（波段）',   tfSec: 14400, strat: 'H4_EmaTrail',  intradayOnly: false, riskPct: 0.5, maxRiskCap: 1.0, priority: 20, defaultOn: true,  tier: 'v1' },
+  { id: 'btc_h4_trail', symbol: 'BTCUSD', label: 'BTC/USD H4 趨勢回踩追蹤（波段）',   tfSec: 14400, strat: 'H4_EmaTrail',  intradayOnly: false, riskPct: 0.5, maxRiskCap: 1.0, priority: 70, defaultOn: false, tier: 'v1' },
   // v2 Reference
-  { id: 'xti_h4_long',  symbol: 'XTIUSD', label: 'XTI/USD H4 正息多頭波段（v2 參考）', tfSec: 14400, strat: 'H4_EmaTrail',  intradayOnly: false, riskPct: 0.5, maxRiskCap: 1.0, defaultOn: false, tier: 'v2' },
+  { id: 'xti_h4_long',  symbol: 'XTIUSD', label: 'XTI/USD H4 正息多頭波段（v2 參考）', tfSec: 14400, strat: 'H4_EmaTrail',  intradayOnly: false, riskPct: 0.5, maxRiskCap: 1.0, priority: 80, defaultOn: false, tier: 'v2' },
 ];
+
+const ENGINE_BY_ID = Object.fromEntries(V1_ENGINES.map(e => [e.id, e]));
 
 let swapSpecs = { ...FALLBACK_SWAPS };
 let getBarsFn = () => new Map();
@@ -49,8 +54,8 @@ const v1State = {
   enabled: new Set(V1_ENGINES.filter(e => e.defaultOn).map(e => e.id)),
   useCap: true,
   useDaily: true,
-  useGov30: true,      // 30-trade governance + per-engine 8% physical DD breaker
-  useGlobalHalt: true, // 15% portfolio DD halt
+  useGov30: true,
+  useGlobalHalt: true,
   window: 'all',
   filterEngine: 'all',
   filterStatus: 'executed',
@@ -58,6 +63,58 @@ const v1State = {
   soloStats: new Map(),
 };
 
+// =====================================================================
+// Q7 & Q8 Formal Governance Evaluators (Codex CP-08 Spec)
+// =====================================================================
+export function evaluateFormalUnseal({
+  elapsedCalendarDays = 0,
+  baselineClosedTrades = 0,
+  usdjpyClosedTrades = 0,
+  minDays = 180,
+  minBaselineTrades = 35,
+  minUsdjpyTrades = 60,
+  reviewCadenceDays = 30,
+} = {}) {
+  const missing = [];
+  if (elapsedCalendarDays < minDays) missing.push(`日曆天數不足(${elapsedCalendarDays}/${minDays})`);
+  if (baselineClosedTrades < minBaselineTrades) missing.push(`H4基準筆數不足(${baselineClosedTrades}/${minBaselineTrades})`);
+  if (usdjpyClosedTrades < minUsdjpyTrades) missing.push(`USD/JPY筆數不足(${usdjpyClosedTrades}/${minUsdjpyTrades})`);
+  const unsealed = missing.length === 0;
+  return {
+    unsealed,
+    metricsSealed: !unsealed,
+    nextReviewOffsetDays: unsealed ? 0 : reviewCadenceDays,
+    missing,
+  };
+}
+
+export function evaluateUsdJpyInclusion({
+  baseMaxDdPct,
+  candMaxDdPct,
+  baseStressNetUsd,
+  candStressNetUsd,
+  minRelReduction = 0.15,
+  minAbsReductionPp = 1.0,
+}) {
+  const EPS = 1e-9;
+  const maxAllowedRel = baseMaxDdPct * (1 - minRelReduction);
+  const maxAllowedAbs = baseMaxDdPct - minAbsReductionPp;
+  const requiredMaxDdPct = Math.min(maxAllowedRel, maxAllowedAbs);
+  const relPass = baseMaxDdPct > 0 && ((baseMaxDdPct - candMaxDdPct) / baseMaxDdPct) + EPS >= minRelReduction;
+  const absPass = (baseMaxDdPct - candMaxDdPct) + EPS >= minAbsReductionPp;
+  const netPass = candStressNetUsd + EPS >= baseStressNetUsd;
+  return {
+    accepted: relPass && absPass && netPass,
+    relPass,
+    absPass,
+    netPass,
+    requiredMaxDdPct: +requiredMaxDdPct.toFixed(4),
+  };
+}
+
+// =====================================================================
+// Core Indicators & Cost Helpers
+// =====================================================================
 function resampleM5(rows, tfSec) {
   const buckets = new Map();
   for (let i = 0; i < rows.length; i++) {
@@ -161,6 +218,43 @@ function canHoldOvernight(symbol, side) {
   return true;
 }
 
+export function getRiskPerLotWithCost(symbol, slDist) {
+  const spec = swapSpecs[symbol] || FALLBACK_SWAPS[symbol];
+  const spread = TYPICAL_SPREAD[symbol] ?? 0.04;
+  const commPerLot = spec.commissionUsdPerLot ?? spec.commissionAssumptionUsdPerLot ?? 6;
+  return (slDist + spread) * spec.contractSize + commPerLot;
+}
+
+// Binary search latest M5 bar with t <= targetTs
+function findLatestBarAtOrBefore(rows, targetTs) {
+  if (!rows || !rows.length) return null;
+  let lo = 0, hi = rows.length - 1, ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid][0] <= targetTs) { ans = mid; lo = mid + 1; }
+    else hi = mid - 1;
+  }
+  return ans >= 0 ? rows[ans] : null;
+}
+
+function scaleTradeByLots(tr, newLots) {
+  if (Math.abs(newLots - tr.lots) < 1e-9) return tr;
+  const ratio = tr.lots > 0 ? newLots / tr.lots : 0;
+  return {
+    ...tr,
+    lots: +newLots.toFixed(2),
+    riskUsd: +(tr.riskUsd * ratio).toFixed(2),
+    gross: +(tr.gross * ratio).toFixed(2),
+    cost: +(tr.cost * ratio).toFixed(2),
+    swap: +(tr.swap * ratio).toFixed(2),
+    net: +(tr.net * ratio).toFixed(2),
+    gapExcessLossUsd: +((tr.gapExcessLossUsd || 0) * ratio).toFixed(2),
+  };
+}
+
+// =====================================================================
+// Single Engine Signal & Trade Generator (includes Gap-Past-SL tracking)
+// =====================================================================
 export function simulateV1Engine(cfg, m5Rows, capital = 3000) {
   if (!m5Rows || m5Rows.length < 200) return [];
   const bars = resampleM5(m5Rows, cfg.tfSec);
@@ -196,15 +290,34 @@ export function simulateV1Engine(cfg, m5Rows, capital = 3000) {
     } else if (hour >= orbEnd && orbHigh > -Infinity) orbReady = true;
 
     if (pos) {
-      let exitPx = null, exitReason = null;
+      let exitPx = null, exitReason = null, gapExcessLossUsd = 0;
       const flatReason = isFlatTime(cfg.symbol, b.t, cfg.intradayOnly);
       if (pos.side > 0) {
-        if (b.l <= pos.sl) { exitPx = pos.sl; exitReason = 'SL'; }
-        else if (pos.tp && b.h >= pos.tp) { exitPx = pos.tp; exitReason = 'TP'; }
+        if (b.o < pos.sl) {
+          exitPx = b.o;
+          exitReason = 'SL(跳空)';
+          gapExcessLossUsd = (pos.sl - b.o) * spec.contractSize * pos.lots;
+        } else if (b.l <= pos.sl) {
+          exitPx = pos.sl; exitReason = 'SL';
+        } else if (pos.tp && b.o > pos.tp) {
+          exitPx = b.o; exitReason = 'TP(跳空)';
+        } else if (pos.tp && b.h >= pos.tp) {
+          exitPx = pos.tp; exitReason = 'TP';
+        }
       } else {
-        if (b.h >= pos.sl) { exitPx = pos.sl; exitReason = 'SL'; }
-        else if (pos.tp && b.l <= pos.tp) { exitPx = pos.tp; exitReason = 'TP'; }
+        if (b.o > pos.sl) {
+          exitPx = b.o;
+          exitReason = 'SL(跳空)';
+          gapExcessLossUsd = (b.o - pos.sl) * spec.contractSize * pos.lots;
+        } else if (b.h >= pos.sl) {
+          exitPx = pos.sl; exitReason = 'SL';
+        } else if (pos.tp && b.o < pos.tp) {
+          exitPx = b.o; exitReason = 'TP(跳空)';
+        } else if (pos.tp && b.l <= pos.tp) {
+          exitPx = pos.tp; exitReason = 'TP';
+        }
       }
+
       if (!exitPx && cfg.strat === 'H4_Donchian') {
         let hi10 = -Infinity, lo10 = Infinity;
         for (let k = i - 10; k < i; k++) {
@@ -237,6 +350,8 @@ export function simulateV1Engine(cfg, m5Rows, capital = 3000) {
           exitTs: b.t,
           side: pos.side,
           lots: pos.lots,
+          slDist: pos.initRisk,
+          riskPerLotWithCost: pos.riskPerLotWithCost,
           riskUsd: +pos.riskUsd.toFixed(2),
           entry: +pos.entry.toFixed(spec.digits),
           exit: +exitPx.toFixed(spec.digits),
@@ -244,6 +359,7 @@ export function simulateV1Engine(cfg, m5Rows, capital = 3000) {
           cost: +(-(spreadCost + commCost)).toFixed(2),
           swap: +swapUsd.toFixed(2),
           net: +net.toFixed(2),
+          gapExcessLossUsd: +gapExcessLossUsd.toFixed(2),
           reason: exitReason,
           isOos: pos.entryTs >= midTs,
         });
@@ -285,19 +401,23 @@ export function simulateV1Engine(cfg, m5Rows, capital = 3000) {
     if (!cfg.intradayOnly && !canHoldOvernight(cfg.symbol, signal)) continue;
     if (spread / slDist > 0.15) continue;
 
-    const riskPerLot = slDist * spec.contractSize;
+    // Risk per lot INCLUDES spread + commission (Q5 spec)
+    const riskPerLotWithCost = getRiskPerLotWithCost(cfg.symbol, slDist);
     const targetRisk = capital * (cfg.riskPct / 100);
     const maxRisk = capital * (cfg.maxRiskCap / 100);
-    let lots = Math.floor((targetRisk / riskPerLot) * 100) / 100;
+    let lots = Math.floor((targetRisk / riskPerLotWithCost) * 100) / 100;
     if (lots < 0.01) {
-      if (0.01 * riskPerLot <= maxRisk) lots = 0.01;
+      if (0.01 * riskPerLotWithCost <= maxRisk) lots = 0.01;
       else continue;
     }
     lots = Math.min(lots, 0.50);
     const entry = nextB.o;
     const sl = signal > 0 ? entry - slDist : entry + slDist;
     const tp = tpMult > 0 ? (signal > 0 ? entry + slDist * tpMult : entry - slDist * tpMult) : null;
-    pos = { side: signal, entry, entryTs: nextB.t, sl, tp, lots, initRisk: slDist, riskUsd: lots * riskPerLot };
+    pos = {
+      side: signal, entry, entryTs: nextB.t, sl, tp, lots,
+      initRisk: slDist, riskPerLotWithCost, riskUsd: lots * riskPerLotWithCost,
+    };
   }
   return trades;
 }
@@ -307,10 +427,10 @@ export function auditSoloEngines(rawBarsBySymbol, capital = 3000) {
   for (const cfg of V1_ENGINES) {
     const rows = rawBarsBySymbol.get(cfg.symbol);
     const trades = rows && rows.length ? simulateV1Engine(cfg, rows, capital) : [];
-    let net = 0, isN = 0, oosN = 0, swap = 0, wins = 0, gp = 0, gl = 0;
+    let net = 0, isN = 0, oosN = 0, swap = 0, wins = 0, gp = 0, gl = 0, gapLoss = 0;
     let eq = capital, peak = capital, maxDd = 0;
     for (const t of trades) {
-      net += t.net; swap += t.swap;
+      net += t.net; swap += t.swap; gapLoss += (t.gapExcessLossUsd || 0);
       if (t.isOos) oosN += t.net; else isN += t.net;
       if (t.net > 0) { wins++; gp += t.net; } else gl += Math.abs(t.net);
       eq += t.net;
@@ -321,26 +441,231 @@ export function auditSoloEngines(rawBarsBySymbol, capital = 3000) {
     const n = trades.length;
     const pf = gl > 0 ? gp / gl : (gp > 0 ? 99 : 0);
     const wr = n ? (wins / n) * 100 : 0;
-    // Static Whitelist Gate: durable positive expectancy + OOS positive + PF >= 1.15 + controlled DD
     const qualified = n >= 10 && net > 0 && oosN > 0 && pf >= 1.15 && maxDd <= 10;
     map.set(cfg.id, {
       id: cfg.id, n, net: +net.toFixed(2), isNet: +isN.toFixed(2), oosNet: +oosN.toFixed(2),
       swap: +swap.toFixed(2), wr: +wr.toFixed(1), pf: +pf.toFixed(2), maxDd: +maxDd.toFixed(2),
-      qualified, trades,
+      gapExcessLossUsd: +gapLoss.toFixed(2), qualified, trades,
     });
   }
   return map;
 }
 
-export function simulateV1Portfolio(rawBarsBySymbol, opts = {}) {
+// =====================================================================
+// Portfolio Event Simulator (Shared Chronological M2M Path + Brent Bucket)
+// =====================================================================
+export function simulatePortfolioTrades(rawTrades, rawBarsBySymbol, opts = {}) {
   const capital = Number(opts.capital) > 0 ? Number(opts.capital) : 3000;
-  const enabled = opts.enabled || new Set(V1_ENGINES.filter(e => e.defaultOn).map(e => e.id));
   const useCap = opts.useCap !== false;
+  const useBrentCap = opts.useBrentCap !== false;
   const useDaily = opts.useDaily !== false;
   const useGov30 = opts.useGov30 !== false;
   const useGlobalHalt = opts.useGlobalHalt !== false;
+  const brentCapPct = Number(opts.brentCapPct) > 0 ? Number(opts.brentCapPct) : 1.0;
+  const portfolioCapPct = Number(opts.portfolioCapPct) > 0 ? Number(opts.portfolioCapPct) : 2.0;
+  const haltDdPct = Number(opts.haltDdPct) > 0 ? Number(opts.haltDdPct) : 15.0;
   const win = opts.window || 'all';
+  const markPriceFn = opts.markPriceFn || null; // optional (symbol, ts) => { close, high, low } for tests
 
+  const priorityOf = (engId) => ENGINE_BY_ID[engId]?.priority ?? 99;
+
+  // Deterministic order: entryTs ASC -> engine priority ASC (Donchian20 before EMA) -> exitTs ASC
+  const selected = rawTrades
+    .filter(t => win === 'all' ? true : (win === 'is' ? !t.isOos : t.isOos))
+    .sort((a, b) => a.entryTs - b.entryTs || priorityOf(a.engineId) - priorityOf(b.engineId) || a.exitTs - b.exitTs);
+
+  const active = [];
+  const dailyRealized = new Map();
+  const engHistory = new Map();
+  const processed = [];
+  let realizedEq = capital;
+  let m2mPeak = capital;
+  let maxM2mDd = 0;
+  let intrabarMaxDd = 0;
+  let globalHalted = false;
+  let totalGapExcessLossUsd = 0;
+  const curve = [];
+
+  const getEngState = (id) => {
+    if (!engHistory.has(id)) engHistory.set(id, { eq: capital, peak: capital, closedNets: [], paused: null });
+    return engHistory.get(id);
+  };
+
+  const getBarPrices = (symbol, ts) => {
+    if (markPriceFn) return markPriceFn(symbol, ts);
+    const bar = findLatestBarAtOrBefore(rawBarsBySymbol?.get(symbol), ts);
+    if (!bar) return null;
+    return { close: bar[4], high: bar[2], low: bar[3] };
+  };
+
+  const calcUnrealizedAt = (ts, stressWorst = false) => {
+    let total = 0;
+    for (const pos of active) {
+      const pxObj = getBarPrices(pos.symbol, ts);
+      if (!pxObj) continue;
+      const spec = swapSpecs[pos.symbol] || FALLBACK_SWAPS[pos.symbol];
+      const spread = TYPICAL_SPREAD[pos.symbol] ?? 0.04;
+      const commPerLot = spec.commissionUsdPerLot ?? spec.commissionAssumptionUsdPerLot ?? 6;
+      const markPx = stressWorst ? (pos.side > 0 ? pxObj.low : pxObj.high) : pxObj.close;
+      const gross = (markPx - pos.entry) * pos.side * spec.contractSize * pos.lots;
+      const estCost = (spread * spec.contractSize + commPerLot) * pos.lots;
+      total += gross - estCost;
+    }
+    return total;
+  };
+
+  const recordM2mPoint = (ts, isOos, label, net) => {
+    const m2mEq = realizedEq + calcUnrealizedAt(ts, false);
+    if (m2mEq > m2mPeak) m2mPeak = m2mEq;
+    const dd = m2mPeak > 0 ? ((m2mPeak - m2mEq) / m2mPeak) * 100 : 0;
+    if (dd > maxM2mDd) maxM2mDd = dd;
+    if (dd + 1e-9 >= haltDdPct) globalHalted = true;
+
+    // Intrabar stress DD (tracked separately per Q6)
+    const stressEq = realizedEq + calcUnrealizedAt(ts, true);
+    const stressDd = m2mPeak > 0 ? ((m2mPeak - stressEq) / m2mPeak) * 100 : 0;
+    if (stressDd > intrabarMaxDd) intrabarMaxDd = stressDd;
+
+    curve.push({
+      ts,
+      eq: +m2mEq.toFixed(2),
+      realizedEq: +realizedEq.toFixed(2),
+      dd: +dd.toFixed(2),
+      isOos: Boolean(isOos),
+      label,
+      net,
+    });
+    return { m2mEq, dd };
+  };
+
+  if (selected.length) {
+    curve.push({ ts: selected[0].entryTs, eq: capital, realizedEq: capital, dd: 0, isOos: false });
+  }
+
+  // Helper: settle all active trades closing <= upToTs strictly in exitTs ASC order
+  const settleUpTo = (upToTs) => {
+    const closing = [];
+    for (let i = active.length - 1; i >= 0; i--) {
+      if (active[i].exitTs <= upToTs) {
+        closing.push(active.splice(i, 1)[0]);
+      }
+    }
+    closing.sort((a, b) => a.exitTs - b.exitTs || priorityOf(a.engineId) - priorityOf(b.engineId));
+
+    for (const done of closing) {
+      realizedEq += done.net;
+      totalGapExcessLossUsd += (done.gapExcessLossUsd || 0);
+      const dKey = Math.floor(done.exitTs / 86400);
+      dailyRealized.set(dKey, (dailyRealized.get(dKey) || 0) + done.net);
+
+      // Update shared M2M equity path & 15% halt check at exact exitTs
+      recordM2mPoint(done.exitTs, done.isOos, done.label, done.net);
+
+      // Per-engine governance (30-trade PF < 0.95 or 8% per-engine DD)
+      const es = getEngState(done.engineId);
+      es.eq += done.net;
+      if (es.eq > es.peak) es.peak = es.eq;
+      const engDd = ((es.peak - es.eq) / es.peak) * 100;
+      es.closedNets.push(done.net);
+      if (engDd >= 8.0) {
+        es.paused = '單引擎8%熔斷';
+      } else if (es.closedNets.length >= 30 && es.closedNets.length % 10 === 0) {
+        const last30 = es.closedNets.slice(-30);
+        let gp = 0, gl = 0;
+        for (const v of last30) { if (v > 0) gp += v; else gl += Math.abs(v); }
+        const rPf = gl > 0 ? gp / gl : 99;
+        if (rPf < 0.95) es.paused = `30筆治理暫停(PF ${rPf.toFixed(2)})`;
+      }
+    }
+  };
+
+  for (const tr of selected) {
+    // 1. Settle all trades that exited <= tr.entryTs in strict chronological exitTs order
+    settleUpTo(tr.entryTs);
+
+    // 2. Evaluate M2M equity INCLUDING unrealized floating PnL at tr.entryTs (Q6)
+    const curM2mEq = realizedEq + calcUnrealizedAt(tr.entryTs, false);
+    if (curM2mEq > m2mPeak) m2mPeak = curM2mEq;
+    const curM2mDd = m2mPeak > 0 ? ((m2mPeak - curM2mEq) / m2mPeak) * 100 : 0;
+    if (curM2mDd > maxM2mDd) maxM2mDd = curM2mDd;
+    if (curM2mDd + 1e-9 >= haltDdPct) globalHalted = true;
+
+    const stressEq = realizedEq + calcUnrealizedAt(tr.entryTs, true);
+    const stressDd = m2mPeak > 0 ? ((m2mPeak - stressEq) / m2mPeak) * 100 : 0;
+    if (stressDd > intrabarMaxDd) intrabarMaxDd = stressDd;
+
+    const entryDay = Math.floor(tr.entryTs / 86400);
+    const dayPnl = dailyRealized.get(entryDay) || 0;
+    const dailyLimit = -Math.max(curM2mEq, 1) * 0.03;
+    const es = getEngState(tr.engineId);
+
+    let skip = null;
+    let finalTrade = tr;
+
+    if (useGlobalHalt && globalHalted) {
+      skip = '15%總回撤停機';
+    } else if (useGov30 && es.paused) {
+      skip = es.paused;
+    } else if (useDaily && dayPnl <= dailyLimit) {
+      skip = '3%單日熔斷';
+    } else {
+      // Q5: Dynamic Brent 1.0% shared bucket + 2.0% portfolio concurrent risk cap (based on current M2M equity)
+      const openPortRisk = active.reduce((s, a) => s + a.riskUsd, 0);
+      const openBrentRisk = active.filter(a => a.symbol === 'BRUSD').reduce((s, a) => s + a.riskUsd, 0);
+      const portCapUsd = curM2mEq * (portfolioCapPct / 100);
+      const brentCapUsd = curM2mEq * (brentCapPct / 100);
+
+      let availRisk = Infinity;
+      let capReason = null;
+      if (useCap) {
+        const remPort = Math.max(0, portCapUsd - openPortRisk);
+        if (remPort < availRisk) { availRisk = remPort; capReason = '2%總敞口鎖'; }
+      }
+      if (useBrentCap && tr.symbol === 'BRUSD') {
+        const remBrent = Math.max(0, brentCapUsd - openBrentRisk);
+        if (remBrent < availRisk) { availRisk = remBrent; capReason = 'Brent1%額度不足'; }
+      }
+
+      if (tr.riskUsd > availRisk + 1e-9) {
+        const rpl = tr.riskPerLotWithCost || (tr.lots > 0 ? tr.riskUsd / tr.lots : Infinity);
+        const shrunkLots = Math.floor(((availRisk + 1e-9) / rpl) * 100) / 100;
+        if (shrunkLots >= 0.01) {
+          finalTrade = scaleTradeByLots(tr, shrunkLots);
+        } else {
+          skip = capReason || '2%總敞口鎖';
+        }
+      }
+    }
+
+    if (skip) {
+      processed.push({ ...tr, skipped: skip });
+    } else {
+      active.push(finalTrade);
+      processed.push({ ...finalTrade, skipped: null });
+    }
+  }
+
+  // 3. Settle all remaining open trades in chronological exitTs order
+  settleUpTo(Infinity);
+
+  const exec = processed.filter(t => !t.skipped).sort((a, b) => a.exitTs - b.exitTs);
+  return {
+    capital,
+    processed,
+    exec,
+    curve,
+    finalEq: +realizedEq.toFixed(2),
+    net: +(realizedEq - capital).toFixed(2),
+    maxDd: +maxM2mDd.toFixed(2),
+    intrabarMaxDd: +intrabarMaxDd.toFixed(2),
+    totalGapExcessLossUsd: +totalGapExcessLossUsd.toFixed(2),
+    globalHalted,
+  };
+}
+
+export function simulateV1Portfolio(rawBarsBySymbol, opts = {}) {
+  const capital = Number(opts.capital) > 0 ? Number(opts.capital) : 3000;
+  const enabled = opts.enabled || new Set(V1_ENGINES.filter(e => e.defaultOn).map(e => e.id));
   const soloMap = opts.soloStats || auditSoloEngines(rawBarsBySymbol, capital);
 
   const rawTrades = [];
@@ -350,81 +675,8 @@ export function simulateV1Portfolio(rawBarsBySymbol, opts = {}) {
     if (solo && solo.trades.length) rawTrades.push(...solo.trades);
   }
 
-  const selected = rawTrades
-    .filter(t => win === 'all' ? true : (win === 'is' ? !t.isOos : t.isOos))
-    .sort((a, b) => a.entryTs - b.entryTs || a.exitTs - b.exitTs);
-
-  const active = [];
-  const dailyRealized = new Map();
-  const engHistory = new Map(); // engineId -> { eq, peak, closedNets:[], pausedReason }
-  const processed = [];
-  let eq = capital, peak = capital, globalHalted = false;
-  const capUsd = capital * 0.02;
-  const dailyLimit = -capital * 0.03;
-
-  const getEngState = (id) => {
-    if (!engHistory.has(id)) engHistory.set(id, { eq: capital, peak: capital, closedNets: [], paused: null });
-    return engHistory.get(id);
-  };
-
-  for (const tr of selected) {
-    for (let i = active.length - 1; i >= 0; i--) {
-      if (active[i].exitTs <= tr.entryTs) {
-        const done = active.splice(i, 1)[0];
-        eq += done.net;
-        const dKey = Math.floor(done.exitTs / 86400);
-        dailyRealized.set(dKey, (dailyRealized.get(dKey) || 0) + done.net);
-        if (eq > peak) peak = eq;
-        if (((peak - eq) / peak) * 100 >= 15) globalHalted = true;
-
-        // Per-engine governance update (Trade-Count 30-trade PF + 8% per-engine physical DD breaker)
-        const es = getEngState(done.engineId);
-        es.eq += done.net;
-        if (es.eq > es.peak) es.peak = es.eq;
-        const engDd = ((es.peak - es.eq) / es.peak) * 100;
-        es.closedNets.push(done.net);
-        if (engDd >= 8.0) {
-          es.paused = '單引擎8%熔斷';
-        } else if (es.closedNets.length >= 30 && es.closedNets.length % 10 === 0) {
-          const last30 = es.closedNets.slice(-30);
-          let gp = 0, gl = 0;
-          for (const v of last30) { if (v > 0) gp += v; else gl += Math.abs(v); }
-          const rPf = gl > 0 ? gp / gl : 99;
-          if (rPf < 0.95) es.paused = `30筆治理暫停(PF ${rPf.toFixed(2)})`;
-        }
-      }
-    }
-
-    const entryDay = Math.floor(tr.entryTs / 86400);
-    const dayPnl = dailyRealized.get(entryDay) || 0;
-    const openRisk = active.reduce((s, a) => s + a.riskUsd, 0);
-    const es = getEngState(tr.engineId);
-
-    let skip = null;
-    if (useGlobalHalt && globalHalted) skip = '15%總回撤停機';
-    else if (useGov30 && es.paused) skip = es.paused;
-    else if (useDaily && dayPnl <= dailyLimit) skip = '3%單日熔斷';
-    else if (useCap && openRisk + tr.riskUsd > capUsd) skip = '2%總敞口鎖';
-
-    if (skip) processed.push({ ...tr, skipped: skip });
-    else {
-      active.push(tr);
-      processed.push({ ...tr, skipped: null });
-    }
-  }
-
-  const exec = processed.filter(t => !t.skipped).sort((a, b) => a.exitTs - b.exitTs);
-  let runEq = capital, runPeak = capital, maxDd = 0;
-  const curve = [{ ts: exec[0] ? exec[0].entryTs : 0, eq: capital, dd: 0, isOos: false }];
-  for (const t of exec) {
-    runEq += t.net;
-    if (runEq > runPeak) runPeak = runEq;
-    const dd = ((runPeak - runEq) / runPeak) * 100;
-    if (dd > maxDd) maxDd = dd;
-    curve.push({ ts: t.exitTs, eq: +runEq.toFixed(2), dd: +dd.toFixed(2), isOos: t.isOos, label: t.label, net: t.net });
-  }
-
-  return { capital, processed, exec, curve, finalEq: +runEq.toFixed(2), net: +(runEq - capital).toFixed(2), maxDd: +maxDd.toFixed(2), soloMap };
+  const res = simulatePortfolioTrades(rawTrades, rawBarsBySymbol, opts);
+  return { ...res, soloMap };
 }
 
 // =====================================================================
@@ -462,7 +714,6 @@ function renderV1UI() {
   const pf = gl > 0 ? gp / gl : (gp > 0 ? 99 : 0);
   const retPct = (sim.net / sim.capital) * 100;
 
-  // Coverage info
   const barsMap = getBarsFn();
   const spans = ['XAUUSD', 'BRUSD', 'BTCUSD', 'XTIUSD'].map(s => {
     const arr = barsMap.get(s) || [];
@@ -472,18 +723,19 @@ function renderV1UI() {
   });
   const qualifiedCount = [...sim.soloMap.values()].filter(s => s.qualified).length;
   const spanEl = document.getElementById('v1-data-span');
-  if (spanEl) spanEl.textContent = `載入歷史：${spans.join(' ｜ ')} ｜ 獨立體檢達標白名單：${qualifiedCount} 顆引擎`;
+  if (spanEl) {
+    spanEl.textContent = `載入歷史：${spans.join(' ｜ ')} ｜ 獨立達標：${qualifiedCount} 顆 ｜ 跳空超額損：$${sim.totalGapExcessLossUsd.toFixed(2)} ｜ 盤中壓力DD：${sim.intrabarMaxDd.toFixed(2)}%`;
+  }
 
-  // KPIs
   const kpiEl = document.getElementById('v1-kpi-grid');
   if (kpiEl) {
     const items = [
       ['期末淨值 / 淨利', `$${sim.finalEq.toFixed(2)}`, `${fmtUsd(sim.net)} (${retPct >= 0 ? '+' : ''}${retPct.toFixed(1)}%)`, sim.net >= 0 ? 'pos' : 'neg'],
       ['樣本外 OOS 淨利', fmtUsd(oosNet), `樣本內 IS：${fmtUsd(isNet)}`, oosNet >= 0 ? 'pos' : 'neg'],
       ['獲利因子 (PF)', pf.toFixed(2), `勝率 ${wr.toFixed(1)}% (${wins}/${n})`, pf >= 1.3 ? 'pos' : ''],
-      ['最大回撤 (DD)', `${sim.maxDd.toFixed(2)}%`, '紅線上限 15.0%', sim.maxDd <= 15 ? 'pos' : 'neg'],
-      ['淨隔夜息 (Swap)', fmtUsd(swap), '日內 21:55 零過夜', swap >= -10 ? 'pos' : 'neg'],
-      ['成交 / 治理攔截', `${n} 筆`, `風控/治理擋下 ${skipped} 筆`, ''],
+      ['盯市最大回撤 (DD)', `${sim.maxDd.toFixed(2)}%`, `盤中壓力 ${sim.intrabarMaxDd.toFixed(2)}% · 紅線 15%`, sim.maxDd <= 15 ? 'pos' : 'neg'],
+      ['淨隔夜息 / 跳空損', fmtUsd(swap), `跳空超額損 $${sim.totalGapExcessLossUsd.toFixed(2)}`, swap >= -10 ? 'pos' : 'neg'],
+      ['成交 / 風控攔截', `${n} 筆`, `Brent1%/2%鎖/治理擋下 ${skipped} 筆`, ''],
     ];
     kpiEl.innerHTML = items.map(([k, v, sub, cls]) => `
       <div class="kpi-card">
@@ -493,17 +745,16 @@ function renderV1UI() {
       </div>`).join('');
   }
 
-  // Scorecard
   const checks = [
     { ok: sim.net > 0 && pf >= 1.3, title: '總體正期望 & PF ≥ 1.3', desc: `淨利 ${fmtUsd(sim.net)} · PF ${pf.toFixed(2)}` },
     { ok: v1State.window === 'is' ? true : oosNet > 0, title: '樣本外 OOS 維持正報酬', desc: `OOS ${fmtUsd(oosNet)}` },
-    { ok: sim.maxDd <= 15, title: '最大回撤 ≤ 15% 紅線', desc: `MaxDD ${sim.maxDd.toFixed(2)}%` },
+    { ok: sim.maxDd <= 15, title: '盯市回撤 ≤ 15% 紅線', desc: `M2M MaxDD ${sim.maxDd.toFixed(2)}%` },
     { ok: swap >= -10, title: 'Swap 拖累可控 (≥ -$10)', desc: `淨 Swap ${fmtUsd(swap)}` },
   ];
   const allPass = checks.every(c => c.ok) && n > 0;
   const badge = document.getElementById('v1-overall-badge');
   if (badge) {
-    badge.textContent = allPass ? '✅ 白名單全數達標' : '⚠️ 未完全達標（請點「✨ 一鍵套用靜態白名單」）';
+    badge.textContent = allPass ? '✅ 白名單全數達標（共用盯市路徑）' : '⚠️ 未完全達標（請點「✨ 一鍵套用靜態白名單」）';
     badge.style.background = allPass ? 'rgba(16,185,129,0.2)' : 'rgba(245,158,11,0.2)';
     badge.style.color = allPass ? '#34d399' : '#fbbf24';
   }
@@ -516,7 +767,6 @@ function renderV1UI() {
       </div>`).join('');
   }
 
-  // Per-engine table WITH Solo Independent Audit + Static Whitelist Verdict
   const etb = document.getElementById('v1-engine-tbody');
   if (etb) {
     etb.innerHTML = V1_ENGINES.map(e => {
@@ -575,7 +825,7 @@ function renderV1Trades() {
       <td style="text-align:right;" class="muted">${fmtUsd(t.cost)}</td>
       <td style="text-align:right;">${fmtUsd(t.swap)}</td>
       <td style="text-align:right;font-weight:700;" class="${t.skipped ? 'muted' : (t.net >= 0 ? 'pos' : 'neg')}">${t.skipped ? 'SKIP' : fmtUsd(t.net)}</td>
-      <td>${t.skipped ? `🛡️ ${t.skipped}` : `${t.reason} · ${t.isOos ? 'OOS' : 'IS'}`}</td>
+      <td>${t.skipped ? `🛡️ ${t.skipped}` : `${t.reason}${t.gapExcessLossUsd > 0 ? ` (跳空損$${t.gapExcessLossUsd.toFixed(2)})` : ''} · ${t.isOos ? 'OOS' : 'IS'}`}</td>
     </tr>`).join('');
 }
 
@@ -659,7 +909,7 @@ function drawV1Chart() {
     const p = pts[idx];
     const hEl = document.getElementById('v1-chart-hover');
     if (hEl) {
-      hEl.textContent = `#${idx} ${p.ts ? fmtTs(p.ts) : '起始'} | 淨值 $${p.eq.toFixed(2)} | DD ${p.dd.toFixed(2)}%${p.net !== undefined ? ` | 本筆 ${fmtUsd(p.net)}` : ''}`;
+      hEl.textContent = `#${idx} ${p.ts ? fmtTs(p.ts) : '起始'} | 盯市淨值 $${p.eq.toFixed(2)} | DD ${p.dd.toFixed(2)}%${p.net !== undefined ? ` | 本筆 ${fmtUsd(p.net)}` : ''}`;
     }
   };
 }
@@ -685,6 +935,7 @@ export function refreshV1DualTrack(autoSelectWhitelist = false) {
     capital: v1State.capital,
     enabled: v1State.enabled,
     useCap: v1State.useCap,
+    useBrentCap: true,
     useDaily: v1State.useDaily,
     useGov30: v1State.useGov30,
     useGlobalHalt: v1State.useGlobalHalt,
