@@ -521,8 +521,8 @@ export function runD1TrendStudy(barsBySym, opts) {
   };
 
   console.log(`\n### 二、10 商品組合對照：0.01 手（主測）vs 0.0001 手等效（診斷用）（共同 ${common10Days.toFixed(1)} 天 · 總風險上限 1.0% · DD 上限 20%）\n`);
-  console.log(`| 判定 | 配置與手數粒度 | 連續報酬 / 收盤DD | 連續年化 / Calmar | 最差 7 / 30 / 90 天 | 筆數 (均R) | 毛損益 / 佣金 / 滑價 / 隔夜費 / 淨損益 | 近${opts.recent}天活躍商品 | 分段報酬 [較早；最近] |`);
-  console.log(`|---|---|---:|---:|---:|---:|---|---:|---|`);
+  console.log(`| 判定 | 配置與手數粒度 | 連續淨值報酬 / 收盤DD | 連續年化 / Calmar | 最差 7 / 30 / 90 天 | 已平倉筆數 (均R) | 已平倉毛損益 / 佣金 / 滑價 / 隔夜費 | 已平倉淨損益 / 期末持倉(淨浮動) / 期末帳戶總損益 | 近${opts.recent}天活躍商品 | 分段報酬 [較早；最近] |`);
+  console.log(`|---|---|---:|---:|---:|---:|---|---|---:|---|`);
 
   const portRows = [
     { label: '10商品 1.0%×1（0.01手主測）', riskPct: 1.0, maxPos: 1, acct: 'standard' },
@@ -533,9 +533,13 @@ export function runD1TrendStudy(barsBySym, opts) {
   for (const r of portRows) {
     const res = evalPort(all10Combos, common10Start, common10End, common10Days, recent10Start, r.riskPct, r.maxPos, r.acct);
     const cs = res.costs;
-    const costStr = `${fmtUsd(cs.gross)} / -${cs.comm.toFixed(2)}u / -${cs.slip.toFixed(2)}u / ${fmtUsd(cs.swap)} / ${fmtUsd(cs.net)}`;
+    const openCnt = res.CONT.openPositions?.length ?? 0;
+    const openUpnl = res.CONT.openUnrealizedUsd ?? 0;
+    const totalPnl = res.CONT.finalEquity - opts.capital;
+    const costStr = `${fmtUsd(cs.gross)} / -${cs.comm.toFixed(2)}u / -${cs.slip.toFixed(2)}u / ${fmtUsd(cs.swap)}`;
+    const pnlStr = `${fmtUsd(cs.net)} / ${openCnt}倉(${fmtUsd(openUpnl)}) / ${fmtUsd(totalPnl)}`;
     console.log(
-      `| ${res.passed ? '🏆 達標' : '❌ 未達'} | ${r.label} | ${fmtPct(res.CONT.returnPct)} / ${fmtDd(res.CONT.maxDdPct)} | ${fmtPct(res.annPct, 1)} / ${res.calmar.toFixed(2)} | ${fmtRoll(res.CONT)} | ${cs.n} (${fmtR(cs.postAvgR)}) | ${costStr} | ${res.activeSyms}/10 | ${fmtPct(res.E.returnPct)} ； ${fmtPct(res.R.returnPct)} |`
+      `| ${res.passed ? '🏆 達標' : '❌ 未達'} | ${r.label} | ${fmtPct(res.CONT.returnPct)} / ${fmtDd(res.CONT.maxDdPct)} | ${fmtPct(res.annPct, 1)} / ${res.calmar.toFixed(2)} | ${fmtRoll(res.CONT)} | ${cs.n} (${fmtR(cs.postAvgR)}) | ${costStr} | ${pnlStr} | ${res.activeSyms}/10 | ${fmtPct(res.E.returnPct)} ； ${fmtPct(res.R.returnPct)} |`
     );
   }
 
@@ -543,8 +547,8 @@ export function runD1TrendStudy(barsBySym, opts) {
   // Part 3: Longer 4-FX Span Diagnostic (~457d, 0.01 lot vs 0.0001 lot, 0-swap control)
   // -------------------------------------------------------------------------
   console.log(`\n### 三、四直盤外匯較長樣本另報（${commonFxDays.toFixed(1)} 天 · 總風險上限 1.0% · 零隔夜費對照）\n`);
-  console.log(`| 判定 | 配置與手數粒度 | 連續報酬 / 收盤DD | 連續年化 / Calmar | 最差 7 / 30 / 90 天 | 筆數 (均R) | 毛損益 / 佣金 / 滑價 / 淨損益 | 多空手數天 (歸零隔夜費 USD/手/天) | 分段報酬 [較早；最近] |`);
-  console.log(`|---|---|---:|---:|---:|---:|---|---|---|`);
+  console.log(`| 判定 | 配置與手數粒度 | 連續淨值報酬 / 收盤DD | 連續年化 / Calmar | 最差 7 / 30 / 90 天 | 已平倉筆數 (均R) | 已平倉毛損益 / 佣金 / 滑價 | 已平倉淨損益 / 期末持倉(淨浮動) / 期末帳戶總損益 | 多空手數天 (歸零隔夜費 USD/手/天) | 分段報酬 [較早；最近] |`);
+  console.log(`|---|---|---:|---:|---:|---:|---|---|---|---|`);
 
   const fxPortRows = [
     { label: '4外匯 1.0%×1（0.01手主測）', riskPct: 1.0, maxPos: 1, acct: 'standard' },
@@ -555,10 +559,14 @@ export function runD1TrendStudy(barsBySym, opts) {
   for (const r of fxPortRows) {
     const res = evalPort(fx4Combos, commonFxStart, commonFxEnd, commonFxDays, recentFxStart, r.riskPct, r.maxPos, r.acct);
     const cs = res.costs;
+    const openCnt = res.CONT.openPositions?.length ?? 0;
+    const openUpnl = res.CONT.openUnrealizedUsd ?? 0;
+    const totalPnl = res.CONT.finalEquity - opts.capital;
     const be = (cs.net > 0 && cs.totalLotDays > 0) ? `-${(cs.net / cs.totalLotDays).toFixed(2)}` : '已虧損/無持倉';
-    const costStr = `${fmtUsd(cs.gross)} / -${cs.comm.toFixed(2)}u / -${cs.slip.toFixed(2)}u / ${fmtUsd(cs.net)}`;
+    const costStr = `${fmtUsd(cs.gross)} / -${cs.comm.toFixed(2)}u / -${cs.slip.toFixed(2)}u`;
+    const pnlStr = `${fmtUsd(cs.net)} / ${openCnt}倉(${fmtUsd(openUpnl)}) / ${fmtUsd(totalPnl)}`;
     console.log(
-      `| ${res.passed ? '🏆 達標' : '❌ 未達'} | ${r.label} | ${fmtPct(res.CONT.returnPct)} / ${fmtDd(res.CONT.maxDdPct)} | ${fmtPct(res.annPct, 1)} / ${res.calmar.toFixed(2)} | ${fmtRoll(res.CONT)} | ${cs.n} (${fmtR(cs.postAvgR)}) | ${costStr} | ${cs.longLotDays.toFixed(2)}/${cs.shortLotDays.toFixed(2)} (${be}) | ${fmtPct(res.E.returnPct)} ； ${fmtPct(res.R.returnPct)} |`
+      `| ${res.passed ? '🏆 達標' : '❌ 未達'} | ${r.label} | ${fmtPct(res.CONT.returnPct)} / ${fmtDd(res.CONT.maxDdPct)} | ${fmtPct(res.annPct, 1)} / ${res.calmar.toFixed(2)} | ${fmtRoll(res.CONT)} | ${cs.n} (${fmtR(cs.postAvgR)}) | ${costStr} | ${pnlStr} | ${cs.longLotDays.toFixed(2)}/${cs.shortLotDays.toFixed(2)} (${be}) | ${fmtPct(res.E.returnPct)} ； ${fmtPct(res.R.returnPct)} |`
     );
   }
 
