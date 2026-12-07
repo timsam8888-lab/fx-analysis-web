@@ -3,6 +3,7 @@
   "_brokerTimezone": "UTC+2 (rollover at 22:00 UTC)",
   "_formula": {
     "points": "usdPerLotDay = swapPoints * (10 ^ -digits) * contractSize",
+    "points_jpy": "usdPerLotDay(rollover) = (swapPoints * (10 ^ -digits) * contractSize) / pxAtRollover",
     "pct_current": "usdPerLotDay = currentPrice * contractSize * (swapPct / 100) / 360"
   },
   "XAUUSD": {
@@ -86,5 +87,69 @@
     "is24x7": false,
     "tripleSwapUtcDay": 5,
     "note": "Pro實盤按百分比(逐次日切當時價/360): 多 -15.5%/年 / 空 +2.0%/年 (週一~四1×、週五3×、週末0×；規格表未列佣金，目前沿用共用假設 6 USD/手待成交紀錄確認)"
+  },
+  "EURUSD": {
+    "mode": "points",
+    "digits": 5,
+    "contractSize": 100000,
+    "commissionUsdPerLot": 6,
+    "commissionNote": "畫面標示 in 成交，實扣單邊或來回待成交紀錄核對",
+    "stopLevelPoints": 50,
+    "tradingHoursBroker": "Mon-Wed 00:03-23:59 (Thu-Fri pending)",
+    "longPoints": -4.753,
+    "shortPoints": 1.51,
+    "longUsdPerLotDay": -4.753,
+    "shortUsdPerLotDay": 1.51,
+    "is24x7": false,
+    "tripleSwapUtcDay": 3,
+    "note": "Pro實盤點模式: 多 -4.753pt / 空 +1.51pt (1pt=$1, 週三3×, 佣金$6/手)"
+  },
+  "GBPUSD": {
+    "mode": "points",
+    "digits": 5,
+    "contractSize": 100000,
+    "commissionUsdPerLot": 6,
+    "commissionNote": "畫面標示 in 成交，實扣單邊或來回待成交紀錄核對",
+    "stopLevelPoints": 50,
+    "tradingHoursBroker": "Mon-Wed 00:03-23:59 (Thu-Fri pending)",
+    "longPoints": -3.34,
+    "shortPoints": -3.28,
+    "longUsdPerLotDay": -3.34,
+    "shortUsdPerLotDay": -3.28,
+    "is24x7": false,
+    "tripleSwapUtcDay": 3,
+    "note": "Pro實盤點模式: 多 -3.34pt / 空 -3.28pt (1pt=$1, 週三3×, 佣金$6/手)"
+  },
+  "USDJPY": {
+    "mode": "points_jpy",
+    "digits": 3,
+    "contractSize": 100000,
+    "commissionUsdPerLot": 6,
+    "commissionNote": "畫面標示 in 成交，實扣單邊或來回待成交紀錄核對",
+    "stopLevelPoints": 50,
+    "tradingHoursBroker": "Mon-Wed 00:03-23:59 (Thu-Fri pending)",
+    "longPoints": 5.328,
+    "shortPoints": -16.19,
+    "longJpyPerLotDay": 532.8,
+    "shortJpyPerLotDay": -1619.0,
+    "is24x7": false,
+    "tripleSwapUtcDay": 3,
+    "note": "Pro實盤點模式(逐次日切匯率換USD): 多 +5.328pt(+532.8 JPY) / 空 -16.19pt(-1619 JPY), 週三3×, 佣金$6/手"
+  },
+  "AUDUSD": {
+    "mode": "points",
+    "digits": 5,
+    "contractSize": 100000,
+    "commissionUsdPerLot": 6,
+    "commissionNote": "畫面標示 in 成交，實扣單邊或來回待成交紀錄核對",
+    "stopLevelPoints": 50,
+    "tradingHoursBroker": "Mon-Wed 00:03-23:59 (Thu-Fri pending)",
+    "longPoints": -2.31,
+    "shortPoints": -5.16,
+    "longUsdPerLotDay": -2.31,
+    "shortUsdPerLotDay": -5.16,
+    "is24x7": false,
+    "tripleSwapUtcDay": 3,
+    "note": "Pro實盤點模式: 多 -2.31pt / 空 -5.16pt (1pt=$1, 週三3×, 佣金$6/手)"
   }
 }

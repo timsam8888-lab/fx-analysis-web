@@ -1140,6 +1140,77 @@ function testD1TrendWarmupWeekendMissingBarAndExitExclusion() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Test 14: USDJPY points_jpy Per-Rollover JPY->USD Swap Conversion (incl. Wed 3x)
+// ---------------------------------------------------------------------------
+function testUsdJpyPerRolloverPointsJpySwap() {
+  // Tue 2026-01-13 20:00Z -> Thu 2026-01-15 01:00Z (spans Tue 22:00Z [1x] and Wed 22:00Z [3x])
+  const startT = Math.floor(Date.UTC(2026, 0, 13, 20, 0, 0) / 1000);
+  const roll1 = Math.floor(Date.UTC(2026, 0, 13, 22, 0, 0) / 1000); // Tue 22:00Z (1x)
+  const roll2 = Math.floor(Date.UTC(2026, 0, 14, 22, 0, 0) / 1000); // Wed 22:00Z (3x)
+  const totalBars = 348; // 29 hours
+  const jpyBars = [];
+  for (let i = 0; i < totalBars; i++) {
+    const t = startT + i * STEP;
+    // Distinct USDJPY rates: 150.0 before Tue rollover, 160.0 before Wed rollover, 152.0 after Wed rollover
+    const px = t < roll1 ? 150.0 : (t < roll2 ? 160.0 : 152.0);
+    jpyBars.push([t, px, px + 0.05, px - 0.05, px, 100]);
+  }
+  const entryT = jpyBars[2][0]; // Tue 20:10Z at 150.0
+  const sig = new Map([
+    [entryT, { id: 'D1_test', i: 1, side: 1, stop: 147.0, entryIdx: 2, entryTime: entryT, stratName: 'USDJPY Swap Test' }],
+  ]);
+  const combo = {
+    symbol: 'USDJPY',
+    pair: 'USD/JPY',
+    strategies: ['D1_test'],
+    rr: 0,
+    digits: 3,
+    maxHoldMin: 28 * 60, // exits Thu 00:10Z at 152.0
+    customSignals: sig,
+  };
+  const jpySwap = {
+    USDJPY: { mode: 'points_jpy', longJpyPerLotDay: 532.8, shortJpyPerLotDay: -1619.0, is24x7: false, tripleSwapUtcDay: 3 },
+  };
+  const res = simulatePortfolio([combo], {
+    ...DEFAULT_PARAMS,
+    capital: 3000,
+    riskPct: 1.0,
+    maxTotalOpenRiskPct: 1.0,
+    maxOpenPos: 1,
+    maxLot: 0.01,
+    skipMinLot: true,
+    feePer01: 0,
+    slipBps: 0,
+    wfEnable: false,
+    swapRatesBySymbol: jpySwap,
+    brokerRolloverMode: 'fixed',
+    brokerRolloverUtcHour: 22,
+  }, {
+    rawBarsBySymbol: new Map([['USDJPY', jpyBars]]),
+    windowStart: startT,
+    end: startT + totalBars * STEP,
+  });
+
+  assert.equal(res.trades.length, 1);
+  const tr = res.trades[0];
+  assert.equal(tr.overnights, 2);
+  assert.equal(tr.swapDays, 4); // Tue 1x + Wed 3x
+  // Expected: (532.8 / 150.0) * 0.01 * 1 + (532.8 / 160.0) * 0.01 * 3 = 0.03552 + 0.09990 = 0.13542 USD
+  const expectedSwap = (532.8 / 150.0) * 0.01 * 1 + (532.8 / 160.0) * 0.01 * 3;
+  const wrongExitSwap = (532.8 / 152.0) * 0.01 * 4;
+  assert.ok(Math.abs(tr.swapUsd - expectedSwap) < 1e-9, `Expected USDJPY swap ${expectedSwap}, got ${tr.swapUsd}`);
+  assert.ok(Math.abs(tr.swapUsd - wrongExitSwap) > 0.004, 'Must not use exit price for prior rollovers');
+
+  console.log('✅ Test 14 PASS (USDJPY points_jpy Per-Rollover Conversion & Wed 3x):', {
+    overnights: tr.overnights,
+    swapDays: tr.swapDays,
+    expectedSwapUsd: expectedSwap.toFixed(5),
+    actualSwapUsd: tr.swapUsd.toFixed(5),
+    avoidedWrongExitSwapUsd: wrongExitSwap.toFixed(5),
+  });
+}
+
 test1000uDrawdownAcceptance();
 testMidnightOpenExitCausality();
 testPrefixInvariance();
@@ -1154,4 +1225,5 @@ testPctCurrentMultiRolloverDistinctPrices();
 testOrbDstAndCausalPrefixInvariance();
 testUsdJpyConversionGapAndUsDstRollover();
 testD1TrendWarmupWeekendMissingBarAndExitExclusion();
+testUsdJpyPerRolloverPointsJpySwap();
 console.log('\n🎉 ALL AUDIT ENGINE ACCEPTANCE TESTS PASSED!');

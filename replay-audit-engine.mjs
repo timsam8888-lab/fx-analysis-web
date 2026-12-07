@@ -669,6 +669,23 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
       return { overnights, swapDays, swapUsd };
     }
 
+    if (spec.mode === 'points_jpy') {
+      const jpyPerLotDay = pos.side > 0 ? (spec.longJpyPerLotDay || 0) : (spec.shortJpyPerLotDay || 0);
+      const bars = rawBarsBySymbol.get(pos.symbol) || [];
+      let swapUsd = 0;
+      for (let i = 0; i < overnights; i++) {
+        const ev = events[i];
+        const idx = lowerBoundBar(bars, ev.rolloverTs) - 1;
+        const pxAtRoll = (idx >= 0 && bars[idx][4] > 0)
+          ? bars[idx][4]
+          : (Number.isFinite(refPrice) && refPrice > 0 ? refPrice : pos.entry);
+        if (pxAtRoll > 0) {
+          swapUsd += (jpyPerLotDay / pxAtRoll) * pos.lots * ev.mult;
+        }
+      }
+      return { overnights, swapDays, swapUsd };
+    }
+
     const ratePerLotDay = pos.side > 0 ? (spec.longUsdPerLotDay || 0) : (spec.shortUsdPerLotDay || 0);
     return { overnights, swapDays, swapUsd: ratePerLotDay * pos.lots * swapDays };
   }
