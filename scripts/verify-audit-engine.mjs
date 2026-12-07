@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import {
   DAY, STEP, PRODUCTS,
+  parseMt5Csv,
+  getUsDstServerOffsetHours,
+  isInPreRolloverWindow,
   getSoloTradeStream,
   isTradeKnownBeforeOpen,
   scoreWalkForwardPool,
@@ -887,6 +890,122 @@ function testOrbDstAndCausalPrefixInvariance() {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Test 12: USDJPY Long/Short USD Conversion, 0.01 Lot / 1% Cap, Gap-Past-SL & US-DST Rollover
+// ---------------------------------------------------------------------------
+function testUsdJpyConversionGapAndUsDstRollover() {
+  const baseT = Math.floor(Date.UTC(2026, 0, 15, 0, 0, 0) / 1000); // 2026-01-15 00:00Z (winter)
+  const mkBaseP = () => ({
+    ...DEFAULT_PARAMS,
+    capital: 3000,
+    riskPct: 1.0,
+    maxTotalOpenRiskPct: 1.0,
+    maxOpenPos: 1,
+    maxLot: 0.10,
+    skipMinLot: true,
+    minLotTol: 1.0,
+    feePer01: 0.60, // $6/lot round-turn
+    slipBps: 2,     // 1 bps/side = 2 bps round-turn ($20/lot on USDJPY)
+    wfEnable: false,
+  });
+
+  // Case A: USDJPY Long (entry 150, sl 149, tp 152 -> 0.04 lot, exact USD TP PnL & converted slip/comm)
+  const barsLong = [
+    [baseT,            150.0, 150.1, 149.9, 150.0, 100],
+    [baseT + STEP,     150.0, 150.2, 149.8, 150.1, 100], // entry bar open = 150.0
+    [baseT + 2 * STEP, 150.1, 152.2, 150.0, 152.0, 100], // hits TP = 152.0
+    [baseT + 3 * STEP, 152.0, 152.1, 151.9, 152.0, 100],
+  ];
+  const sigLong = new Map([
+    [baseT + STEP, { id: 'orb_open', i: 0, side: 1, stop: 149.0, entryIdx: 1, entryTime: baseT + STEP, stratName: 'USDJPY Long' }],
+  ]);
+  const comboLong = { symbol: 'USDJPY', pair: 'USD/JPY', strategies: ['orb_open'], rr: 2, digits: 3, maxHoldMin: 360, customSignals: sigLong };
+  const resLong = simulatePortfolio([comboLong], mkBaseP(), { rawBarsBySymbol: new Map([['USDJPY', barsLong]]), windowStart: baseT, end: baseT + 4 * STEP });
+  assert.equal(resLong.trades.length, 1);
+  assert.equal(resLong.trades[0].lots, 0.04, 'USDJPY long should size to 0.04 lots under $30 cap');
+  const expLongGross = (152 - 150) * 100000 * 0.04 / 152;
+  const expLongComm = 6 * 0.04;
+  const expLongSlip = 0.0002 * 100000 * 0.04;
+  const expLongNet = expLongGross - expLongComm - expLongSlip;
+  assert.ok(Math.abs(resLong.trades[0].netUsd - expLongNet) < 1e-6, `Expected USDJPY long net ${expLongNet}, got ${resLong.trades[0].netUsd}`);
+  assert.ok(resLong.peakTotalOpenRiskPct <= 1.0 + 1e-9, 'Planned SL risk must stay <= 1%');
+
+  // Case B: USDJPY Short 0.01 lot (sl 154 -> $26.93 <= $30 fills 0.01; sl 155 -> $33.59 > $30 skipped)
+  const barsShort = [
+    [baseT,            150.0, 150.1, 149.9, 150.0, 100],
+    [baseT + STEP,     150.0, 150.2, 149.8, 150.0, 100], // entry 150.0
+    [baseT + 2 * STEP, 150.0, 154.2, 149.9, 154.0, 100], // hits SL 154.0
+    [baseT + 3 * STEP, 154.0, 154.1, 153.9, 154.0, 100],
+  ];
+  const sigShortOk = new Map([
+    [baseT + STEP, { id: 'orb_open', i: 0, side: -1, stop: 154.0, entryIdx: 1, entryTime: baseT + STEP, stratName: 'USDJPY Short 0.01' }],
+  ]);
+  const resShortOk = simulatePortfolio(
+    [{ ...comboLong, customSignals: sigShortOk }],
+    mkBaseP(),
+    { rawBarsBySymbol: new Map([['USDJPY', barsShort]]), windowStart: baseT, end: baseT + 4 * STEP }
+  );
+  assert.equal(resShortOk.trades.length, 1);
+  assert.equal(resShortOk.trades[0].lots, 0.01, 'USDJPY short should fill 0.01 lot');
+  const expShortNet = (-4 * 100000 * 0.01 / 154) - (6 * 0.01) - (0.0002 * 100000 * 0.01);
+  assert.ok(Math.abs(resShortOk.trades[0].netUsd - expShortNet) < 1e-6, `Expected USDJPY short net ${expShortNet}, got ${resShortOk.trades[0].netUsd}`);
+  assert.ok(-resShortOk.trades[0].netUsd <= 30 + 1e-6, 'Non-gap SL loss must not exceed 1% ($30)');
+
+  const sigShortSkip = new Map([
+    [baseT + STEP, { id: 'orb_open', i: 0, side: -1, stop: 155.0, entryIdx: 1, entryTime: baseT + STEP, stratName: 'USDJPY Short OverCap' }],
+  ]);
+  const resShortSkip = simulatePortfolio(
+    [{ ...comboLong, customSignals: sigShortSkip }],
+    mkBaseP(),
+    { rawBarsBySymbol: new Map([['USDJPY', barsShort]]), windowStart: baseT, end: baseT + 4 * STEP }
+  );
+  assert.equal(resShortSkip.trades.length, 0);
+  assert.equal(resShortSkip.skips.filter(s => s.category === '最小手數風險超標').length, 1);
+
+  // Case C: USDJPY Gap-Past-SL (entry 150, sl 149, next bar opens at 147 -> actual loss exceeds 1% cap)
+  const barsGap = [
+    [baseT,            150.0, 150.1, 149.9, 150.0, 100],
+    [baseT + STEP,     150.0, 150.1, 149.5, 149.6, 100], // entry 150.0 (no SL hit yet)
+    [baseT + 2 * STEP, 147.0, 147.2, 146.9, 147.0, 100], // gap open at 147.0 < sl 149.0
+    [baseT + 3 * STEP, 147.0, 147.1, 146.9, 147.0, 100],
+  ];
+  const resGap = simulatePortfolio([comboLong], mkBaseP(), { rawBarsBySymbol: new Map([['USDJPY', barsGap]]), windowStart: baseT, end: baseT + 4 * STEP });
+  assert.equal(resGap.trades.length, 1);
+  assert.equal(resGap.trades[0].reason, '停損 SL (跳空)');
+  assert.equal(resGap.gapSlCount, 1);
+  const expGapNet = (-3 * 100000 * 0.04 / 147) - (6 * 0.04) - (0.0002 * 100000 * 0.04);
+  assert.ok(Math.abs(resGap.trades[0].netUsd - expGapNet) < 1e-6, `Expected USDJPY gap net ${expGapNet}, got ${resGap.trades[0].netUsd}`);
+  assert.ok(-resGap.trades[0].netUsd > 30, 'Gap-past-SL actual loss must exceed planned 1% ($30) cap');
+  assert.ok(resGap.gapExcessLossUsd > 50, `Expected significant gap excess loss, got ${resGap.gapExcessLossUsd}`);
+
+  // Case D: US-DST Dynamic MT5 Server Time & Pre-Rollover Flatten (21:45Z winter vs 20:45Z summer)
+  const csvSample = [
+    '<DATE>\t<TIME>\t<OPEN>\t<HIGH>\t<LOW>\t<CLOSE>\t<TICKVOL>\t<VOL>\t<SPREAD>',
+    '2026.01.15\t00:00:00\t150.0\t150.1\t149.9\t150.0\t10\t0\t0',
+    '2026.07.15\t00:00:00\t150.0\t150.1\t149.9\t150.0\t10\t0\t0',
+  ].join('\n');
+  const parsedDst = parseMt5Csv(csvSample, 'us_dst');
+  assert.equal(parsedDst[0][0], Date.UTC(2026, 0, 14, 22, 0, 0) / 1000, 'US winter 00:00 server must be 22:00 UTC (UTC+2)');
+  assert.equal(parsedDst[1][0], Date.UTC(2026, 6, 14, 21, 0, 0) / 1000, 'US summer 00:00 server must be 21:00 UTC (UTC+3)');
+  assert.equal(getUsDstServerOffsetHours(Date.UTC(2026, 0, 15, 12, 0, 0) / 1000), 2);
+  assert.equal(getUsDstServerOffsetHours(Date.UTC(2026, 6, 15, 12, 0, 0) / 1000), 3);
+  assert.equal(isInPreRolloverWindow(Date.UTC(2026, 0, 15, 20, 45, 0) / 1000, 22, 15, 'us_dst'), false);
+  assert.equal(isInPreRolloverWindow(Date.UTC(2026, 0, 15, 21, 45, 0) / 1000, 22, 15, 'us_dst'), true);
+  assert.equal(isInPreRolloverWindow(Date.UTC(2026, 6, 15, 20, 40, 0) / 1000, 22, 15, 'us_dst'), false);
+  assert.equal(isInPreRolloverWindow(Date.UTC(2026, 6, 15, 20, 45, 0) / 1000, 22, 15, 'us_dst'), true);
+
+  console.log('✅ Test 12 PASS (USDJPY USD Conversion, 0.01 Lot / 1% Cap, Gap-Past-SL & US-DST Rollover):', {
+    longLots: resLong.trades[0].lots,
+    longNetUsd: resLong.trades[0].netUsd.toFixed(2),
+    shortLots: resShortOk.trades[0].lots,
+    shortNetUsd: resShortOk.trades[0].netUsd.toFixed(2),
+    overCapSkips: resShortSkip.skips.length,
+    gapSlCount: resGap.gapSlCount,
+    gapNetUsd: resGap.trades[0].netUsd.toFixed(2),
+    gapExcessLossUsd: resGap.gapExcessLossUsd.toFixed(2),
+  });
+}
+
 test1000uDrawdownAcceptance();
 testMidnightOpenExitCausality();
 testPrefixInvariance();
@@ -899,4 +1018,5 @@ testOvernightSwapAccounting();
 testPctCurrentSwapAndPreRolloverFlatten();
 testPctCurrentMultiRolloverDistinctPrices();
 testOrbDstAndCausalPrefixInvariance();
+testUsdJpyConversionGapAndUsDstRollover();
 console.log('\n🎉 ALL AUDIT ENGINE ACCEPTANCE TESTS PASSED!');

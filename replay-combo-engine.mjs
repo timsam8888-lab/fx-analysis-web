@@ -3,12 +3,16 @@ import { bookTemplates, bookOutcome, walkForwardSignals } from './replay-advance
 export const DAY = 86400;
 export const STEP = 300;
 export const PRODUCTS = {
-  XAUUSD: { label: 'XAU/USD', group: 'metals', units: 100 },
-  XAGUSD: { label: 'XAG/USD', group: 'metals', units: 5000 },
-  BRUSD: { label: 'BR/USD', group: 'energy', units: 1000 },
-  XTIUSD: { label: 'XTI/USD', group: 'energy', units: 1000 },
-  XNGUSD: { label: 'XNG/USD', group: 'energy', units: 10000 },
-  BTCUSD: { label: 'BTC/USD', group: 'btc', units: 1 },
+  XAUUSD: { label: 'XAU/USD', group: 'metals', units: 100, quote: 'USD' },
+  XAGUSD: { label: 'XAG/USD', group: 'metals', units: 5000, quote: 'USD' },
+  BRUSD: { label: 'BR/USD', group: 'energy', units: 1000, quote: 'USD' },
+  XTIUSD: { label: 'XTI/USD', group: 'energy', units: 1000, quote: 'USD' },
+  XNGUSD: { label: 'XNG/USD', group: 'energy', units: 10000, quote: 'USD' },
+  BTCUSD: { label: 'BTC/USD', group: 'btc', units: 1, quote: 'USD' },
+  EURUSD: { label: 'EUR/USD', group: 'fx', units: 100000, quote: 'USD' },
+  GBPUSD: { label: 'GBP/USD', group: 'fx', units: 100000, quote: 'USD' },
+  USDJPY: { label: 'USD/JPY', group: 'fx', units: 100000, quote: 'JPY' },
+  AUDUSD: { label: 'AUD/USD', group: 'fx', units: 100000, quote: 'USD' },
 };
 
 const strategy = (name, groups, detail, source) => ({ name, groups, detail, url: 'https://github.com/' + source });

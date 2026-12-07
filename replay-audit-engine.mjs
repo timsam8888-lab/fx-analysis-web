@@ -17,8 +17,46 @@ export function defaultFmtDateKey(sec) {
   return defaultDateKeyFmt.format(sec * 1000);
 }
 
+const _nyPartsFmt = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+const _usDstServerOffsetCache = new Map();
+
+/**
+ * Returns the NY-Close MT5 broker server UTC offset in hours at `utcSec`:
+ *   - US winter (EST = UTC-5) -> server = UTC+2 (00:00 server = 22:00 UTC = 17:00 NY)
+ *   - US summer (EDT = UTC-4) -> server = UTC+3 (00:00 server = 21:00 UTC = 17:00 NY)
+ */
+export function getUsDstServerOffsetHours(utcSec) {
+  const hourBucket = Math.floor(utcSec / 3600);
+  const cached = _usDstServerOffsetCache.get(hourBucket);
+  if (cached !== undefined) return cached;
+  const flooredMin = Math.floor(utcSec / 60) * 60;
+  const parts = _nyPartsFmt.formatToParts(new Date(flooredMin * 1000));
+  let y = 0, m = 0, d = 0, H = 0, M = 0;
+  for (const p of parts) {
+    if (p.type === 'year') y = Number(p.value);
+    else if (p.type === 'month') m = Number(p.value);
+    else if (p.type === 'day') d = Number(p.value);
+    else if (p.type === 'hour') H = Number(p.value) % 24;
+    else if (p.type === 'minute') M = Number(p.value);
+  }
+  const nyLocalAsUtc = Date.UTC(y, m - 1, d, H, M) / 1000;
+  const nyOffsetHours = Math.round((nyLocalAsUtc - flooredMin) / 3600);
+  const serverOffset = nyOffsetHours + 7; // EST(-5)+7=+2, EDT(-4)+7=+3
+  _usDstServerOffsetCache.set(hourBucket, serverOffset);
+  return serverOffset;
+}
+
 /**
  * Shared MT5 M5 CSV parser (tab / semicolon / comma delimited) with broker UTC offset correction.
+ * `offsetHours` can be a fixed number (default 2) or `'us_dst'` (NY-Close: UTC+2 winter / UTC+3 summer).
  */
 export function parseMt5Csv(text, offsetHours = 2) {
   const rows = [];
@@ -28,12 +66,16 @@ export function parseMt5Csv(text, offsetHours = 2) {
   if (!/<DATE>|^date/i.test(header)) {
     throw new Error('需要含 DATE、TIME、OHLC 欄位的 MT5 M5 CSV');
   }
+  const useUsDst = offsetHours === 'us_dst';
   for (let i = 1; i < lines.length; i++) {
     const line = lines[i].trim();
     if (!line) continue;
     const [date, time, o, h, l, c, tick, vol] = line.split(sep);
     if (!date || !time) continue;
-    const stamp = Date.parse(`${date.replace(/\./g, '-')}T${time}Z`) / 1000 - offsetHours * 3600;
+    const naiveSec = Date.parse(`${date.replace(/\./g, '-')}T${time}Z`) / 1000;
+    if (!Number.isFinite(naiveSec)) continue;
+    const off = useUsDst ? getUsDstServerOffsetHours(naiveSec - 2 * 3600) : offsetHours;
+    const stamp = naiveSec - off * 3600;
     const row = [stamp, Number(o), Number(h), Number(l), Number(c), Number(vol) || Number(tick) || 0];
     if (Number.isInteger(row[0]) && row[0] % STEP === 0 &&
         [row[1], row[2], row[3], row[4]].every(n => Number.isFinite(n) && n > 0)) {
@@ -427,12 +469,30 @@ export function findWorstRollingWindow(dailyPoints, days) {
  */
 export function getSwapRolloverEvents(entryTime, exitTime, opts = {}) {
   if (!(exitTime > entryTime)) return [];
+  const rolloverMode = opts.rolloverMode === 'us_dst' ? 'us_dst' : 'fixed';
   const rolloverUtcHour = Number.isFinite(opts.rolloverUtcHour) ? opts.rolloverUtcHour : 22;
   const is24x7 = Boolean(opts.is24x7);
   const tripleSwapUtcDay = opts.tripleSwapUtcDay === undefined ? (is24x7 ? null : 3) : opts.tripleSwapUtcDay;
+  const events = [];
+  if (rolloverMode === 'us_dst') {
+    let dayStart = Math.floor(entryTime / DAY) * DAY - DAY;
+    while (true) {
+      const rHour = 24 - getUsDstServerOffsetHours(dayStart + 12 * 3600); // winter 22, summer 21
+      const r = dayStart + rHour * 3600;
+      if (r > exitTime) break;
+      if (r > entryTime) {
+        const utcDay = new Date(r * 1000).getUTCDay();
+        if (is24x7 || (utcDay !== 6 && utcDay !== 0)) {
+          const mult = (tripleSwapUtcDay != null && utcDay === tripleSwapUtcDay) ? 3 : 1;
+          events.push({ rolloverTs: r, utcDay, mult });
+        }
+      }
+      dayStart += DAY;
+    }
+    return events;
+  }
   const offset = rolloverUtcHour * 3600;
   let r = Math.floor((entryTime - offset) / DAY) * DAY + offset + DAY;
-  const events = [];
   while (r <= exitTime) {
     const utcDay = new Date(r * 1000).getUTCDay();
     if (is24x7 || (utcDay !== 6 && utcDay !== 0)) {
@@ -452,14 +512,29 @@ export function countSwapRollovers(entryTime, exitTime, opts = {}) {
 }
 
 /**
- * Returns true if timestamp `t` lies strictly inside the pre-rollover flatten/blackout window
- * [rollover - flattenBeforeMin, rollover) for the broker's daily rollover hour (default 22:00 UTC).
+ * Returns true if timestamp `t` lies inside the pre-rollover flatten/blackout window
+ * [rollover - flattenBeforeMin, rollover) for the broker's daily rollover hour.
+ * When `rolloverMode === 'us_dst'`, rollover follows NY-Close (22:00 UTC winter / 21:00 UTC summer).
  */
-export function isInPreRolloverWindow(t, rolloverUtcHour = 22, flattenBeforeMin = 0) {
+export function isInPreRolloverWindow(t, rolloverUtcHour = 22, flattenBeforeMin = 0, rolloverMode = 'fixed') {
   if (!(flattenBeforeMin > 0)) return false;
-  const offset = rolloverUtcHour * 3600;
+  const effHour = rolloverMode === 'us_dst' ? (24 - getUsDstServerOffsetHours(t)) : rolloverUtcHour;
+  const offset = effHour * 3600;
   const nextRollover = Math.floor((t - offset) / DAY) * DAY + offset + DAY;
   return (nextRollover - t) <= flattenBeforeMin * 60;
+}
+
+function calcGrossUsd(entry, px, side, units, lots, quote) {
+  const raw = (px - entry) * side * units * lots;
+  return quote === 'JPY' ? (px > 0 ? raw / px : 0) : raw;
+}
+
+function calcSlipUsd(entry, px, slipRate, units, lots, quote) {
+  if (quote === 'JPY') {
+    // Entry leg (entry * slipRate/2 * units * lots) / entry + exit leg (px * slipRate/2 * units * lots) / px
+    return slipRate * units * lots;
+  }
+  return ((entry + px) / 2) * slipRate * units * lots;
 }
 
 export function simulatePortfolio(enabledCombos, p, ctx) {
@@ -532,6 +607,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
   let totalOvernightTrades = 0;
   let totalSwapDays = 0;
   const swapRatesBySymbol = p.swapRatesBySymbol || null;
+  const rolloverMode = p.brokerRolloverMode === 'us_dst' ? 'us_dst' : 'fixed';
   const rolloverUtcHour = Number.isFinite(p.brokerRolloverUtcHour) ? p.brokerRolloverUtcHour : 22;
   const flattenBeforeRolloverMin = Number.isFinite(p.flattenBeforeRolloverMin) && p.flattenBeforeRolloverMin > 0
     ? p.flattenBeforeRolloverMin
@@ -567,6 +643,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     const is24x7 = spec?.is24x7 ?? (PRODUCTS[pos.symbol]?.group === 'btc');
     const tripleSwapUtcDay = spec?.tripleSwapUtcDay === undefined ? (is24x7 ? null : 3) : spec.tripleSwapUtcDay;
     const events = getSwapRolloverEvents(pos.entryTime, asOfSec, {
+      rolloverMode,
       rolloverUtcHour,
       is24x7,
       tripleSwapUtcDay,
@@ -603,24 +680,24 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
       const bars = rawBarsBySymbol.get(pos.symbol);
       const idx = barIndexMap.get(pos.symbol)?.get(t);
       const px = idx != null ? bars[idx][1] : pos.lastPrice;
-      upnl += (px - pos.entry) * pos.side * pos.units * pos.lots;
+      upnl += calcGrossUsd(pos.entry, px, pos.side, pos.units, pos.lots, pos.quote);
     }
     return upnl;
   }
 
   // Net Mark-to-Market unrealized PnL for one position (deducts estimated fee, slippage & accrued swap)
   function posNetUnrealized(pos, px, asOfSec = null) {
-    const gross = (px - pos.entry) * pos.side * pos.units * pos.lots;
+    const gross = calcGrossUsd(pos.entry, px, pos.side, pos.units, pos.lots, pos.quote);
     const comm = commissionPerLot * pos.lots;
-    const slip = ((pos.entry + px) / 2) * slipRate * pos.units * pos.lots;
+    const slip = calcSlipUsd(pos.entry, px, slipRate, pos.units, pos.lots, pos.quote);
     const swap = (swapRatesBySymbol && asOfSec != null) ? calcPositionSwap(pos, asOfSec, px).swapUsd : 0;
     return gross - comm - slip + swap;
   }
 
   function closePosition(pos, exitPrice, exitTime, exitIdx, reason, exitPhase) {
-    const grossUsd = (exitPrice - pos.entry) * pos.side * pos.units * pos.lots;
+    const grossUsd = calcGrossUsd(pos.entry, exitPrice, pos.side, pos.units, pos.lots, pos.quote);
     const commUsd = commissionPerLot * pos.lots;
-    const slipUsd = ((pos.entry + exitPrice) / 2) * slipRate * pos.units * pos.lots;
+    const slipUsd = calcSlipUsd(pos.entry, exitPrice, slipRate, pos.units, pos.lots, pos.quote);
     const { overnights, swapDays, swapUsd } = calcPositionSwap(pos, exitTime, exitPrice);
     const netUsd = grossUsd - commUsd - slipUsd + swapUsd;
     const rMultiple = pos.plannedRiskUsd > 0 ? netUsd / pos.plannedRiskUsd : 0;
@@ -699,7 +776,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
     } else if (pos.maxHoldTime > 0 && t >= pos.maxHoldTime) {
       exitPrice = open;
       reason = `${Math.round((pos.maxHoldMin ?? p.maxHoldMin) / 60)}h 時間平倉`;
-    } else if (flattenBeforeRolloverMin > 0 && isInPreRolloverWindow(t, rolloverUtcHour, flattenBeforeRolloverMin)) {
+    } else if (flattenBeforeRolloverMin > 0 && isInPreRolloverWindow(t, rolloverUtcHour, flattenBeforeRolloverMin, rolloverMode)) {
       exitPrice = open;
       reason = '日切前平倉';
     }
@@ -882,8 +959,9 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
         continue;
       }
 
-      if (noNewEntryBeforeRolloverMin > 0 && isInPreRolloverWindow(t, rolloverUtcHour, noNewEntryBeforeRolloverMin)) {
-        recordSkip('日切前禁開倉', `距離日切 ${String(rolloverUtcHour).padStart(2, '0')}:00 UTC 不足 ${noNewEntryBeforeRolloverMin} 分`);
+      if (noNewEntryBeforeRolloverMin > 0 && isInPreRolloverWindow(t, rolloverUtcHour, noNewEntryBeforeRolloverMin, rolloverMode)) {
+        const effHour = rolloverMode === 'us_dst' ? (24 - getUsDstServerOffsetHours(t)) : rolloverUtcHour;
+        recordSkip('日切前禁開倉', `距離日切 ${String(effHour).padStart(2, '0')}:00 UTC 不足 ${noNewEntryBeforeRolloverMin} 分`);
         continue;
       }
 
@@ -906,9 +984,13 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
         continue;
       }
 
-      const units = PRODUCTS[combo.symbol].units;
-      const lossPerLot = riskDist * units;
-      const slRiskPerLot = lossPerLot + commissionPerLot + ((entryPrice + sl) / 2) * slipRate * units;
+      const prod = PRODUCTS[combo.symbol];
+      const units = prod.units;
+      const quote = prod.quote || 'USD';
+      const lossPerLot = quote === 'JPY'
+        ? Math.max(riskDist / sl, riskDist / entryPrice) * units
+        : riskDist * units;
+      const slRiskPerLot = lossPerLot + commissionPerLot + calcSlipUsd(entryPrice, sl, slipRate, units, 1, quote);
 
       let lots;
       let plannedRiskUsd;
@@ -1025,6 +1107,7 @@ export function simulatePortfolio(enabledCombos, p, ctx) {
         pair: combo.pair,
         digits: combo.digits,
         units,
+        quote,
         side: sig.side,
         stratKey: sig.id,
         stratName: sig.stratName,
