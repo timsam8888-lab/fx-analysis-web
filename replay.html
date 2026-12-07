@@ -7,7 +7,7 @@
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit22"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit23"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -207,20 +207,20 @@
         </div>
       </section>
 
-      <!-- Clean-Slate v1 Dual-Track Strategy Simulator (ECC Frozen Spec v1) -->
-      <section id="v1-dualtrack-section" class="settings-card" style="border-color:rgba(20,184,166,0.45);">
+      <!-- Clean-Slate v1.2 Static Whitelist & Governance Simulator -->
+      <section id="v1-dualtrack-section" class="settings-card" style="border-color:rgba(20,184,166,0.5);">
         <div class="settings-head">
           <div class="settings-head-left" style="gap:8px;flex-wrap:wrap;">
-            <span class="brand-badge" style="background:#0d9488;color:#fff;">NEW v1</span>
-            <strong style="font-size:14px;">v1 雙軌自動化策略模擬室（$3,000 嚴格風控 · 直接吃進上方 6 槽 MT5 歷史 CSV）</strong>
+            <span class="brand-badge" style="background:#0d9488;color:#fff;">v1.2 白名單</span>
+            <strong style="font-size:14px;">v1.2 靜態白名單＋30 筆治理＋物理熔斷模擬室（吃進 1~2 年 MT5 CSV）</strong>
             <span id="v1-overall-badge" style="padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;">等待 K 線載入…</span>
           </div>
           <div class="top-group" style="gap:6px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm v1-preset-btn" data-preset="all">全部 v1 雙軌 (6)</button>
-            <button type="button" class="btn btn-sm v1-preset-btn" data-preset="core3">3 檔精選主力</button>
+            <button type="button" class="btn btn-sm btn-primary v1-preset-btn" data-preset="whitelist" style="background:#0d9488;border-color:#0d9488;">✨ 一鍵套用靜態白名單</button>
+            <button type="button" class="btn btn-sm v1-preset-btn" data-preset="all">全部候選</button>
             <button type="button" class="btn btn-sm v1-preset-btn" data-preset="intraday">純日內 0 Swap</button>
-            <button type="button" class="btn btn-sm v1-preset-btn" data-preset="swing">純中長線波段</button>
-            <button type="button" id="v1-toggle-body" class="btn btn-sm">▲ 收合 v1 雙軌模擬室</button>
+            <button type="button" class="btn btn-sm v1-preset-btn" data-preset="swing">純波段</button>
+            <button type="button" id="v1-toggle-body" class="btn btn-sm">▲ 收合 v1.2 白名單模擬室</button>
           </div>
         </div>
 
@@ -231,11 +231,17 @@
               <label class="muted">本金 (u)
                 <input id="v1-capital" class="ctrl" type="number" min="100" step="100" value="3000" style="width:76px;text-align:center;">
               </label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;" title="每引擎滿30筆檢查近30筆PF<0.95自動暫停，或單引擎回撤>=8%單獨熔斷，不連坐好引擎">
+                <input id="v1-chk-gov30" type="checkbox" checked> 30筆治理＋單引擎8%熔斷
+              </label>
               <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
-                <input id="v1-chk-cap" type="checkbox" checked> 2.0% 同時總敞口鎖
+                <input id="v1-chk-cap" type="checkbox" checked> 2.0% 總敞口鎖
               </label>
               <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
                 <input id="v1-chk-daily" type="checkbox" checked> 3.0% 單日熔斷
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+                <input id="v1-chk-halt" type="checkbox" checked> 15% 總回撤停機
               </label>
               <select id="v1-sel-window" class="ctrl" style="padding:3px 6px;">
                 <option value="all">檢視：全期間（IS + OOS）</option>
@@ -260,15 +266,16 @@
           </div>
 
           <details open>
-            <summary style="cursor:pointer;font-size:12.5px;font-weight:600;margin-bottom:6px;">各子引擎績效拆解（含 IS / OOS 對照）</summary>
+            <summary style="cursor:pointer;font-size:12.5px;font-weight:600;margin-bottom:6px;">各候選引擎「獨立體檢」與靜態白名單判定（不受其他壞引擎熔斷干擾）</summary>
             <div style="overflow-x:auto;">
               <table class="data-table" style="width:100%;font-size:12px;">
                 <thead>
                   <tr>
-                    <th>子引擎</th><th>軌道</th><th style="text-align:right;">成交</th><th style="text-align:right;">跳過</th>
-                    <th style="text-align:right;">勝率</th><th style="text-align:right;">PF</th>
-                    <th style="text-align:right;">樣本內 IS</th><th style="text-align:right;">樣本外 OOS</th>
-                    <th style="text-align:right;">淨 Swap</th><th style="text-align:right;">總淨利 ($)</th>
+                    <th>候選子引擎</th><th>白名單判定</th><th style="text-align:right;">獨立筆數</th>
+                    <th style="text-align:right;">勝率</th><th style="text-align:right;">獨立PF</th>
+                    <th style="text-align:right;">獨立 IS</th><th style="text-align:right;">獨立 OOS</th>
+                    <th style="text-align:right;">獨立DD</th><th style="text-align:right;">獨立Swap</th>
+                    <th style="text-align:right;">獨立淨利 ($)</th><th style="text-align:right;">組合內(成/擋)</th>
                   </tr>
                 </thead>
                 <tbody id="v1-engine-tbody"></tbody>

@@ -8,7 +8,7 @@ import {
   diagnoseSingleStrategies as engineDiagnoseSingleStrategies,
 } from './replay-audit-engine.mjs?v=20261206eng6';
 import { readRecentReplayIndex, readRecentReplayRange } from './replay-recent.mjs?v=1';
-import { initV1DualTrack, refreshV1DualTrack } from './replay-v1-dualtrack.mjs?v=20261206v1';
+import { initV1DualTrack, refreshV1DualTrack } from './replay-v1-dualtrack.mjs?v=20261206v2';
 
 const LC = window.LightweightCharts;
 const $ = id => document.getElementById(id);
