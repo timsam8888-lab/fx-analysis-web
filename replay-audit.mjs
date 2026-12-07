@@ -8,6 +8,7 @@ import {
   diagnoseSingleStrategies as engineDiagnoseSingleStrategies,
 } from './replay-audit-engine.mjs?v=20261206eng6';
 import { readRecentReplayIndex, readRecentReplayRange } from './replay-recent.mjs?v=1';
+import { initV1DualTrack, refreshV1DualTrack } from './replay-v1-dualtrack.mjs?v=20261206v1';
 
 const LC = window.LightweightCharts;
 const $ = id => document.getElementById(id);
@@ -520,6 +521,7 @@ function renderComboRankingsTable() {
 // Rendering UI
 // =====================================================================
 function renderAll() {
+  refreshV1DualTrack();
   const res = state.simResult;
   if (!res) return;
 
@@ -2505,6 +2507,7 @@ function wireEvents() {
   buildComboControls();
   initCharts();
   wireEvents();
+  initV1DualTrack(() => state.rawBarsBySymbol);
   applyPreset('500u-demo');
   void loadHistoricalData(104);
 })();

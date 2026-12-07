@@ -7,7 +7,7 @@
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
   <script src="./lightweight-charts.js"></script>
-  <script type="module" src="./replay-audit.mjs?v=20261206audit21"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261206audit22"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -204,6 +204,101 @@
 
           <!-- 5-Product Strategy Combos -->
           <div id="combo-config-bar" class="combo-config-bar"></div>
+        </div>
+      </section>
+
+      <!-- Clean-Slate v1 Dual-Track Strategy Simulator (ECC Frozen Spec v1) -->
+      <section id="v1-dualtrack-section" class="settings-card" style="border-color:rgba(20,184,166,0.45);">
+        <div class="settings-head">
+          <div class="settings-head-left" style="gap:8px;flex-wrap:wrap;">
+            <span class="brand-badge" style="background:#0d9488;color:#fff;">NEW v1</span>
+            <strong style="font-size:14px;">v1 雙軌自動化策略模擬室（$3,000 嚴格風控 · 直接吃進上方 6 槽 MT5 歷史 CSV）</strong>
+            <span id="v1-overall-badge" style="padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;">等待 K 線載入…</span>
+          </div>
+          <div class="top-group" style="gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm v1-preset-btn" data-preset="all">全部 v1 雙軌 (6)</button>
+            <button type="button" class="btn btn-sm v1-preset-btn" data-preset="core3">3 檔精選主力</button>
+            <button type="button" class="btn btn-sm v1-preset-btn" data-preset="intraday">純日內 0 Swap</button>
+            <button type="button" class="btn btn-sm v1-preset-btn" data-preset="swing">純中長線波段</button>
+            <button type="button" id="v1-toggle-body" class="btn btn-sm">▲ 收合 v1 雙軌模擬室</button>
+          </div>
+        </div>
+
+        <div id="v1-dualtrack-body" style="padding:12px 14px;display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+            <div id="v1-data-span" class="muted" style="font-size:12px;">載入歷史長度中…</div>
+            <div class="top-group" style="gap:10px;flex-wrap:wrap;font-size:12px;">
+              <label class="muted">本金 (u)
+                <input id="v1-capital" class="ctrl" type="number" min="100" step="100" value="3000" style="width:76px;text-align:center;">
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+                <input id="v1-chk-cap" type="checkbox" checked> 2.0% 同時總敞口鎖
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+                <input id="v1-chk-daily" type="checkbox" checked> 3.0% 單日熔斷
+              </label>
+              <select id="v1-sel-window" class="ctrl" style="padding:3px 6px;">
+                <option value="all">檢視：全期間（IS + OOS）</option>
+                <option value="is">僅看：樣本內 IS（前 50%）</option>
+                <option value="oos">僅看：樣本外 OOS（後 50%）</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="v1-engine-checks" class="product-check-group" style="gap:6px;"></div>
+
+          <div id="v1-kpi-grid" class="kpi-grid" style="margin:0;"></div>
+
+          <div id="v1-scorecard" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;"></div>
+
+          <div style="border:1px solid var(--border);border-radius:8px;padding:10px;background:var(--panel-2);">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:12px;">
+              <span class="muted">組合資金曲線（綠線）與回撤區（紅底）· 虛線為 IS / OOS 切點</span>
+              <span id="v1-chart-hover" style="font-family:monospace;font-size:11.5px;"></span>
+            </div>
+            <canvas id="v1-eq-canvas" style="width:100%;height:220px;display:block;"></canvas>
+          </div>
+
+          <details open>
+            <summary style="cursor:pointer;font-size:12.5px;font-weight:600;margin-bottom:6px;">各子引擎績效拆解（含 IS / OOS 對照）</summary>
+            <div style="overflow-x:auto;">
+              <table class="data-table" style="width:100%;font-size:12px;">
+                <thead>
+                  <tr>
+                    <th>子引擎</th><th>軌道</th><th style="text-align:right;">成交</th><th style="text-align:right;">跳過</th>
+                    <th style="text-align:right;">勝率</th><th style="text-align:right;">PF</th>
+                    <th style="text-align:right;">樣本內 IS</th><th style="text-align:right;">樣本外 OOS</th>
+                    <th style="text-align:right;">淨 Swap</th><th style="text-align:right;">總淨利 ($)</th>
+                  </tr>
+                </thead>
+                <tbody id="v1-engine-tbody"></tbody>
+              </table>
+            </div>
+          </details>
+
+          <details>
+            <summary style="cursor:pointer;font-size:12.5px;font-weight:600;margin-bottom:6px;">逐筆模擬成交明細（最近 300 筆）</summary>
+            <div class="top-group" style="gap:8px;margin:6px 0;font-size:12px;">
+              <select id="v1-filter-engine" class="ctrl"><option value="all">全部引擎</option></select>
+              <select id="v1-filter-status" class="ctrl">
+                <option value="executed">僅看已成交</option>
+                <option value="all">含風控跳過</option>
+                <option value="skipped">僅看風控跳過</option>
+              </select>
+            </div>
+            <div style="overflow-x:auto;max-height:320px;overflow-y:auto;">
+              <table class="data-table" style="width:100%;font-size:11.5px;">
+                <thead>
+                  <tr>
+                    <th>#</th><th>進場 (UTC)</th><th>出場 (UTC)</th><th>引擎</th><th>方向</th>
+                    <th style="text-align:right;">手數</th><th style="text-align:right;">進場價</th><th style="text-align:right;">出場價</th>
+                    <th style="text-align:right;">點差+佣</th><th style="text-align:right;">Swap</th><th style="text-align:right;">淨損益 ($)</th><th>狀態</th>
+                  </tr>
+                </thead>
+                <tbody id="v1-trade-tbody"></tbody>
+              </table>
+            </div>
+          </details>
         </div>
       </section>
 
