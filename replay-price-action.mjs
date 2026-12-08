@@ -42,16 +42,34 @@ const fmtDate = (sec) => {
   return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 };
 
-function drawPaEquityChart(canvas, ev) {
-  if (!canvas || !ev?.full?.equityCurve?.length) return;
+const fmtAxis = (v) => `${v < 0 ? '-' : ''}$${Math.abs(v).toFixed(0)}`;
+
+function prepCanvas(canvas) {
   const ctx = canvas.getContext('2d');
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth || 720;
   const h = canvas.clientHeight || 200;
   canvas.width = w * dpr;
   canvas.height = h * dpr;
-  ctx.scale(dpr, dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
+  return { ctx, w, h };
+}
+
+function clearPaEquityChart(canvas, msg) {
+  if (!canvas) return;
+  const { ctx, w, h } = prepCanvas(canvas);
+  ctx.fillStyle = 'rgba(148,163,184,0.8)';
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(msg, w / 2, h / 2);
+  ctx.textAlign = 'start';
+}
+
+function drawPaEquityChart(canvas, ev) {
+  if (!canvas) return;
+  if (!ev?.full?.equityCurve?.length) { clearPaEquityChart(canvas, '本次設定無成交，無權益曲線'); return; }
+  const { ctx, w, h } = prepCanvas(canvas);
 
   const pts = ev.full.equityCurve;
   const minT = pts[0].time;
@@ -102,9 +120,14 @@ function drawPaEquityChart(canvas, ev) {
   // Y labels
   ctx.fillStyle = 'rgba(148,163,184,0.85)';
   ctx.font = '10.5px monospace';
-  ctx.fillText(`$${maxEq.toFixed(0)}`, 4, 22);
-  ctx.fillText(`$${ev.full.capital.toFixed(0)}`, 4, yOf(ev.full.capital) + 3);
-  ctx.fillText(`$${minEq.toFixed(0)}`, 4, h - 24);
+  ctx.fillText(fmtAxis(maxEq), 4, 22);
+  ctx.fillText(fmtAxis(ev.full.capital), 4, yOf(ev.full.capital) + 3);
+  ctx.fillText(fmtAxis(minEq), 4, h - 24);
+  if (minEq + padY <= 0) {
+    ctx.fillStyle = '#ef4444';
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.fillText('⚠ 帳戶權益曾跌破 0（爆倉）', 52, h - 8);
+  }
 }
 
 export function refreshPriceActionLab() {
@@ -168,9 +191,10 @@ export function refreshPriceActionLab() {
       badge.style.background = 'rgba(239,68,68,0.18)';
       badge.style.color = '#ef4444';
     }
-    kpiGrid.innerHTML = `<div class="muted" style="padding:8px;">${excl ? `已依前 70% 訓練段成本門檻（≥15×）剔除：${excl}。請切換至 H1 或取消勾選成本過濾。` : '尚未載入足夠 K 線資料'}</div>`;
-    if (symBody) symBody.innerHTML = '';
-    if (tradeBody) tradeBody.innerHTML = '';
+    kpiGrid.innerHTML = `<div class="muted" style="grid-column:1/-1;padding:8px 10px;border:1px dashed var(--border);border-radius:8px;line-height:1.6;">${excl ? `已依前 70% 訓練段成本門檻（≥15×）剔除：${excl}。請切換至 H1 或取消勾選成本過濾。` : '尚未載入足夠 K 線資料'}</div>`;
+    clearPaEquityChart($('pa-eq-canvas'), excl ? '所有商品已被成本門檻剔除，未執行回測' : '尚未載入 K 線');
+    if (symBody) symBody.innerHTML = `<tr class="pa-empty"><td colspan="6">無可回測商品</td></tr>`;
+    if (tradeBody) tradeBody.innerHTML = `<tr class="pa-empty"><td colspan="7">無成交紀錄</td></tr>`;
     return;
   }
 
@@ -209,20 +233,20 @@ export function refreshPriceActionLab() {
         <td class="muted">-${(s.spread + s.comm + s.slip).toFixed(2)} / ${fmtUsd(s.swap)}</td>
         <td style="font-weight:700;color:${s.net >= 0 ? '#10b981' : '#ef4444'}">${fmtUsd(s.net)}</td>
       </tr>`;
-    }).join('');
+    }).join('') || `<tr class="pa-empty"><td colspan="6">無可回測商品</td></tr>`;
   }
 
   if (tradeBody) {
     const recentTrades = ev.full.trades.slice(-60).reverse();
     tradeBody.innerHTML = recentTrades.map(t => `<tr>
       <td>${t.id}</td>
-      <td>${t.label}</td>
-      <td>${t.patternLabel} ${t.side > 0 ? '🟢多' : '🔴空'}</td>
-      <td>${fmtDate(t.entryTime)}</td>
+      <td class="pa-l">${t.label}</td>
+      <td class="pa-l">${t.patternLabel} ${t.side > 0 ? '🟢多' : '🔴空'}</td>
+      <td class="pa-l">${fmtDate(t.entryTime)}</td>
       <td>${t.lots.toFixed(2)}</td>
-      <td>${t.reason}</td>
+      <td class="pa-l">${t.reason}</td>
       <td style="font-weight:700;color:${t.netUsd >= 0 ? '#10b981' : '#ef4444'}">${fmtUsd(t.netUsd)} (${t.rMult >= 0 ? '+' : ''}${t.rMult.toFixed(2)}R)</td>
-    </tr>`).join('') || `<tr><td colspan="7" class="muted">無成交紀錄（可能全數因 0.01 手風險超標跳單，請提高本金或切換週期）</td></tr>`;
+    </tr>`).join('') || `<tr class="pa-empty"><td colspan="7">無成交紀錄（可能全數因 0.01 手風險超標跳單，請提高本金或切換週期）</td></tr>`;
   }
 }
 

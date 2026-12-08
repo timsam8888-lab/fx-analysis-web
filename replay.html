@@ -6,7 +6,7 @@
   <meta name="description" content="FX-analysis 自動化交易檢視室：匯入各週期 MT5 K 線歷史資料，檢視 v1.2 靜態白名單與 FX-v1 外匯組合。">
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
-  <script type="module" src="./replay-audit.mjs?v=20261207pa2"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261208ui1"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -85,6 +85,16 @@
       </section>
 
       <!-- Primary Mode: Pure Technical Price-Action Lab (LLM Council + Grill-Me Aligned) -->
+      <style>
+        #pa-lab-section .pa-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px;font-variant-numeric:tabular-nums;}
+        #pa-lab-section .pa-table th,#pa-lab-section .pa-table td{padding:5px 8px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;}
+        #pa-lab-section .pa-table th:first-child,#pa-lab-section .pa-table td:first-child{text-align:left;}
+        #pa-lab-section .pa-table td.pa-l,#pa-lab-section .pa-table th.pa-l{text-align:left;}
+        #pa-lab-section .pa-table thead th{position:sticky;top:0;background:var(--panel-2);border-bottom:1px solid var(--border);font-weight:700;}
+        #pa-lab-section .pa-box{border:1px solid var(--border);border-radius:8px;padding:8px 10px;background:var(--panel-2);}
+        #pa-lab-section .pa-empty td{text-align:center !important;color:var(--muted,#94a3b8);padding:10px;}
+        #pa-lab-section .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;}
+      </style>
       <section id="pa-lab-section" class="settings-card" style="border-color:rgba(245,158,11,0.6);">
         <div class="settings-head">
           <div class="settings-head-left" style="gap:8px;flex-wrap:wrap;">
@@ -121,9 +131,10 @@
             </div>
           </div>
 
-          <div style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;background:var(--panel-2);">
+          <div class="pa-box">
             <div style="font-size:12px;font-weight:700;margin-bottom:6px;">第一關：ATR(14) ÷ 單筆總摩擦成本 週期體檢（議會門檻：≥15× 通過 ✅ · 8–15× 偏緊 ⚠️ · &lt;8× 淘汰 ❌）</div>
-            <table class="data-table" style="width:100%;font-size:12px;">
+            <table class="data-table pa-table">
+              <colgroup><col style="width:22%"><col><col><col></colgroup>
               <thead><tr><th>商品</th><th>M5</th><th>M15</th><th>H1</th></tr></thead>
               <tbody id="pa-gate-tbody"></tbody>
             </table>
@@ -131,20 +142,22 @@
 
           <div id="pa-kpi-grid" class="kpi-grid" style="margin:0;"></div>
 
-          <div style="border:1px solid var(--border);border-radius:8px;padding:10px;background:var(--panel-2);">
+          <div id="pa-eq-box" class="pa-box" style="padding:10px;">
             <canvas id="pa-eq-canvas" style="width:100%;height:200px;display:block;"></canvas>
           </div>
 
-          <div style="overflow-x:auto;">
-            <table class="data-table" style="width:100%;font-size:12px;">
+          <div class="pa-box" style="overflow-x:auto;">
+            <table class="data-table pa-table" style="min-width:640px;">
+              <colgroup><col style="width:14%"><col style="width:17%"><col style="width:11%"><col style="width:16%"><col style="width:24%"><col style="width:18%"></colgroup>
               <thead><tr><th>商品</th><th>成交筆數 (0.01手跳單)</th><th>勝率</th><th>毛損益</th><th>點差+佣金+滑價 / 隔夜費</th><th>淨損益</th></tr></thead>
               <tbody id="pa-sym-tbody"></tbody>
             </table>
           </div>
 
-          <div style="overflow-x:auto;max-height:240px;">
-            <table class="data-table" style="width:100%;font-size:11.5px;">
-              <thead><tr><th>#</th><th>商品</th><th>形態與方向</th><th>進場時間 (TW)</th><th>手數</th><th>出場原因</th><th>淨損益 (R)</th></tr></thead>
+          <div class="pa-box" style="overflow:auto;max-height:260px;padding-top:0;">
+            <table class="data-table pa-table" style="min-width:720px;font-size:11.5px;">
+              <colgroup><col style="width:6%"><col style="width:11%"><col style="width:18%"><col style="width:18%"><col style="width:8%"><col style="width:17%"><col style="width:22%"></colgroup>
+              <thead><tr><th>#</th><th class="pa-l">商品</th><th class="pa-l">形態與方向</th><th class="pa-l">進場時間 (TW)</th><th>手數</th><th class="pa-l">出場原因</th><th>淨損益 (R)</th></tr></thead>
               <tbody id="pa-trade-tbody"></tbody>
             </table>
           </div>
