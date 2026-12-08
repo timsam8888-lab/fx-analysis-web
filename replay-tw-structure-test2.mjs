@@ -2,9 +2,10 @@
  * Taiwan-Stock Structure & Floor-Reversion Lab UI Controller for replay.html (H1 / H4)
  * Uses already-loaded MT5 CSV history from replay-csv-history.mjs.
  */
+import { getUsDstServerOffsetHours } from './replay-audit-engine.mjs?v=20261206eng6';
 import { replayStrategyBars, CSV_PERIODS } from './replay-csv-history.mjs?v=2';
 import {
-  TW_SYMBOLS,
+  TW_FX_SYMBOLS,
   TW_SPECS,
   PA_SYMBOLS,
   FX_MAJOR_SYMBOLS,
@@ -17,7 +18,7 @@ import {
   exitPeriodBars,
   normalizeToOhlcTuples,
   runTwStructureEvaluation,
-} from './tw-structure-core-test2.mjs?v=t2a';
+} from './tw-structure-core-test2.mjs?v=asia2';
 
 let getRawBars = () => new Map();
 let getHigherBars = () => new Map();
@@ -36,11 +37,12 @@ const twState = {
   exitSel: 'ma5',
   uncapped: false,
   swapNote: '隔夜費：載入中…',
-  enabledSyms: new Set(TW_SYMBOLS),
+  enabledSyms: new Set(['XAUUSD', 'AUDJPY', 'CHFJPY', 'EURJPY', 'EURNZD', 'CADJPY', 'NZDJPY']),
 };
 
 function getBarsForTf(rawMap, higherMap, sym, tfSec) {
-  const m5 = rawMap.get(sym) || [];
+  // FX M5 is used for execution only; leave the existing H1/H4 signal input intact.
+  const m5 = TW_FX_SYMBOLS.includes(sym) ? [] : (rawMap.get(sym) || []);
   const imports = higherMap.get(sym);
   return normalizeToOhlcTuples(replayStrategyBars(m5, tfSec, imports));
 }
@@ -150,13 +152,20 @@ function renderSkipNote(ev, usedCount) {
   el.hidden = false;
 }
 
-export function refreshTwStructureLab() {
+export function refreshTwStructureLab(runAsia = false) {
   const kpiGrid = $('tw-kpi-grid');
   const patBody = $('tw-pat-tbody');
   const symBody = $('tw-sym-tbody');
   const tradeBody = $('tw-trade-tbody');
   const badge = $('tw-overall-badge');
   if (!kpiGrid) return;
+  const asiaOutput = $('tw-asia-result');
+  if (!runAsia && asiaOutput) asiaOutput.textContent = '';
+  if ($('tw-swap-diagnostic')) $('tw-swap-diagnostic').textContent = '';
+  if (runAsia && twState.tf !== 'H4') {
+    asiaOutput.textContent = '請切換 H4 再執行亞洲時段對照。';
+    return;
+  }
 
   const rawMap = getRawBars();
   const higherMap = getHigherBars();
@@ -176,6 +185,12 @@ export function refreshTwStructureLab() {
     if (conv && !rateBars.has(conv)) rateBars.set(conv, getBarsForTf(rawMap, higherMap, conv, tfSec));
   }
 
+  const offset = runAsia ? $('tw-asia-offset').value : '';
+  const asiaOptions = runAsia ? {
+    bars: rawMap,
+    signalSeconds: tfSec,
+    serverOffset: offset === 'us_dst' ? getUsDstServerOffsetHours : () => Number(offset),
+  } : undefined;
   const ev = runTwStructureEvaluation(
     activeBars,
     {
@@ -187,6 +202,7 @@ export function refreshTwStructureLab() {
       exitMaPeriod: exitBars,
       exitLabel,
       rateBars,
+      asia: asiaOptions,
     },
     {
       ...DEFAULT_TW_RULES,
@@ -199,6 +215,7 @@ export function refreshTwStructureLab() {
 
   renderSkipNote(ev, ev && !ev.empty ? ev.symbolsUsed.length : 0);
   if (!ev || ev.empty) {
+    if (runAsia) asiaOutput.textContent = '沒有可比較的 H4 資料，請確認商品和換算匯率已匯入。';
     if (badge) {
       badge.textContent = '請先匯入 H1 / H4 CSV（至少 70 根）';
       badge.style.background = 'rgba(148,163,184,0.18)';
@@ -213,6 +230,30 @@ export function refreshTwStructureLab() {
   }
 
   const oos = ev.outOfSample;
+  const diagnostic = result => {
+    const withoutSwap = result.returnPct - result.totalSwap / twState.capital * 100;
+    return `淨報酬 ${fmtPct(result.returnPct)} · Swap ${fmtUsd(result.totalSwap)} · 同批成交扣除 Swap 影響後 ${fmtPct(withoutSwap)}`;
+  };
+  const swapDiagnostic = $('tw-swap-diagnostic');
+  if (swapDiagnostic) {
+    swapDiagnostic.textContent = `原版 OOS（沿用原本 21:00 UTC 日切）｜正常／雙倍滑價（固定交易明細的成本拆帳）｜${diagnostic(oos)} ／ ${diagnostic(ev.oosStress2x)}`;
+  }
+  if (runAsia) {
+    const a = ev.asia;
+    if (!a.session) {
+      const missing = a.missing.length ? `缺少 M5：${a.missing.join('、')}。` : '';
+      const unavailable = a.unavailable.length ? `缺少換算資料：${a.unavailable.map(row => row.label).join('、')}。` : '';
+      asiaOutput.textContent = `${missing}${unavailable}${a.noOverlap ? '後 30% 樣本外沒有重疊的 M5 資料期間。' : ''}`;
+    } else {
+      const line = (label, result) => `${label}｜${fmtPct(result.returnPct)} · 已平倉 ${result.tradesCount} 筆 · Swap ${fmtUsd(result.totalSwap)} · 回撤 ${result.maxDdPct.toFixed(2)}%`;
+      asiaOutput.textContent = [
+        `共同樣本外區間（台北） ${fmtDate(a.start)} ～ ${fmtDate(a.end)}`,
+        line('原策略／2 bps', a.baseline), line('原策略／4 bps', a.baselineStress),
+        line('亞洲時段／2 bps', a.session), line('亞洲時段／4 bps', a.sessionStress),
+        `07:00 後才有報價的清倉｜正常 ${a.session.delayedSessionExits} 筆 · 雙倍滑價 ${a.sessionStress.delayedSessionExits} 筆`,
+      ].join('\n');
+    }
+  }
   const oosPass = oos.tradesCount > 0 && oos.returnPct > 0 && oos.maxDdPct <= 20 && ev.oosStress2x.returnPct > 0;
   if (badge) {
     badge.textContent = oosPass
@@ -324,6 +365,18 @@ export function initTwStructureLab(rawGetter, higherGetter) {
       refreshTwStructureLab();
     });
   }
+  $('tw-asia-offset')?.addEventListener('change', () => { $('tw-asia-result').textContent = ''; });
+  $('tw-asia-run')?.addEventListener('click', event => {
+    const button = event.currentTarget;
+    const output = $('tw-asia-result');
+    button.disabled = true;
+    output.textContent = '正在比較…';
+    setTimeout(() => {
+      try { refreshTwStructureLab(true); }
+      catch (error) { output.textContent = `比較失敗：${error.message}`; }
+      finally { button.disabled = false; }
+    }, 0);
+  });
   buildSymbolPicker();
   loadBrokerSwap();
 }

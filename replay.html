@@ -6,7 +6,7 @@
   <meta name="description" content="FX-analysis 自動化交易檢視室：匯入各週期 MT5 K 線歷史資料，檢視 v1.2 靜態白名單與 FX-v1 外匯組合。">
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
-  <script type="module" src="./replay-audit-test.mjs?v=live1"></script>
+  <script type="module" src="./replay-audit-test2.mjs?v=asia2"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -149,6 +149,19 @@
           <div id="tw-skip-note" class="muted" hidden style="font-size:12px;padding:6px 10px;border:1px dashed var(--border);border-radius:8px;"></div>
 
           <div id="tw-kpi-grid" class="kpi-grid" style="margin:0;"></div>
+          <details style="border:1px solid var(--border);border-radius:8px;padding:10px;">
+            <summary><strong>亞洲時段與隔夜息對照（後 30% 樣本外）</strong></summary>
+            <p id="tw-swap-diagnostic" class="muted"></p>
+            <p class="muted">同一段 M5 共同覆蓋區間及風控。亞洲組使用 H4 訊號，MT5 伺服器 01:00 起允許進場、07:00 清倉。缺點位時依下一根可用 M5 開盤價出場，繼續計算隔夜息。</p>
+            <label for="tw-asia-offset">MT5 伺服器時鐘</label>
+            <select class="ctrl" id="tw-asia-offset">
+              <option value="2">UTC+2 固定</option>
+              <option value="3">UTC+3 固定</option>
+              <option value="us_dst">美東日切（冬 UTC+2／夏 UTC+3）</option>
+            </select>
+            <button type="button" class="btn btn-sm" id="tw-asia-run">執行亞洲時段對照</button>
+            <pre id="tw-asia-result" role="status" style="white-space:pre-wrap;"></pre>
+          </details>
 
           <div class="pa-box" style="padding:10px;">
             <canvas id="tw-eq-canvas" style="width:100%;height:200px;display:block;"></canvas>

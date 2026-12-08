@@ -3,8 +3,8 @@ import { readRecentReplayIndex, readRecentReplayRange } from './replay-recent.mj
 import { initV1DualTrack, refreshV1DualTrack, V1_ENGINES } from './replay-v1-dualtrack.mjs?v=20261207capital1';
 import { initFxV1, refreshFxV1, FX_SYMBOLS } from './replay-fx-v1.mjs?v=20261207capital1';
 import { initPriceActionLab, refreshPriceActionLab } from './replay-price-action.mjs?v=20261208ui1';
-import { initTwStructureLab, refreshTwStructureLab } from './replay-tw-structure-test2.mjs?v=t2a';
-import { TW_FX_SYMBOLS, TW_SPECS, FX_MAJOR_SYMBOLS, FX_CROSS_SYMBOLS, FX_EXOTIC_SYMBOLS } from './tw-structure-core-test2.mjs?v=t2a';
+import { initTwStructureLab, refreshTwStructureLab } from './replay-tw-structure-test2.mjs?v=asia2';
+import { TW_FX_SYMBOLS, TW_SPECS, FX_MAJOR_SYMBOLS, FX_CROSS_SYMBOLS, FX_EXOTIC_SYMBOLS } from './tw-structure-core-test2.mjs?v=asia2';
 import { CSV_PERIODS, parseReplayCsv, replayHistoryLabel } from './replay-csv-history.mjs?v=2';
 
 const $ = id => document.getElementById(id);
@@ -14,10 +14,10 @@ const whitelist = {
   slotPrefix: 'slot-status-', raw: new Map(), higher: new Map(),
   refresh: () => { refreshTwStructureLab(); refreshPriceActionLab(); refreshV1DualTrack(); },
 };
-// TEST: 36-pair FX group for the Taiwan-stock-3-moves mode. H1 / H4 CSV only, stored under its own key prefix
+// TEST: 36-pair FX group for the Taiwan-stock-3-moves mode. M5 / H1 / H4 CSV, stored under its own key prefix
 // so it never touches the FX data used by the live page.
 const twfx = {
-  id: 'tw-fx-import', symbols: TW_FX_SYMBOLS, keyPrefix: 'tw:', periods: ['H1', 'H4'],
+  id: 'tw-fx-import', symbols: TW_FX_SYMBOLS, keyPrefix: 'tw:', periods: ['M5', 'H1', 'H4'],
   slotPrefix: 'tw-fx-slot-', raw: new Map(), higher: new Map(), refresh: () => refreshTwStructureLab(),
 };
 const fx = {
@@ -92,7 +92,7 @@ function setStatus(group, text, mode = 'ok') {
 function refreshHistory(group) {
   let hasImports = false;
   for (const symbol of group.symbols) {
-    const localM5 = group.keyPrefix ? [] : (importedBars.get(symbol) || []);
+    const localM5 = importedBars.get(storageKey(symbol, 'M5', group.keyPrefix)) || [];
     const cloudM5 = archiveBars.get(symbol) || [];
     // Cloud candles remain authoritative at overlapping M5 timestamps.
     const m5 = group === whitelist ? normalizeRows([...localM5, ...cloudM5]) : localM5;
@@ -299,10 +299,11 @@ function buildTwFxPanel() {
   const group = (title, syms) => `<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;"><strong style="min-width:118px;font-size:12px;">${title}</strong>${syms.map(slot).join('')}</div>`;
   host.innerHTML = `
     <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;">
-      <span class="status-pill"><span class="status-dot"></span><span class="csv-status" role="status">外匯 36 檔：請上傳 H1 / H4 的 MT5 CSV（不需要 M5）。</span></span>
+      <span class="status-pill"><span class="status-dot"></span><span class="csv-status" role="status">外匯 36 檔：請上傳 H1 / H4 CSV。亞洲時段對照另需 M5。</span></span>
       <label class="muted" style="font-size:12px;">週期
         <select class="ctrl csv-period" aria-label="台股三招外匯 CSV 匯入週期">
-          <option value="auto" selected>自動偵測 H1 / H4</option>
+          <option value="auto" selected>自動偵測 M5 / H1 / H4</option>
+          <option value="M5">僅限 M5 · 5 分鐘</option>
           <option value="H1">僅限 H1 · 1 小時</option>
           <option value="H4">僅限 H4 · 4 小時</option>
         </select>

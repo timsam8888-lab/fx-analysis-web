@@ -350,6 +350,15 @@ function rolloverDayKey(sec) {
   return Math.floor((sec + 3 * 3600) / 86400);
 }
 
+function serverDayKey(time, offsetHours) {
+  return Math.floor((time + offsetHours(time) * 3600) / 86400);
+}
+
+function serverMinute(time, offsetHours) {
+  const local = time + offsetHours(time) * 3600;
+  return Math.floor((local - serverDayKey(time, offsetHours) * 86400) / 60);
+}
+
 function runTwSegment(barsBySym, precomputed, opts, segStart, segEnd) {
   const capital = opts.capital ?? 3000;
   const riskPct = opts.riskPct ?? 2.0;       // 1A default: 2% account risk
@@ -357,12 +366,16 @@ function runTwSegment(barsBySym, precomputed, opts, segStart, segEnd) {
   const maxOpenPos = opts.maxOpenPos ?? 2;
   const usdPerQuote = opts.usdPerQuote || (() => 1);
   const maxTotalRiskPct = opts.maxTotalRiskPct ?? (riskPct * maxOpenPos);
+  const session = opts.session;
+  const serverOffset = opts.serverOffset;
+  const rollKey = serverOffset ? time => serverDayKey(time, serverOffset) : rolloverDayKey;
   const exitName = opts.exitLabel || 'MA5';
   let capBlocks = 0;
 
   const syms = [...barsBySym.keys()];
   const barIdxBySymTime = new Map();
   const sigBySymExecTime = new Map();
+  const m5ByTime = new Map();
   const timeSet = new Set();
 
   for (const sym of syms) {
@@ -376,6 +389,17 @@ function runTwSegment(barsBySym, precomputed, opts, segStart, segEnd) {
       }
     }
     barIdxBySymTime.set(sym, idxMap);
+
+    if (session) {
+      const execution = new Map();
+      for (const bar of session.bars.get(sym)) {
+        if (bar[0] >= segStart && bar[0] <= segEnd) {
+          execution.set(bar[0], bar);
+          timeSet.add(bar[0]);
+        }
+      }
+      m5ByTime.set(sym, execution);
+    }
 
     const sMap = new Map();
     for (const sig of precomputed.get(sym).signals) {
@@ -471,18 +495,34 @@ function runTwSegment(barsBySym, precomputed, opts, segStart, segEnd) {
     openPos.delete(pos.sym);
   }
 
+  const executionBar = (sym, t) => session
+    ? m5ByTime.get(sym).get(t)
+    : barsBySym.get(sym)[barIdxBySymTime.get(sym).get(t)];
+  let delayedSessionExits = 0;
   for (const t of timeline) {
+    const minute = session ? serverMinute(t, serverOffset) : 0;
+    const tradeDay = session ? serverDayKey(t, serverOffset) : 0;
     // 1. Existing open positions: rollover swap + pending MA5 exit at open + open-gap SL
     for (const [sym, pos] of [...openPos.entries()]) {
       const idx = barIdxBySymTime.get(sym).get(t);
-      if (idx == null) continue;
-      const [, o, , , c] = barsBySym.get(sym)[idx];
+      if (session && idx > 0 && !pos.pendingExitReason) {
+        const previous = barsBySym.get(sym)[idx - 1];
+        const ma = (precomputed.get(sym).exitMa || precomputed.get(sym).ma5)[idx - 1];
+        if (ma != null && previous[0] >= pos.entryTime) {
+          if (pos.pattern === 'pullback_long' && previous[4] < ma) pos.pendingExitReason = `${exitName}跌破出場`;
+          else if (pos.pattern === 'bounce_short' && previous[4] > ma) pos.pendingExitReason = `${exitName}站上出場`;
+        }
+      }
+      const bar = executionBar(sym, t);
+      if (!bar) continue;
+      const [, o] = bar;
 
       // Accrue overnight swap on rollover boundary
-      const curDay = rolloverDayKey(t);
+      const curDay = rollKey(t);
       while (pos.lastRollDay < curDay) {
         pos.lastRollDay += 1;
-        const utcDow = new Date(pos.lastRollDay * 86400 * 1000).getUTCDay();
+        // A booking at server midnight belongs to the preceding trading day.
+        const utcDow = new Date((pos.lastRollDay - (serverOffset ? 1 : 0)) * 86400 * 1000).getUTCDay();
         if (utcDow !== 0 && utcDow !== 6) {
           pos.swapUsd += calcRolloverSwapUsd(sym, pos.side, pos.lots, o, utcDow) * usdPerQuote(sym, t);
         }
@@ -491,6 +531,12 @@ function runTwSegment(barsBySym, precomputed, opts, segStart, segEnd) {
       // Open-gap SL takes priority over pending MA5 exit
       if ((pos.side > 0 && o <= pos.slPx) || (pos.side < 0 && o >= pos.slPx)) {
         closePosition(pos, o, t, '跳空停損');
+        continue;
+      }
+
+      if (session && (tradeDay > pos.sessionDay || minute >= 7 * 60)) {
+        if (tradeDay > pos.sessionDay || minute > 7 * 60) delayedSessionExits++;
+        closePosition(pos, o, t, '亞洲時段 07:00 平倉');
         continue;
       }
 
@@ -503,14 +549,15 @@ function runTwSegment(barsBySym, precomputed, opts, segStart, segEnd) {
 
     // 2. New entries at bar t open
     for (const sym of syms) {
+      if (session && (minute < 60 || minute >= 7 * 60)) continue;
       if (openPos.has(sym)) continue;
       const sig = sigBySymExecTime.get(sym).get(t);
       if (!sig) continue;
       if (openPos.size >= maxOpenPos) { capBlocks += 1; continue; }
 
-      const idx = barIdxBySymTime.get(sym).get(t);
-      if (idx == null) continue;
-      const [, o] = barsBySym.get(sym)[idx];
+      const bar = executionBar(sym, t);
+      if (!bar) continue;
+      const [, o] = bar;
       const spec = TW_SPECS[sym];
 
       const slPx = sig.slPrice != null ? sig.slPrice : (o - sig.side * sig.slAtrDist);
@@ -548,16 +595,17 @@ function runTwSegment(barsBySym, precomputed, opts, segStart, segEnd) {
         riskBudget: riskPerLot * lots,
         riskPctUsed: (riskPerLot * lots / equity) * 100,
         swapUsd: 0,
-        lastRollDay: rolloverDayKey(t),
+        lastRollDay: rollKey(t),
+        sessionDay: tradeDay,
         pendingExitReason: null,
       });
     }
 
     // 3. Intrabar SL check (including newly entered positions on bar t!) + close-based 3A MA5 exit scheduling
     for (const [sym, pos] of [...openPos.entries()]) {
-      const idx = barIdxBySymTime.get(sym).get(t);
-      if (idx == null) continue;
-      const [, , h, l, c] = barsBySym.get(sym)[idx];
+      const bar = executionBar(sym, t);
+      if (!bar) continue;
+      const [, , h, l, c] = bar;
 
       // Intrabar SL check
       if ((pos.side > 0 && l <= pos.slPx) || (pos.side < 0 && h >= pos.slPx)) {
@@ -565,6 +613,9 @@ function runTwSegment(barsBySym, precomputed, opts, segStart, segEnd) {
         continue;
       }
 
+      if (session) continue;
+
+      const idx = barIdxBySymTime.get(sym).get(t);
       // 3A: Close-based MA5 exit (checked at bar t close -> executes at bar t+1 open)
       const pc = precomputed.get(sym);
       const ma5Val = (pc.exitMa || pc.ma5)[idx];
@@ -584,7 +635,7 @@ function runTwSegment(barsBySym, precomputed, opts, segStart, segEnd) {
 
   // Mark-to-market close any remaining open positions at segment end
   for (const [sym, pos] of [...openPos.entries()]) {
-    const bars = barsBySym.get(sym);
+    const bars = session ? session.bars.get(sym) : barsBySym.get(sym);
     let lastBar = null;
     for (let i = bars.length - 1; i >= 0; i--) {
       if (bars[i][0] <= segEnd) { lastBar = bars[i]; break; }
@@ -625,6 +676,7 @@ function runTwSegment(barsBySym, precomputed, opts, segStart, segEnd) {
     minLotSkips,
     capBlocks,
     avgHoldHours,
+    delayedSessionExits,
     totalSwap,
     avgSwapPerTrade: trades.length ? totalSwap / trades.length : 0,
     totalSpreadComm,
@@ -638,7 +690,7 @@ function runTwSegment(barsBySym, precomputed, opts, segStart, segEnd) {
   };
 }
 
-export function makeUsdPerQuote(barsBySym, rateBars) {
+export function makeUsdPerQuote(barsBySym, rateBars, barSeconds = 0) {
   const series = new Map(); // quote currency -> { times, opens, closes, inv }
   const rateFn = (sym, t) => {
     const ccy = TW_SPECS[sym]?.quote;
@@ -651,7 +703,7 @@ export function makeUsdPerQuote(barsBySym, rateBars) {
       const mid = (lo + hi) >> 1;
       if (times[mid] <= t) { idx = mid; lo = mid + 1; } else hi = mid - 1;
     }
-    const px = times[idx] === t ? opens[idx] : closes[idx];
+    const px = times[idx] >= t || (barSeconds > 0 && t < times[idx] + barSeconds) ? opens[idx] : closes[idx];
     return inv ? 1 / px : px;
   };
   for (const [ccy, conv] of Object.entries(TW_QUOTE_CONVERSION)) {
@@ -711,6 +763,34 @@ export function runTwStructureEvaluation(barsBySymInput, opts = {}, rules = DEFA
   const outOfSample = runTwSegment(barsBySym, precomputed, segOpts, splitTime, maxT);
   const oosStress2x = runTwSegment(barsBySym, precomputed, { ...segOpts, slipBpsRT: 4.0 }, splitTime, maxT);
 
+  let asia = null;
+  if (opts.asia) {
+    const { bars, serverOffset } = opts.asia;
+    const symbols = [...barsBySym.keys()];
+    const required = new Set(symbols.flatMap(sym => [sym, conversionSymbolFor(sym)].filter(Boolean)));
+    const missing = [...required].filter(sym => !(bars.get(sym)?.length));
+    const execution = new Map([...required].filter(sym => !missing.includes(sym))
+      .map(sym => [sym, normalizeToOhlcTuples(bars.get(sym))]));
+    const start = Math.max(splitTime, ...[...execution.values()].map(rows => rows[0][0]));
+    const end = Math.min(maxT, ...[...execution.values()].map(rows => rows.at(-1)[0]));
+    if (missing.length || skipped.length || !(end > start)) {
+      asia = { missing, unavailable: skipped, noOverlap: !(end > start) };
+    } else {
+      const comparable = new Map([...barsBySym].map(([sym, rows]) => [
+        sym, rows.filter(row => row[0] + (opts.asia.signalSeconds ?? 14400) <= end + 300),
+      ]));
+      const compareOpts = { ...segOpts, serverOffset, usdPerQuote: makeUsdPerQuote(barsBySym, execution, 300).rateFn };
+      const run = (extra, slipBpsRT) => runTwSegment(comparable, precomputed,
+        { ...compareOpts, ...extra, slipBpsRT }, start, end);
+      const window = { session: { bars: execution } };
+      asia = {
+        start, end,
+        baseline: run({}, 2), baselineStress: run({}, 4),
+        session: run(window, 2), sessionStress: run(window, 4),
+      };
+    }
+  }
+
   return {
     empty: false,
     skipped,
@@ -722,5 +802,6 @@ export function runTwStructureEvaluation(barsBySymInput, opts = {}, rules = DEFA
     inSample,
     outOfSample,
     oosStress2x,
+    asia,
   };
 }

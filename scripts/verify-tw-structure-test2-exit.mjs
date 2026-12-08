@@ -75,5 +75,33 @@ ok('E5c 1% x 8 with 8% cap = 8%', t.effectiveTotalRiskPct(1, 8, 8) === 8);
   ok('E5d 8 positions / 16% cap never exceeds 8 concurrent', maxConcurrent <= 8, `(max ${maxConcurrent})`);
 }
 
+// Keep H4 signals fixed; use 5-minute quotes to verify entry and session-close ordering.
+{
+  const h4 = gen(11, 1900, 1200, 6);
+  const m5 = h4.flatMap(([ts, open, , , close]) => Array.from({ length: 48 }, (_, i) => {
+    const o = open + (close - open) * i / 48;
+    const c = open + (close - open) * (i + 1) / 48;
+    return [ts + i * 300, o, Math.max(o, c), Math.min(o, c), c, 1];
+  }));
+  const entries = new Map([['XAUUSD', h4]]);
+  const baseline = t.runTwStructureEvaluation(entries, base);
+  const compare = rows => t.runTwStructureEvaluation(entries, {
+    ...base, asia: { bars: new Map([['XAUUSD', rows]]), serverOffset: () => 2 },
+  });
+  const { asia, outOfSample } = compare(m5);
+  const minute = ts => Math.floor(((ts + 7200) % 86400) / 60);
+  const timedClose = asia.session.trades.find(tr => tr.reason === '亞洲時段 07:00 平倉');
+  ok('E6a original OOS is unchanged by comparison', outOfSample.returnPct === baseline.outOfSample.returnPct);
+  ok('E6b confirms an actual 07:00 M5-open exit', timedClose && minute(timedClose.exitTime) === 420);
+  ok('E6c session has no entries outside 01:00–07:00',
+     asia.session.trades.length > 0 && asia.session.trades.every(tr => minute(tr.entryTime) >= 60 && minute(tr.entryTime) < 420));
+  ok('E6d full M5 coverage avoids crossing rollover', asia.session.totalSwap === 0 && asia.sessionStress.totalSwap === 0);
+  const gap = compare(m5.filter(row => row[0] !== timedClose?.exitTime)).asia.session;
+  const delayed = gap.trades.find(tr => tr.entryTime === timedClose?.entryTime);
+  ok('E6e missing 07:00 bar delays the exit without inventing a price',
+     delayed?.exitTime === timedClose.exitTime + 300 && gap.delayedSessionExits > 0);
+  ok('E6f explicit missing M5 report', compare([]).asia.missing.includes('XAUUSD'));
+}
+
 if (failed) { console.error(`\n💥 ${failed} test(s) failed`); process.exit(1); }
 console.log('\n🎉 ALL TEST2 (EXIT LENGTH / UNCAPPED / CAP BLOCKS) TESTS PASSED!');
