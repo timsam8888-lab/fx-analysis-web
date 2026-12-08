@@ -323,17 +323,12 @@ function runSegmentSimulation(barsBySym, signalsBySym, opts, startTime, endTime)
   for (let ti = 0; ti < timeline.length; ti++) {
     const t = timeline[ti];
 
-    // 1. Check exits on open positions
+    // 1. Check bar-open gap SL/TP on EXISTING open positions
     for (let pi = openPos.length - 1; pi >= 0; pi--) {
       const pos = openPos[pi];
       const idx = barIdxBySym.get(pos.sym)?.get(t);
       if (idx == null) continue;
-      const bar = barsBySym.get(pos.sym)[idx];
-      const [, o, h, l, c] = bar;
-      pos.barsHeld++;
-      pos.lastPx = c;
-
-      // Gap at open check
+      const [, o] = barsBySym.get(pos.sym)[idx];
       if (pos.side > 0 ? o <= pos.sl : o >= pos.sl) {
         closeTrade(pos, o, t, '停損(跳空)');
         openPos.splice(pi, 1);
@@ -342,26 +337,10 @@ function runSegmentSimulation(barsBySym, signalsBySym, opts, startTime, endTime)
       if (pos.side > 0 ? o >= pos.tp : o <= pos.tp) {
         closeTrade(pos, o, t, '止盈(跳空)');
         openPos.splice(pi, 1);
-        continue;
-      }
-      // Intrabar SL first (conservative) then TP
-      if (pos.side > 0 ? l <= pos.sl : h >= pos.sl) {
-        closeTrade(pos, pos.sl, t, '停損 SL');
-        openPos.splice(pi, 1);
-        continue;
-      }
-      if (pos.side > 0 ? h >= pos.tp : l <= pos.tp) {
-        closeTrade(pos, pos.tp, t, '止盈 TP');
-        openPos.splice(pi, 1);
-        continue;
-      }
-      if (maxHoldBars > 0 && pos.barsHeld >= maxHoldBars) {
-        closeTrade(pos, c, t, `持倉超時(${maxHoldBars}棒)`);
-        openPos.splice(pi, 1);
       }
     }
 
-    // 2. Check new entries at bar open
+    // 2. Open new entries at bar `t` open
     for (const [sym, sMap] of sigMapBySym) {
       const sig = sMap.get(t);
       if (!sig) continue;
@@ -409,7 +388,33 @@ function runSegmentSimulation(barsBySym, signalsBySym, opts, startTime, endTime)
       });
     }
 
-    // 3. Track MTM equity & DD
+    // 3. Check intrabar SL/TP and maxHold on ALL open positions (including newly entered on bar `t`)
+    for (let pi = openPos.length - 1; pi >= 0; pi--) {
+      const pos = openPos[pi];
+      const idx = barIdxBySym.get(pos.sym)?.get(t);
+      if (idx == null) continue;
+      const [, , h, l, c] = barsBySym.get(pos.sym)[idx];
+      pos.barsHeld++;
+      pos.lastPx = c;
+
+      // Conservative: check intrabar SL before TP
+      if (pos.side > 0 ? l <= pos.sl : h >= pos.sl) {
+        closeTrade(pos, pos.sl, t, '停損 SL');
+        openPos.splice(pi, 1);
+        continue;
+      }
+      if (pos.side > 0 ? h >= pos.tp : l <= pos.tp) {
+        closeTrade(pos, pos.tp, t, '止盈 TP');
+        openPos.splice(pi, 1);
+        continue;
+      }
+      if (maxHoldBars > 0 && pos.barsHeld >= maxHoldBars) {
+        closeTrade(pos, c, t, `持倉超時(${maxHoldBars}棒)`);
+        openPos.splice(pi, 1);
+      }
+    }
+
+    // 4. Track MTM equity & DD
     let upnl = 0;
     for (const p of openPos) {
       const spec = PA_SPECS[p.sym];
@@ -467,23 +472,47 @@ function runSegmentSimulation(barsBySym, signalsBySym, opts, startTime, endTime)
 }
 
 /**
+ * Normalizes bars returned by replayStrategyBars ({ t, o, h, l, c, v }) or raw M5 tuples into [t, o, h, l, c, v].
+ */
+export function normalizeToOhlcTuples(bars) {
+  if (!Array.isArray(bars) || !bars.length) return [];
+  if (Array.isArray(bars[0])) return bars;
+  return bars.map(b => [b.t, b.o, b.h, b.l, b.c, b.v || 0]);
+}
+
+/**
  * Full Price-Action Evaluation:
+ *   - Optionally enforces `minAtrCostRatio` gate (evaluated strictly on the first 70% training slice to avoid OOS leakage)
  *   - Runs Full Span, 70% In-Sample, 30% Out-of-Sample, AND 30% OOS under 2x Slippage Stress!
  */
 export function runPriceActionEvaluation(barsBySym, opts = {}, rules = DEFAULT_PA_RULES) {
+  const minAtrCostRatio = opts.minAtrCostRatio ?? 0;
   const validSyms = new Map();
+  const excludedByCostGate = [];
   const signalsBySym = new Map();
   let minStart = Infinity;
   let maxEnd = -Infinity;
 
-  for (const [sym, bars] of barsBySym) {
-    if (!PA_SPECS[sym] || !bars || bars.length < 30) continue;
+  for (const [sym, rawBars] of barsBySym) {
+    const bars = normalizeToOhlcTuples(rawBars);
+    if (!PA_SPECS[sym] || bars.length < 30) continue;
+    if (minAtrCostRatio > 0) {
+      // Evaluate ATR/Cost gate strictly on first 70% training bars (no OOS leakage)
+      const trainCut = Math.max(30, Math.floor(bars.length * 0.70));
+      const gate = evaluateAtrCostGate(bars.slice(0, trainCut), sym, opts.tfLabel || '', { slipBpsRT: opts.slipBpsRT ?? 2.0 });
+      if (gate.ratio < minAtrCostRatio) {
+        excludedByCostGate.push({ sym, ratio: gate.ratio });
+        continue;
+      }
+    }
     validSyms.set(sym, bars);
     signalsBySym.set(sym, detectPriceActionSignals(bars, rules));
     if (bars[0][0] < minStart) minStart = bars[0][0];
     if (bars.at(-1)[0] > maxEnd) maxEnd = bars.at(-1)[0];
   }
-  if (!validSyms.size || !(maxEnd > minStart)) return null;
+  if (!validSyms.size || !(maxEnd > minStart)) {
+    return { empty: true, excludedByCostGate };
+  }
 
   const splitTime = minStart + Math.floor((maxEnd - minStart) * 0.70);
   const full = runSegmentSimulation(validSyms, signalsBySym, opts, minStart, maxEnd);
@@ -497,5 +526,5 @@ export function runPriceActionEvaluation(barsBySym, opts = {}, rules = DEFAULT_P
     maxEnd
   );
 
-  return { startTime: minStart, splitTime, endTime: maxEnd, full, inSample, outOfSample, oosStress2x };
+  return { empty: false, excludedByCostGate, startTime: minStart, splitTime, endTime: maxEnd, full, inSample, outOfSample, oosStress2x };
 }

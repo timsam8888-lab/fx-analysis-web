@@ -6,7 +6,7 @@
   <meta name="description" content="FX-analysis 自動化交易檢視室：匯入各週期 MT5 K 線歷史資料，檢視 v1.2 靜態白名單與 FX-v1 外匯組合。">
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
-  <script type="module" src="./replay-audit.mjs?v=20261207pa1"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261207pa2"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -94,9 +94,9 @@
           </div>
           <div class="top-group" style="gap:6px;flex-wrap:wrap;font-size:12px;">
             <select id="pa-sel-tf" class="ctrl" style="padding:3px 8px;">
-              <option value="M5">M5（5 分 K · 短樣本對照）</option>
-              <option value="M15" selected>M15（15 分 K · 3–7年推薦）</option>
-              <option value="H1">H1（1 小時 K · 7年跨週期）</option>
+              <option value="M5">M5（5 分 K · 成本過高對照）</option>
+              <option value="M15">M15（15 分 K · 3–7年）</option>
+              <option value="H1" selected>H1（1 小時 K · 7年過門檻推薦）</option>
             </select>
             <button type="button" class="btn btn-sm" data-pa-capital="1000">$1,000</button>
             <button type="button" class="btn btn-sm" data-pa-capital="3000">$3,000</button>
@@ -108,9 +108,10 @@
         <div style="padding:12px 14px;display:flex;flex-direction:column;gap:12px;">
           <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;font-size:12px;">
             <div class="top-group" style="gap:10px;flex-wrap:wrap;">
-              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="pa-chk-squeeze" type="checkbox" checked> 波動壓縮突破（整合三角／盤整／錦旗）</label>
-              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="pa-chk-spring" type="checkbox" checked> 破底翻（假跌破收回）</label>
-              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="pa-chk-stress" type="checkbox"> 雙倍滑點壓測（4 bps 來回）</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="pa-chk-squeeze" type="checkbox" checked> 波動壓縮突破</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="pa-chk-spring" type="checkbox" checked> 破底翻</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="pa-chk-gate" type="checkbox"> 僅回測通過 ≥15× 成本門檻</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="pa-chk-stress" type="checkbox"> 雙倍滑點壓測（4 bps）</label>
             </div>
             <div class="top-group" style="gap:8px;flex-wrap:wrap;">
               <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input class="pa-sym-chk" data-sym="XAUUSD" type="checkbox" checked> XAU/USD</label>

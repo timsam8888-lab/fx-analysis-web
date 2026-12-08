@@ -8,21 +8,30 @@ import {
   PA_SPECS,
   DEFAULT_PA_RULES,
   evaluateAtrCostGate,
+  normalizeToOhlcTuples,
   runPriceActionEvaluation,
-} from './price-action-core.mjs?v=20261207pa1';
+} from './price-action-core.mjs?v=20261207pa2';
 
 let getRawBars = () => new Map();
 let getHigherBars = () => new Map();
 
 const paState = {
-  tf: 'M15',
+  tf: 'H1',
   capital: 3000,
   riskPct: 1.0,
   enableSqueeze: true,
   enableSpring: true,
   stress2x: false,
+  enforceGate: false,
   enabledSyms: new Set(PA_SYMBOLS),
 };
+
+function getOhlcBarsForTf(rawMap, higherMap, sym, tfSec) {
+  const m5 = rawMap.get(sym) || [];
+  if (tfSec === CSV_PERIODS.M5) return normalizeToOhlcTuples(m5);
+  const imports = higherMap.get(sym);
+  return normalizeToOhlcTuples(replayStrategyBars(m5, tfSec, imports));
+}
 
 const $ = id => document.getElementById(id);
 const fmtPct = (v, d = 2) => (v == null || !Number.isFinite(v) ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(d)}%`);
@@ -119,7 +128,7 @@ export function refreshPriceActionLab() {
   const gateRows = [];
   for (const sym of PA_SYMBOLS) {
     const cells = tfs.map(tf => {
-      const bars = replayStrategyBars(rawMap.get(sym) || [], higherMap.get(sym) || {}, tf.sec);
+      const bars = getOhlcBarsForTf(rawMap, higherMap, sym, tf.sec);
       const g = evaluateAtrCostGate(bars, sym, tf.id, { slipBpsRT });
       if (g.status === 'nodata') return `<td class="muted">—</td>`;
       const cls = g.status === 'pass' ? 'color:#10b981;font-weight:700;' : (g.status === 'tight' ? 'color:#f59e0b;font-weight:700;' : 'color:#ef4444;font-weight:700;');
@@ -131,22 +140,35 @@ export function refreshPriceActionLab() {
   gateBody.innerHTML = gateRows.join('');
 
   // 2. Build selected timeframe bars & run 70/30 evaluation
-  const tfSec = CSV_PERIODS[paState.tf] || CSV_PERIODS.M15;
+  const tfSec = CSV_PERIODS[paState.tf] || CSV_PERIODS.H1;
   const activeBars = new Map();
   for (const sym of paState.enabledSyms) {
-    const bars = replayStrategyBars(rawMap.get(sym) || [], higherMap.get(sym) || {}, tfSec);
+    const bars = getOhlcBarsForTf(rawMap, higherMap, sym, tfSec);
     if (bars.length >= 30) activeBars.set(sym, bars);
   }
 
   const ev = runPriceActionEvaluation(
     activeBars,
-    { capital: paState.capital, riskPct: paState.riskPct, slipBpsRT, maxOpenPos: 2, maxTotalRiskPct: 2.0 },
+    {
+      capital: paState.capital,
+      riskPct: paState.riskPct,
+      slipBpsRT,
+      maxOpenPos: 2,
+      maxTotalRiskPct: 2.0,
+      minAtrCostRatio: paState.enforceGate ? 15 : 0,
+      tfLabel: paState.tf,
+    },
     { ...DEFAULT_PA_RULES, enableSqueeze: paState.enableSqueeze, enableSpring: paState.enableSpring }
   );
 
-  if (!ev) {
-    if (badge) badge.textContent = '請先匯入 M5/M15/H1 CSV';
-    kpiGrid.innerHTML = `<div class="muted" style="padding:8px;">尚未載入足夠 K 線資料</div>`;
+  if (!ev || ev.empty) {
+    const excl = ev?.excludedByCostGate?.map(e => `${e.sym}(${e.ratio.toFixed(1)}×)`).join('、') || '';
+    if (badge) {
+      badge.textContent = excl ? `❌ ${paState.tf} 無商品通過 ≥15× 門檻` : '請先匯入 M5/M15/H1 CSV';
+      badge.style.background = 'rgba(239,68,68,0.18)';
+      badge.style.color = '#ef4444';
+    }
+    kpiGrid.innerHTML = `<div class="muted" style="padding:8px;">${excl ? `已依前 70% 訓練段成本門檻（≥15×）剔除：${excl}。請切換至 H1 或取消勾選成本過濾。` : '尚未載入足夠 K 線資料'}</div>`;
     if (symBody) symBody.innerHTML = '';
     if (tradeBody) tradeBody.innerHTML = '';
     return;
@@ -155,9 +177,10 @@ export function refreshPriceActionLab() {
   const oos = ev.outOfSample;
   const oosPass = oos.returnPct > 0 && oos.maxDdPct <= 20 && ev.oosStress2x.returnPct > 0;
   if (badge) {
-    badge.textContent = oosPass
+    const exclNote = ev.excludedByCostGate?.length ? ` · 已剔除 ${ev.excludedByCostGate.length} 檔<15×` : '';
+    badge.textContent = (oosPass
       ? `✅ ${paState.tf} 後30%樣本外通過（含雙倍滑點）`
-      : `⚠️ ${paState.tf} 樣本外 ${fmtPct(oos.returnPct)}（DD -${oos.maxDdPct.toFixed(1)}%）`;
+      : `⚠️ ${paState.tf} 樣本外 ${fmtPct(oos.returnPct)}（DD -${oos.maxDdPct.toFixed(1)}%）`) + exclNote;
     badge.style.background = oosPass ? 'rgba(16,185,129,0.18)' : 'rgba(245,158,11,0.18)';
     badge.style.color = oosPass ? '#10b981' : '#f59e0b';
   }
@@ -228,9 +251,11 @@ export function initPriceActionLab(rawGetter, higherGetter) {
   const chkSq = $('pa-chk-squeeze');
   const chkSp = $('pa-chk-spring');
   const chkSt = $('pa-chk-stress');
+  const chkGt = $('pa-chk-gate');
   if (chkSq) chkSq.addEventListener('change', () => { paState.enableSqueeze = chkSq.checked; refreshPriceActionLab(); });
   if (chkSp) chkSp.addEventListener('change', () => { paState.enableSpring = chkSp.checked; refreshPriceActionLab(); });
   if (chkSt) chkSt.addEventListener('change', () => { paState.stress2x = chkSt.checked; refreshPriceActionLab(); });
+  if (chkGt) chkGt.addEventListener('change', () => { paState.enforceGate = chkGt.checked; refreshPriceActionLab(); });
 
   for (const chk of document.querySelectorAll('.pa-sym-chk')) {
     chk.addEventListener('change', () => {

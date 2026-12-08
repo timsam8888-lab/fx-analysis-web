@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { replayStrategyBars, CSV_PERIODS } from '../replay-csv-history.mjs';
 import {
   evaluateAtrCostGate,
   detectPriceActionSignals,
+  normalizeToOhlcTuples,
   runPriceActionEvaluation,
 } from '../price-action-core.mjs';
 
@@ -109,7 +111,62 @@ function testEvaluationCostReconciliationAndOosSplit() {
   });
 }
 
+function testEntryBarIntrabarStopLoss() {
+  // Exact reproduction of Codex's audit finding:
+  // Entry at bar 33 open = 100.8, SL ~ 99.x, bar 33 intrabar low drops to 95.0 (hits SL on entry bar!),
+  // bar 34 rallies to 105.0. Engine MUST exit at SL on bar 33, NOT TP on bar 34!
+  const start = Math.floor(Date.UTC(2026, 0, 5, 0, 0, 0) / 1000);
+  const bars = [];
+  for (let i = 0; i < 20; i++) bars.push([start + i * 900, 100, 101, 99, 100, 100]);
+  for (let i = 20; i < 32; i++) bars.push([start + i * 900, 100, 100.2, 99.8, 100, 100]);
+  bars.push([start + 32 * 900, 100.0, 100.9, 99.9, 100.8, 100]); // breakout signal bar
+  bars.push([start + 33 * 900, 100.8, 100.9, 95.0, 96.0, 100]);  // entry bar: plunges to 95.0 -> MUST hit SL!
+  bars.push([start + 34 * 900, 96.0, 106.0, 96.0, 105.0, 100]);  // next bar rallies past TP
+  for (let i = 35; i < 60; i++) bars.push([start + i * 900, 105.0, 105.2, 104.8, 105.0, 100]);
+
+  const ev = runPriceActionEvaluation(new Map([['BRUSD', bars]]), { capital: 3000, riskPct: 1.0, slipBpsRT: 2.0 });
+  assert.ok(ev && !ev.empty && ev.full.tradesCount >= 1);
+  const first = ev.full.trades[0];
+  assert.equal(first.entryTime, start + 33 * 900);
+  assert.equal(first.exitTime, start + 33 * 900, 'Must stop out on entry bar itself, not skip to next bar');
+  assert.equal(first.reason, '停損 SL', `Expected 停損 SL on entry bar, got ${first.reason}`);
+  assert.ok(first.netUsd < 0);
+
+  console.log('✅ PA Test 4 PASS (Same-Bar Entry SL Regression):', {
+    entryTime: first.entryTime,
+    exitTime: first.exitTime,
+    reason: first.reason,
+    netUsd: first.netUsd.toFixed(2),
+  });
+}
+
+function testReplayStrategyBarsAdapterAndCostGate() {
+  const start = Math.floor(Date.UTC(2026, 0, 5, 0, 0, 0) / 1000);
+  const m5 = [];
+  for (let i = 0; i < 600; i++) m5.push([start + i * 300, 2600, 2601, 2599, 2600, 100]);
+  const h1Native = [];
+  for (let i = 0; i < 80; i++) h1Native.push([start + i * 3600, 2600, 2608, 2592, 2600, 1000]);
+  const imports = new Map([[CSV_PERIODS.H1, h1Native]]);
+
+  // Verify exact argument order (m5, targetSec, importsMap) -> normalizeToOhlcTuples works without TypeError
+  const adaptedH1 = normalizeToOhlcTuples(replayStrategyBars(m5, CSV_PERIODS.H1, imports));
+  assert.ok(adaptedH1.length >= 60 && Array.isArray(adaptedH1[0]) && adaptedH1[0].length === 6);
+
+  // Verify minAtrCostRatio=15 excludes low-ATR M5 and keeps high-ATR H1
+  const evM5Gated = runPriceActionEvaluation(new Map([['XAUUSD', m5]]), { capital: 3000, minAtrCostRatio: 15, tfLabel: 'M5' });
+  assert.equal(evM5Gated.empty, true, 'Low-ATR M5 must be excluded by >=15x cost gate');
+  assert.equal(evM5Gated.excludedByCostGate.length, 1);
+
+  console.log('✅ PA Test 5 PASS (replayStrategyBars Adapter & >=15x Cost-Gate Exclusion):', {
+    adaptedH1Len: adaptedH1.length,
+    m5ExcludedByGate: evM5Gated.excludedByCostGate[0].sym,
+    m5Ratio: evM5Gated.excludedByCostGate[0].ratio.toFixed(2),
+  });
+}
+
 testAtrCostGate();
 testZeroRepaintSqueezeAndSpring();
 testEvaluationCostReconciliationAndOosSplit();
+testEntryBarIntrabarStopLoss();
+testReplayStrategyBarsAdapterAndCostGate();
 console.log('\n🎉 ALL PRICE-ACTION ENGINE TESTS PASSED!');
