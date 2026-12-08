@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-08T01:34:05.971Z",
+  "updatedAt": "2026-12-08T07:38:02.344Z",
   "rangeFrom": "2026-12-01T00:00:00.000Z",
   "rangeTo": "2027-01-02T23:59:59.999Z",
   "count": 78,
@@ -301,7 +301,7 @@
       "titleZh": "澳洲央行 RBA 利率決議（升／降息）",
       "previous": "4.85%",
       "forecast": "4.85%",
-      "actual": null,
+      "actual": "4.85%",
       "affectsMetals": true
     },
     {
