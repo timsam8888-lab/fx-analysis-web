@@ -6,7 +6,7 @@
   <meta name="description" content="FX-analysis 自動化交易檢視室：匯入各週期 MT5 K 線歷史資料，檢視 v1.2 靜態白名單與 FX-v1 外匯組合。">
   <title>自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
-  <script type="module" src="./replay-audit.mjs?v=20261208ui1"></script>
+  <script type="module" src="./replay-audit.mjs?v=20261208tw1"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -84,18 +84,98 @@
         </p>
       </section>
 
-      <!-- Primary Mode: Pure Technical Price-Action Lab (LLM Council + Grill-Me Aligned) -->
+      <!-- Primary Mode: Taiwan-Stock Structure & Floor-Reversion Lab (H1 / H4 · 1A / 2A / 3A) -->
       <style>
-        #pa-lab-section .pa-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px;font-variant-numeric:tabular-nums;}
-        #pa-lab-section .pa-table th,#pa-lab-section .pa-table td{padding:5px 8px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;}
-        #pa-lab-section .pa-table th:first-child,#pa-lab-section .pa-table td:first-child{text-align:left;}
-        #pa-lab-section .pa-table td.pa-l,#pa-lab-section .pa-table th.pa-l{text-align:left;}
-        #pa-lab-section .pa-table thead th{position:sticky;top:0;background:var(--panel-2);border-bottom:1px solid var(--border);font-weight:700;}
-        #pa-lab-section .pa-box{border:1px solid var(--border);border-radius:8px;padding:8px 10px;background:var(--panel-2);}
-        #pa-lab-section .pa-empty td{text-align:center !important;color:var(--muted,#94a3b8);padding:10px;}
-        #pa-lab-section .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;}
+        .lab-aligned .pa-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px;font-variant-numeric:tabular-nums;}
+        .lab-aligned .pa-table th,.lab-aligned .pa-table td{padding:5px 8px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;}
+        .lab-aligned .pa-table th:first-child,.lab-aligned .pa-table td:first-child{text-align:left;}
+        .lab-aligned .pa-table td.pa-l,.lab-aligned .pa-table th.pa-l{text-align:left;}
+        .lab-aligned .pa-table thead th{position:sticky;top:0;background:var(--panel-2);border-bottom:1px solid var(--border);font-weight:700;}
+        .lab-aligned .pa-box{border:1px solid var(--border);border-radius:8px;padding:8px 10px;background:var(--panel-2);}
+        .lab-aligned .pa-empty td{text-align:center !important;color:var(--muted,#94a3b8);padding:10px;}
+        .lab-aligned .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;}
       </style>
-      <section id="pa-lab-section" class="settings-card" style="border-color:rgba(245,158,11,0.6);">
+
+      <section id="tw-lab-section" class="settings-card lab-aligned" style="border-color:rgba(16,185,129,0.65);">
+        <div class="settings-head">
+          <div class="settings-head-left" style="gap:8px;flex-wrap:wrap;">
+            <span class="brand-badge" style="background:#059669;color:#fff;">主模式 · 台股三招移植</span>
+            <strong style="font-size:14px;">結構初轉＋地板股實驗室（回後買上漲 · 彈後空下跌 · 地板股 · MA5出場 · 70/30樣本外）</strong>
+            <span id="tw-overall-badge" style="padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;">等待 K 線載入…</span>
+          </div>
+          <div class="top-group" style="gap:6px;flex-wrap:wrap;font-size:12px;">
+            <select id="tw-sel-tf" class="ctrl" style="padding:3px 8px;">
+              <option value="H4" selected>H4（4 小時 K · 7年推薦）</option>
+              <option value="H1">H1（1 小時 K · 7年）</option>
+            </select>
+            <select id="tw-sel-scale" class="ctrl" style="padding:3px 8px;">
+              <option value="atr" selected>ATR 標準化（H1/H4）</option>
+              <option value="raw_tw_pct">台股原版 3%/1% 對照</option>
+            </select>
+            <select id="tw-sel-risk" class="ctrl" style="padding:3px 8px;">
+              <option value="1">單筆 1%</option>
+              <option value="2" selected>單筆 2% (1A)</option>
+              <option value="5">單筆 5%</option>
+            </select>
+            <button type="button" class="btn btn-sm" data-tw-capital="1000">$1,000</button>
+            <button type="button" class="btn btn-sm" data-tw-capital="3000">$3,000</button>
+            <button type="button" class="btn btn-sm" data-tw-capital="5000">$5,000</button>
+            <input id="tw-capital" class="ctrl" type="number" min="100" step="any" value="3000" style="width:76px;text-align:center;">
+          </div>
+        </div>
+
+        <div style="padding:12px 14px;display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;font-size:12px;">
+            <div class="top-group" style="gap:10px;flex-wrap:wrap;">
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="tw-chk-pb" type="checkbox" checked> 回後買上漲</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="tw-chk-bs" type="checkbox" checked> 彈後空下跌</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="tw-chk-fl" type="checkbox" checked> 地板股(紅K爆量破下軌)</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="tw-chk-first" type="checkbox" checked> 僅做第一個回檔/反彈(2A)</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="tw-chk-stress" type="checkbox"> 雙倍滑點壓測 (4 bps)</label>
+            </div>
+            <div class="top-group" style="gap:8px;flex-wrap:wrap;">
+              <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input class="tw-sym-chk" data-sym="XAUUSD" type="checkbox" checked> XAU/USD</label>
+              <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input class="tw-sym-chk" data-sym="BRUSD" type="checkbox" checked> XBR/USD</label>
+              <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input class="tw-sym-chk" data-sym="XTIUSD" type="checkbox" checked> XTI/USD</label>
+              <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input class="tw-sym-chk" data-sym="BTCUSD" type="checkbox" checked> BTC/USD</label>
+            </div>
+          </div>
+
+          <div id="tw-kpi-grid" class="kpi-grid" style="margin:0;"></div>
+
+          <div class="pa-box" style="padding:10px;">
+            <canvas id="tw-eq-canvas" style="width:100%;height:200px;display:block;"></canvas>
+          </div>
+
+          <div class="pa-box" style="overflow-x:auto;">
+            <div style="font-size:12px;font-weight:700;margin-bottom:6px;">三招分項拆解（獨立檢驗哪一招有正期望值）</div>
+            <table class="data-table pa-table" style="min-width:520px;">
+              <colgroup><col style="width:24%"><col style="width:16%"><col style="width:16%"><col style="width:20%"><col style="width:24%"></colgroup>
+              <thead><tr><th>策略</th><th>成交筆數</th><th>勝率</th><th>平均 R</th><th>淨損益</th></tr></thead>
+              <tbody id="tw-pat-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="pa-box" style="overflow-x:auto;">
+            <table class="data-table pa-table" style="min-width:640px;">
+              <colgroup><col style="width:14%"><col style="width:17%"><col style="width:11%"><col style="width:16%"><col style="width:24%"><col style="width:18%"></colgroup>
+              <thead><tr><th>商品</th><th>成交筆數 (0.01手跳單)</th><th>勝率</th><th>毛損益</th><th>點差+佣金+滑價 / 隔夜費</th><th>淨損益</th></tr></thead>
+              <tbody id="tw-sym-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="pa-box" style="overflow:auto;max-height:260px;padding-top:0;">
+            <table class="data-table pa-table" style="min-width:720px;font-size:11.5px;">
+              <colgroup><col style="width:6%"><col style="width:11%"><col style="width:18%"><col style="width:18%"><col style="width:8%"><col style="width:17%"><col style="width:22%"></colgroup>
+              <thead><tr><th>#</th><th class="pa-l">商品</th><th class="pa-l">策略與方向</th><th class="pa-l">進場時間 (TW)</th><th>手數</th><th class="pa-l">出場原因</th><th>淨損益 (R)</th></tr></thead>
+              <tbody id="tw-trade-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Secondary Mode: Pure Technical Price-Action Lab -->
+      <section id="pa-lab-section" class="settings-card lab-aligned" style="border-color:rgba(245,158,11,0.6);">
         <div class="settings-head">
           <div class="settings-head-left" style="gap:8px;flex-wrap:wrap;">
             <span class="brand-badge" style="background:#d97706;color:#fff;">主模式 · 純技術形態</span>

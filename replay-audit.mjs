@@ -3,6 +3,7 @@ import { readRecentReplayIndex, readRecentReplayRange } from './replay-recent.mj
 import { initV1DualTrack, refreshV1DualTrack, V1_ENGINES } from './replay-v1-dualtrack.mjs?v=20261207capital1';
 import { initFxV1, refreshFxV1, FX_SYMBOLS } from './replay-fx-v1.mjs?v=20261207capital1';
 import { initPriceActionLab, refreshPriceActionLab } from './replay-price-action.mjs?v=20261208ui1';
+import { initTwStructureLab, refreshTwStructureLab } from './replay-tw-structure.mjs?v=20261208tw1';
 import { CSV_PERIODS, parseReplayCsv, replayHistoryLabel } from './replay-csv-history.mjs?v=2';
 
 const $ = id => document.getElementById(id);
@@ -10,7 +11,7 @@ const archiveBars = new Map();
 const whitelist = {
   id: 'v1-csv-import', symbols: [...new Set(V1_ENGINES.map(engine => engine.symbol))],
   slotPrefix: 'slot-status-', raw: new Map(), higher: new Map(),
-  refresh: () => { refreshPriceActionLab(); refreshV1DualTrack(); },
+  refresh: () => { refreshTwStructureLab(); refreshPriceActionLab(); refreshV1DualTrack(); },
 };
 const fx = {
   id: 'fx-csv-import', symbols: FX_SYMBOLS,
@@ -257,6 +258,7 @@ function wireCapitalPresets(id, limitDescription) {
   render();
 }
 
+initTwStructureLab(() => whitelist.raw, () => whitelist.higher);
 initPriceActionLab(() => whitelist.raw, () => whitelist.higher);
 initV1DualTrack(() => whitelist.raw, () => whitelist.higher);
 initFxV1(fx.raw, fx.higher);
