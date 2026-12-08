@@ -6,7 +6,7 @@
   <meta name="description" content="FX-analysis 自動化交易檢視室：匯入各週期 MT5 K 線歷史資料，檢視 v1.2 靜態白名單與 FX-v1 外匯組合。">
   <title>[測試版] 自動化交易檢視室 · FX-analysis</title>
   <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
-  <script type="module" src="./replay-audit-test.mjs?v=test1"></script>
+  <script type="module" src="./replay-audit-test2.mjs?v=t2a"></script>
 </head>
 <body>
   <div class="audit-app">
@@ -100,7 +100,7 @@
         <div class="settings-head">
           <div class="settings-head-left" style="gap:8px;flex-wrap:wrap;">
             <span class="brand-badge" style="background:#059669;color:#fff;">測試版 · 主模式 · 台股三招移植</span>
-            <strong style="font-size:14px;">結構初轉實驗室（回後買上漲 · 彈後空下跌 · MA5出場 · 70/30樣本外）</strong>
+            <strong style="font-size:14px;">結構初轉實驗室（回後買上漲 · 彈後空下跌 · 均線出場可選 · 70/30樣本外）</strong>
             <span id="tw-overall-badge" style="padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;">等待 K 線載入…</span>
           </div>
           <div class="top-group" style="gap:6px;flex-wrap:wrap;font-size:12px;">
@@ -134,9 +134,19 @@
             </div>
             <label class="muted" style="display:inline-flex;align-items:center;gap:4px;" title="同時開倉的總風險不會超過此值（也不會超過 單筆風險 × 持倉上限）。美元相關貨幣對高度正相關，建議不要放太寬。">總風險上限
               <select id="tw-sel-riskcap" class="ctrl" style="padding:3px 8px;">
-                <option value="4" selected>4%</option><option value="6">6%</option><option value="8">8%</option><option value="12">12%</option>
+                <option value="4" selected>4%</option><option value="6">6%</option><option value="8">8%</option><option value="12">12%</option><option value="16">16%</option>
               </select>
             </label>
+            <label class="muted" style="display:inline-flex;align-items:center;gap:4px;" title="出場均線長度用小時定義：H4 的 120h = SMA30，H1 的 120h = SMA120。MA5 原版固定 5 根。">出場均線
+              <select id="tw-sel-exit" class="ctrl" style="padding:3px 8px;">
+                <option value="ma5" selected>MA5 原版（5 根）</option>
+                <option value="40">40 小時（H4=SMA10）</option>
+                <option value="80">80 小時（H4=SMA20）</option>
+                <option value="120">120 小時≈5交易日（H4=SMA30）</option>
+                <option value="240">240 小時≈10交易日（H4=SMA60）</option>
+              </select>
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;" title="對照用：不限持倉檔數與總風險，讓不同出場長度用同一批交易比較，避免「持倉久→擋掉新訊號」混進結果。不代表可實盤的風險。"><input id="tw-chk-uncapped" type="checkbox"> 對照：不限持倉與總風險</label>
             <label class="muted" style="display:inline-flex;align-items:center;gap:4px;">同時持倉上限
               <select id="tw-sel-maxopen" class="ctrl" style="padding:3px 8px;">
                 <option value="2" selected>2 檔</option><option value="4">4 檔</option><option value="6">6 檔</option><option value="8">8 檔</option>
@@ -146,6 +156,7 @@
 
           <div id="tw-fx-import" class="pa-box"></div>
           <div id="tw-sym-picker" class="pa-box" style="display:flex;flex-direction:column;gap:6px;font-size:12px;"></div>
+          <div id="tw-risk-warn" hidden style="font-size:12px;padding:6px 10px;border-radius:8px;background:rgba(245,158,11,0.12);color:#f59e0b;"></div>
           <div id="tw-skip-note" class="muted" hidden style="font-size:12px;padding:6px 10px;border:1px dashed var(--border);border-radius:8px;"></div>
 
           <div id="tw-kpi-grid" class="kpi-grid" style="margin:0;"></div>
