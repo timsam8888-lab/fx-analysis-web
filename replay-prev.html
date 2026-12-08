@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="FX-analysis 自動化交易檢視室：匯入各週期 MT5 K 線歷史資料，檢視 v1.2 靜態白名單與 FX-v1 外匯組合。">
+  <title>自動化交易檢視室 · FX-analysis</title>
+  <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
+  <script type="module" src="./replay-audit.mjs?v=20261208tw1"></script>
+</head>
+<body>
+  <div class="audit-app">
+    <!-- Top Header -->
+    <header class="audit-topbar">
+      <div class="top-group">
+        <a href="./" class="btn">← 返回主頁</a>
+        <span class="divider"></span>
+        <div class="brand">
+          <span class="brand-badge">AUTO</span>
+          <h1 class="brand-title">自動化交易檢視室</h1>
+        </div>
+      </div>
+      <div class="top-group">
+        <button type="button" id="theme-btn" class="btn">☀️ 淺色</button>
+      </div>
+    </header>
+
+    <main class="audit-main">
+      <section id="v1-csv-import" class="settings-card">
+        <div class="settings-head">
+          <div class="settings-head-left">
+            <span class="status-pill">
+              <span id="status-dot" class="status-dot busy"></span>
+              <span id="status-text" class="csv-status" role="status">正在讀取 5 分 K 歷史資料…</span>
+            </span>
+          </div>
+          <div class="top-group">
+            <button type="button" id="btn-clear-mt5-bars" class="btn btn-sm csv-clear" hidden title="清除已保存在瀏覽器的 MT5 匯入歷史">清除匯入 K 線</button>
+          </div>
+        </div>
+
+        <div class="product-check-strip" style="background:var(--panel-2);padding:7px 14px;">
+          <div class="top-group" style="gap:7px;flex-wrap:wrap;width:100%;">
+            <span class="muted" style="font-size:12px;font-weight:600;">白名單 v1.2 · MT5 CSV 匯入</span>
+            <label class="muted" style="font-size:12px;">週期
+              <select class="ctrl csv-period" aria-label="白名單 v1.2 · MT5 CSV 匯入週期">
+                <option value="auto" selected>自動偵測（可一次全選 M5/M15/H1/H4）</option>
+                <option value="M5">僅限 M5 · 5 分</option>
+                <option value="M15">僅限 M15 · 15 分</option>
+                <option value="H1">僅限 H1 · 1 小時</option>
+                <option value="H4">僅限 H4 · 4 小時</option>
+              </select>
+            </label>
+            <label class="muted" style="font-size:12px;">CSV 時區
+              <select class="ctrl csv-offset" aria-label="白名單 v1.2 · MT5 CSV 匯入時區">
+                <option value="default">M5 自動比對，其他 UTC+2</option>
+                <option value="0">UTC</option>
+                <option value="2">UTC+2</option>
+                <option value="3">UTC+3</option>
+                <option value="8">UTC+8</option>
+                <option value="us_dst">MT5 美東日切（冬 +2／夏 +3）</option>
+              </select>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 XAU/USD <span id="slot-status-XAUUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
+              <input type="file" class="mt5-slot-input" data-symbol="XAUUSD" accept=".csv,.txt" multiple hidden>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 XBR/USD <span id="slot-status-BRUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
+              <input type="file" class="mt5-slot-input" data-symbol="BRUSD" accept=".csv,.txt" multiple hidden>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 XTI/USD <span id="slot-status-XTIUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
+              <input type="file" class="mt5-slot-input" data-symbol="XTIUSD" accept=".csv,.txt" multiple hidden>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">
+              📂 BTC/USD <span id="slot-status-BTCUSD" class="muted" style="margin-left:3px;font-size:11px;">(雲端)</span>
+              <input type="file" class="mt5-slot-input" data-symbol="BTCUSD" accept=".csv,.txt" multiple hidden>
+            </label>
+          </div>
+        </div>
+        <p class="muted" style="font-size:12px;margin:8px 14px 12px;">
+          點商品按鈕可<strong>一次框選多個週期 CSV（M5 / M15 / H1 / H4）</strong>，系統會自動辨識每檔週期並分別保存、互不覆蓋。原生週期負責產生訊號，最細可得已完成 K 線負責盯市估值。
+        </p>
+      </section>
+
+      <!-- Primary Mode: Taiwan-Stock Structure & Floor-Reversion Lab (H1 / H4 · 1A / 2A / 3A) -->
+      <style>
+        .lab-aligned .pa-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px;font-variant-numeric:tabular-nums;}
+        .lab-aligned .pa-table th,.lab-aligned .pa-table td{padding:5px 8px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;}
+        .lab-aligned .pa-table th:first-child,.lab-aligned .pa-table td:first-child{text-align:left;}
+        .lab-aligned .pa-table td.pa-l,.lab-aligned .pa-table th.pa-l{text-align:left;}
+        .lab-aligned .pa-table thead th{position:sticky;top:0;background:var(--panel-2);border-bottom:1px solid var(--border);font-weight:700;}
+        .lab-aligned .pa-box{border:1px solid var(--border);border-radius:8px;padding:8px 10px;background:var(--panel-2);}
+        .lab-aligned .pa-empty td{text-align:center !important;color:var(--muted,#94a3b8);padding:10px;}
+        .lab-aligned .kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;}
+      </style>
+
+      <section id="tw-lab-section" class="settings-card lab-aligned" style="border-color:rgba(16,185,129,0.65);">
+        <div class="settings-head">
+          <div class="settings-head-left" style="gap:8px;flex-wrap:wrap;">
+            <span class="brand-badge" style="background:#059669;color:#fff;">主模式 · 台股三招移植</span>
+            <strong style="font-size:14px;">結構初轉＋地板股實驗室（回後買上漲 · 彈後空下跌 · 地板股 · MA5出場 · 70/30樣本外）</strong>
+            <span id="tw-overall-badge" style="padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;">等待 K 線載入…</span>
+          </div>
+          <div class="top-group" style="gap:6px;flex-wrap:wrap;font-size:12px;">
+            <select id="tw-sel-tf" class="ctrl" style="padding:3px 8px;">
+              <option value="H4" selected>H4（4 小時 K · 7年推薦）</option>
+              <option value="H1">H1（1 小時 K · 7年）</option>
+            </select>
+            <select id="tw-sel-scale" class="ctrl" style="padding:3px 8px;">
+              <option value="atr" selected>ATR 標準化（H1/H4）</option>
+              <option value="raw_tw_pct">台股原版 3%/1% 對照</option>
+            </select>
+            <select id="tw-sel-risk" class="ctrl" style="padding:3px 8px;">
+              <option value="1">單筆 1%</option>
+              <option value="2" selected>單筆 2% (1A)</option>
+              <option value="5">單筆 5%</option>
+            </select>
+            <button type="button" class="btn btn-sm" data-tw-capital="1000">$1,000</button>
+            <button type="button" class="btn btn-sm" data-tw-capital="3000">$3,000</button>
+            <button type="button" class="btn btn-sm" data-tw-capital="5000">$5,000</button>
+            <input id="tw-capital" class="ctrl" type="number" min="100" step="any" value="3000" style="width:76px;text-align:center;">
+          </div>
+        </div>
+
+        <div style="padding:12px 14px;display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;font-size:12px;">
+            <div class="top-group" style="gap:10px;flex-wrap:wrap;">
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="tw-chk-pb" type="checkbox" checked> 回後買上漲</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="tw-chk-bs" type="checkbox" checked> 彈後空下跌</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="tw-chk-fl" type="checkbox" checked> 地板股(紅K爆量破下軌)</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="tw-chk-first" type="checkbox" checked> 僅做第一個回檔/反彈(2A)</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="tw-chk-stress" type="checkbox"> 雙倍滑點壓測 (4 bps)</label>
+            </div>
+            <div class="top-group" style="gap:8px;flex-wrap:wrap;">
+              <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input class="tw-sym-chk" data-sym="XAUUSD" type="checkbox" checked> XAU/USD</label>
+              <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input class="tw-sym-chk" data-sym="BRUSD" type="checkbox" checked> XBR/USD</label>
+              <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input class="tw-sym-chk" data-sym="XTIUSD" type="checkbox" checked> XTI/USD</label>
+              <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input class="tw-sym-chk" data-sym="BTCUSD" type="checkbox" checked> BTC/USD</label>
+            </div>
+          </div>
+
+          <div id="tw-kpi-grid" class="kpi-grid" style="margin:0;"></div>
+
+          <div class="pa-box" style="padding:10px;">
+            <canvas id="tw-eq-canvas" style="width:100%;height:200px;display:block;"></canvas>
+          </div>
+
+          <div class="pa-box" style="overflow-x:auto;">
+            <div style="font-size:12px;font-weight:700;margin-bottom:6px;">三招分項拆解（獨立檢驗哪一招有正期望值）</div>
+            <table class="data-table pa-table" style="min-width:520px;">
+              <colgroup><col style="width:24%"><col style="width:16%"><col style="width:16%"><col style="width:20%"><col style="width:24%"></colgroup>
+              <thead><tr><th>策略</th><th>成交筆數</th><th>勝率</th><th>平均 R</th><th>淨損益</th></tr></thead>
+              <tbody id="tw-pat-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="pa-box" style="overflow-x:auto;">
+            <table class="data-table pa-table" style="min-width:640px;">
+              <colgroup><col style="width:14%"><col style="width:17%"><col style="width:11%"><col style="width:16%"><col style="width:24%"><col style="width:18%"></colgroup>
+              <thead><tr><th>商品</th><th>成交筆數 (0.01手跳單)</th><th>勝率</th><th>毛損益</th><th>點差+佣金+滑價 / 隔夜費</th><th>淨損益</th></tr></thead>
+              <tbody id="tw-sym-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="pa-box" style="overflow:auto;max-height:260px;padding-top:0;">
+            <table class="data-table pa-table" style="min-width:720px;font-size:11.5px;">
+              <colgroup><col style="width:6%"><col style="width:11%"><col style="width:18%"><col style="width:18%"><col style="width:8%"><col style="width:17%"><col style="width:22%"></colgroup>
+              <thead><tr><th>#</th><th class="pa-l">商品</th><th class="pa-l">策略與方向</th><th class="pa-l">進場時間 (TW)</th><th>手數</th><th class="pa-l">出場原因</th><th>淨損益 (R)</th></tr></thead>
+              <tbody id="tw-trade-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Secondary Mode: Pure Technical Price-Action Lab -->
+      <section id="pa-lab-section" class="settings-card lab-aligned" style="border-color:rgba(245,158,11,0.6);">
+        <div class="settings-head">
+          <div class="settings-head-left" style="gap:8px;flex-wrap:wrap;">
+            <span class="brand-badge" style="background:#d97706;color:#fff;">主模式 · 純技術形態</span>
+            <strong style="font-size:14px;">零重繪技術形態實驗室（波動壓縮突破＋破底翻 · ATR/成本體檢 · 70/30 樣本外）</strong>
+            <span id="pa-overall-badge" style="padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;">等待 K 線載入…</span>
+          </div>
+          <div class="top-group" style="gap:6px;flex-wrap:wrap;font-size:12px;">
+            <select id="pa-sel-tf" class="ctrl" style="padding:3px 8px;">
+              <option value="M5">M5（5 分 K · 成本過高對照）</option>
+              <option value="M15">M15（15 分 K · 3–7年）</option>
+              <option value="H1" selected>H1（1 小時 K · 7年過門檻推薦）</option>
+            </select>
+            <button type="button" class="btn btn-sm" data-pa-capital="1000">$1,000</button>
+            <button type="button" class="btn btn-sm" data-pa-capital="3000">$3,000</button>
+            <button type="button" class="btn btn-sm" data-pa-capital="5000">$5,000</button>
+            <input id="pa-capital" class="ctrl" type="number" min="100" step="any" value="3000" style="width:76px;text-align:center;">
+          </div>
+        </div>
+
+        <div style="padding:12px 14px;display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;font-size:12px;">
+            <div class="top-group" style="gap:10px;flex-wrap:wrap;">
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="pa-chk-squeeze" type="checkbox" checked> 波動壓縮突破</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="pa-chk-spring" type="checkbox" checked> 破底翻</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="pa-chk-gate" type="checkbox"> 僅回測通過 ≥15× 成本門檻</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="pa-chk-stress" type="checkbox"> 雙倍滑點壓測（4 bps）</label>
+            </div>
+            <div class="top-group" style="gap:8px;flex-wrap:wrap;">
+              <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input class="pa-sym-chk" data-sym="XAUUSD" type="checkbox" checked> XAU/USD</label>
+              <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input class="pa-sym-chk" data-sym="BRUSD" type="checkbox" checked> XBR/USD</label>
+              <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input class="pa-sym-chk" data-sym="XTIUSD" type="checkbox" checked> XTI/USD</label>
+              <label style="display:inline-flex;align-items:center;gap:3px;cursor:pointer;"><input class="pa-sym-chk" data-sym="BTCUSD" type="checkbox" checked> BTC/USD</label>
+            </div>
+          </div>
+
+          <div class="pa-box">
+            <div style="font-size:12px;font-weight:700;margin-bottom:6px;">第一關：ATR(14) ÷ 單筆總摩擦成本 週期體檢（議會門檻：≥15× 通過 ✅ · 8–15× 偏緊 ⚠️ · &lt;8× 淘汰 ❌）</div>
+            <table class="data-table pa-table">
+              <colgroup><col style="width:22%"><col><col><col></colgroup>
+              <thead><tr><th>商品</th><th>M5</th><th>M15</th><th>H1</th></tr></thead>
+              <tbody id="pa-gate-tbody"></tbody>
+            </table>
+          </div>
+
+          <div id="pa-kpi-grid" class="kpi-grid" style="margin:0;"></div>
+
+          <div id="pa-eq-box" class="pa-box" style="padding:10px;">
+            <canvas id="pa-eq-canvas" style="width:100%;height:200px;display:block;"></canvas>
+          </div>
+
+          <div class="pa-box" style="overflow-x:auto;">
+            <table class="data-table pa-table" style="min-width:640px;">
+              <colgroup><col style="width:14%"><col style="width:17%"><col style="width:11%"><col style="width:16%"><col style="width:24%"><col style="width:18%"></colgroup>
+              <thead><tr><th>商品</th><th>成交筆數 (0.01手跳單)</th><th>勝率</th><th>毛損益</th><th>點差+佣金+滑價 / 隔夜費</th><th>淨損益</th></tr></thead>
+              <tbody id="pa-sym-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="pa-box" style="overflow:auto;max-height:260px;padding-top:0;">
+            <table class="data-table pa-table" style="min-width:720px;font-size:11.5px;">
+              <colgroup><col style="width:6%"><col style="width:11%"><col style="width:18%"><col style="width:18%"><col style="width:8%"><col style="width:17%"><col style="width:22%"></colgroup>
+              <thead><tr><th>#</th><th class="pa-l">商品</th><th class="pa-l">形態與方向</th><th class="pa-l">進場時間 (TW)</th><th>手數</th><th class="pa-l">出場原因</th><th>淨損益 (R)</th></tr></thead>
+              <tbody id="pa-trade-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Legacy v1.2 Static Whitelist & Governance Simulator (Collapsed by default) -->
+      <section id="v1-dualtrack-section" class="settings-card" style="border-color:rgba(20,184,166,0.5);">
+        <div class="settings-head">
+          <div class="settings-head-left" style="gap:8px;flex-wrap:wrap;">
+            <span class="brand-badge" style="background:#0d9488;color:#fff;">舊版參考</span>
+            <strong style="font-size:14px;">v1.2 靜態白名單＋30 筆治理＋物理熔斷模擬室</strong>
+            <span id="v1-overall-badge" style="padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:700;">等待 K 線載入…</span>
+          </div>
+          <div class="top-group" style="gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-primary v1-preset-btn" data-preset="whitelist" style="background:#0d9488;border-color:#0d9488;">✨ 一鍵套用靜態白名單</button>
+            <button type="button" class="btn btn-sm v1-preset-btn" data-preset="all">全部候選</button>
+            <button type="button" class="btn btn-sm v1-preset-btn" data-preset="intraday">純日內 0 Swap</button>
+            <button type="button" class="btn btn-sm v1-preset-btn" data-preset="swing">純波段</button>
+            <button type="button" id="v1-toggle-body" class="btn btn-sm">▼ 展開 v1.2 白名單模擬室</button>
+          </div>
+        </div>
+
+        <div id="v1-dualtrack-body" hidden style="padding:12px 14px;display:flex;flex-direction:column;gap:12px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+            <div id="v1-data-span" class="muted" style="font-size:12px;">載入歷史長度中…</div>
+            <div class="top-group" style="gap:10px;flex-wrap:wrap;font-size:12px;">
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;" title="每引擎滿30筆檢查近30筆PF<0.95自動暫停，或單引擎回撤>=8%單獨熔斷，不連坐好引擎">
+                <input id="v1-chk-gov30" type="checkbox" checked> 30筆治理＋單引擎8%熔斷
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+                <input id="v1-chk-cap" type="checkbox" checked> 2.0% 總敞口鎖
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+                <input id="v1-chk-daily" type="checkbox" checked> 3.0% 單日熔斷
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+                <input id="v1-chk-halt" type="checkbox" checked> 15% 總回撤停機
+              </label>
+              <select id="v1-sel-window" class="ctrl" style="padding:3px 6px;">
+                <option value="all">檢視：全期間（IS + OOS）</option>
+                <option value="is">僅看：樣本內 IS（前 50%）</option>
+                <option value="oos">僅看：樣本外 OOS（後 50%）</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="top-group capital-presets" role="group" aria-label="模擬本金快選" style="gap:6px;flex-wrap:wrap;">
+            <label class="muted" style="font-size:12px;">模擬本金 (USD)
+              <input id="v1-capital" class="ctrl" type="number" min="100" step="any" value="3000" style="width:76px;text-align:center;">
+            </label>
+            <button type="button" class="btn btn-sm btn-preset" data-capital="100" aria-pressed="false">100u</button>
+            <button type="button" class="btn btn-sm btn-preset" data-capital="300" aria-pressed="false">300u</button>
+            <button type="button" class="btn btn-sm btn-preset" data-capital="1000" aria-pressed="false">1,000u</button>
+            <button type="button" class="btn btn-sm btn-preset is-active" data-capital="3000" aria-pressed="true">3,000u</button>
+            <span id="v1-capital-budget" class="muted" role="status" style="font-size:12px;"></span>
+          </div>
+
+          <div id="v1-engine-checks" class="product-check-group" style="gap:6px;"></div>
+
+          <div id="v1-kpi-grid" class="kpi-grid" style="margin:0;"></div>
+
+          <div id="v1-scorecard" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;"></div>
+
+          <div style="border:1px solid var(--border);border-radius:8px;padding:10px;background:var(--panel-2);">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:12px;">
+              <span class="muted">組合資金曲線（綠線）與回撤區（紅底）· 虛線為 IS / OOS 切點</span>
+              <span id="v1-chart-hover" style="font-family:monospace;font-size:11.5px;"></span>
+            </div>
+            <canvas id="v1-eq-canvas" style="width:100%;height:220px;display:block;"></canvas>
+          </div>
+
+          <details open>
+            <summary style="cursor:pointer;font-size:12.5px;font-weight:600;margin-bottom:6px;">各候選引擎「獨立體檢」與靜態白名單判定（不受其他壞引擎熔斷干擾）</summary>
+            <div style="overflow-x:auto;">
+              <table class="data-table" style="width:100%;font-size:12px;">
+                <thead>
+                  <tr>
+                    <th>候選子引擎</th><th>白名單判定</th><th style="text-align:right;">獨立筆數</th>
+                    <th style="text-align:right;">勝率</th><th style="text-align:right;">獨立PF</th>
+                    <th style="text-align:right;">獨立 IS</th><th style="text-align:right;">獨立 OOS</th>
+                    <th style="text-align:right;">獨立DD</th><th style="text-align:right;">獨立Swap</th>
+                    <th style="text-align:right;">獨立淨利 ($)</th><th style="text-align:right;">組合內(成/擋)</th>
+                  </tr>
+                </thead>
+                <tbody id="v1-engine-tbody"></tbody>
+              </table>
+            </div>
+          </details>
+
+          <details>
+            <summary style="cursor:pointer;font-size:12.5px;font-weight:600;margin-bottom:6px;">逐筆模擬成交明細（最近 300 筆）</summary>
+            <div class="top-group" style="gap:8px;margin:6px 0;font-size:12px;">
+              <select id="v1-filter-engine" class="ctrl"><option value="all">全部引擎</option></select>
+              <select id="v1-filter-status" class="ctrl">
+                <option value="executed">僅看已成交</option>
+                <option value="all">含風控跳過</option>
+                <option value="skipped">僅看風控跳過</option>
+              </select>
+            </div>
+            <div style="overflow-x:auto;max-height:320px;overflow-y:auto;">
+              <table class="data-table" style="width:100%;font-size:11.5px;">
+                <thead>
+                  <tr>
+                    <th>#</th><th>進場 (UTC)</th><th>出場 (UTC)</th><th>引擎</th><th>方向</th>
+                    <th style="text-align:right;">手數</th><th style="text-align:right;">進場價</th><th style="text-align:right;">出場價</th>
+                    <th style="text-align:right;">點差+佣</th><th style="text-align:right;">Swap</th><th style="text-align:right;">淨損益 ($)</th><th>狀態</th>
+                  </tr>
+                </thead>
+                <tbody id="v1-trade-tbody"></tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <!-- FX-v1 Major FX & EURJPY Expansion Simulator (ECC FX-CP-01) -->
+      <section id="fx-v1-section" class="settings-card" style="border-color:rgba(59,130,246,0.45);">
+        <div class="settings-head">
+          <div class="settings-head-left" style="gap:8px;flex-wrap:wrap;">
+            <span class="brand-badge" style="background:#2563eb;color:#fff;">FX-v1 外匯</span>
+            <strong style="font-size:14px;">外匯 6 檔擴充模擬室（美元 1% 總桶鎖 · EUR/CHF 互斥 · EURJPY 非美元分散）</strong>
+          </div>
+          <div class="top-group" style="gap:6px;flex-wrap:wrap;">
+            <button type="button" id="fx-btn-whitelist" class="btn btn-sm btn-primary" style="background:#2563eb;border-color:#2563eb;">✨ 一鍵套用外匯白名單</button>
+            <button type="button" id="fx-toggle-body" class="btn btn-sm">▼ 展開外匯 6 檔擴充模擬室</button>
+          </div>
+        </div>
+
+        <div id="fx-v1-body" hidden style="padding:12px 14px;display:flex;flex-direction:column;gap:12px;">
+          <div id="fx-csv-import" style="display:flex;flex-wrap:wrap;align-items:center;gap:7px;background:var(--panel-2);padding:8px 10px;border-radius:8px;">
+            <span class="muted" style="font-size:12px;font-weight:600;">外匯 MT5 CSV 匯入</span>
+            <label class="muted" style="font-size:12px;">週期
+              <select class="ctrl csv-period" aria-label="外匯 MT5 CSV 匯入週期">
+                <option value="auto" selected>自動偵測（可一次全選 M5/M15/H1/H4）</option>
+                <option value="M5">僅限 M5 · 5 分</option>
+                <option value="M15">僅限 M15 · 15 分</option>
+                <option value="H1">僅限 H1 · 1 小時</option>
+                <option value="H4">僅限 H4 · 4 小時</option>
+              </select>
+            </label>
+            <label class="muted" style="font-size:12px;">CSV 時區
+              <select class="ctrl csv-offset" aria-label="外匯 MT5 CSV 匯入時區">
+                <option value="default">MT5 UTC+2（預設）</option>
+                <option value="0">UTC</option>
+                <option value="2">UTC+2</option>
+                <option value="3">UTC+3</option>
+                <option value="8">UTC+8</option>
+                <option value="us_dst">MT5 美東日切（冬 +2／夏 +3）</option>
+              </select>
+            </label>
+            <label class="btn btn-sm" style="cursor:pointer;">📂 USD/JPY <span id="fx-slot-USDJPY" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="USDJPY" accept=".csv,.txt" multiple hidden></label>
+            <label class="btn btn-sm" style="cursor:pointer;">📂 EUR/USD <span id="fx-slot-EURUSD" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="EURUSD" accept=".csv,.txt" multiple hidden></label>
+            <label class="btn btn-sm" style="cursor:pointer;">📂 AUD/USD <span id="fx-slot-AUDUSD" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="AUDUSD" accept=".csv,.txt" multiple hidden></label>
+            <label class="btn btn-sm" style="cursor:pointer;">📂 EUR/JPY <span id="fx-slot-EURJPY" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="EURJPY" accept=".csv,.txt" multiple hidden></label>
+            <label class="btn btn-sm" style="cursor:pointer;">📂 USD/CAD <span id="fx-slot-USDCAD" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="USDCAD" accept=".csv,.txt" multiple hidden></label>
+            <label class="btn btn-sm" style="cursor:pointer;">📂 USD/CHF <span id="fx-slot-USDCHF" class="muted" style="font-size:11px;">(未匯入)</span><input type="file" class="fx-csv-input" data-symbol="USDCHF" accept=".csv,.txt" multiple hidden></label>
+            <button type="button" class="btn btn-sm csv-clear" hidden>清除外匯匯入資料</button>
+            <span class="muted csv-status" role="status" style="font-size:12px;">點商品可一次框選 M5/M15/H1/H4 多檔，自動偵測並存。</span>
+          </div>
+
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;font-size:12px;">
+            <div id="fx-data-span" class="muted">請匯入上方 MT5 歷史 CSV 進行外匯獨立體檢</div>
+            <div class="top-group" style="gap:10px;flex-wrap:wrap;">
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="fx-chk-usdcap" type="checkbox" checked> 美元桶 1.0% 上限</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="fx-chk-eurchf" type="checkbox" checked> EUR/CHF 互斥鎖</label>
+              <select id="fx-sel-window" class="ctrl" style="padding:3px 6px;">
+                <option value="all">檢視：全期間（IS + OOS）</option>
+                <option value="is">僅看：樣本內 IS</option>
+                <option value="oos">僅看：樣本外 OOS</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="top-group capital-presets" role="group" aria-label="模擬本金快選" style="gap:6px;flex-wrap:wrap;">
+            <label class="muted" style="font-size:12px;">模擬本金 (USD)
+              <input id="fx-capital" class="ctrl" type="number" min="100" step="any" value="3000" style="width:76px;text-align:center;">
+            </label>
+            <button type="button" class="btn btn-sm btn-preset" data-capital="100" aria-pressed="false">100u</button>
+            <button type="button" class="btn btn-sm btn-preset" data-capital="300" aria-pressed="false">300u</button>
+            <button type="button" class="btn btn-sm btn-preset" data-capital="1000" aria-pressed="false">1,000u</button>
+            <button type="button" class="btn btn-sm btn-preset is-active" data-capital="3000" aria-pressed="true">3,000u</button>
+            <span id="fx-capital-budget" class="muted" role="status" style="font-size:12px;"></span>
+          </div>
+
+          <div id="fx-engine-checks" class="product-check-group" style="gap:6px;"></div>
+          <div id="fx-kpi-grid" class="kpi-grid" style="margin:0;"></div>
+
+          <div style="overflow-x:auto;">
+            <table class="data-table" style="width:100%;font-size:12px;">
+              <thead>
+                <tr>
+                  <th>外匯候選引擎（3 大家族）</th><th>白名單判定</th><th style="text-align:right;">獨立筆數</th>
+                  <th style="text-align:right;">勝率</th><th style="text-align:right;">獨立PF</th>
+                  <th style="text-align:right;">獨立 IS</th><th style="text-align:right;">獨立 OOS</th>
+                  <th style="text-align:right;">獨立DD</th><th style="text-align:right;">獨立Swap</th>
+                  <th style="text-align:right;">獨立淨利 ($)</th>
+                </tr>
+              </thead>
+              <tbody id="fx-engine-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
