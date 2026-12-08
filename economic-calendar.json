@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-08T13:34:49.010Z",
+  "updatedAt": "2026-12-08T19:18:14.015Z",
   "rangeFrom": "2026-12-01T00:00:00.000Z",
   "rangeTo": "2027-01-02T23:59:59.999Z",
   "count": 78,
@@ -435,7 +435,7 @@
       "titleEn": "Interest Rate",
       "titleZh": "加拿大央行 BoC 利率決議（升／降息）",
       "previous": null,
-      "forecast": null,
+      "forecast": "2.75%",
       "actual": null,
       "affectsMetals": true
     },
