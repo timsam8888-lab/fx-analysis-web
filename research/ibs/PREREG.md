@@ -45,3 +45,20 @@ Confirmatory 2016-01-01 .. 2026-11-30 (signal day). 2010-2015 replication only.
 IBS < 0.2 occurs on roughly 15-20% of days -> ~80-100 index trades/yr per hypothesis, ~900-1,100 in 10.9 years; SE of
 mean u ~ 1/sqrt(1000) = 0.03, so an edge of ~0.08 risk units per trade would be detected. Expected in advance: H1
 most likely to work (equity long drift plus reversal); H2 fights the drift; H3 has weak prior evidence.
+
+---
+## Results record (2026-12-09, appended after the run; rules above unchanged)
+Run in the user's Chrome with the locked code (page copies' SHA-256: ibs_engine.mjs 06a9d867, PREREG 02bdba41, runner.mjs 89f7699d).
+Duplicate 1-minute timestamps dropped as in the pattern study (e.g., SPX 425, NAS 1,018, XAU 2,456 rows).
+Confirmatory 2016-01 .. 2026-11:
+- **H1 index long, IBS < 0.2: n 956 (88/yr), hit 57.6%, mean u +0.165 (null +0.035), p 0.0006, Holm 0.0018. Sharpe 0.84,
+  90% CI [0.44, 1.28], 12.5%/yr at 1% daily-vol per trade, max drawdown -22.9%, Sharpe at 2x cost 0.78; halves +0.180 / +0.154;
+  SPX +0.137 (n 476, hit 55.9%), NAS +0.192 (n 480, hit 59.4%). -> Tier A met (Holm p < 0.05, CI lower > 0, 2x cost > 0); Tier B met.**
+- H2 index short, IBS > 0.8: n 1,733, mean u -0.072 (null -0.076), p 0.44; Sharpe -0.61, CI [-1.13, -0.09] -> DISPROVEN.
+- H3 FX + gold both sides: n 7,110, mean u +0.011 (null -0.022), p 0.009, Holm 0.018; Sharpe 0.18, CI [-0.31, 0.65], 2x cost -0.07;
+  XAU negative -> NOT SUPPORTED (fails CI and Sharpe >= 0.30).
+Audit (exploratory): independent recomputation of H1 mean u = engine (0.1647); by year H1 positive in 8 of 11 years
+(negative 2018 -0.107, 2021 -0.102, 2022 -0.012); replication 2010-2015 weaker: n 440, mean u +0.046, hit 52.7%;
+with MT5 Pro CFD costs (spread 0.5/1.5, swap -130.731/-48.756 USD per lot per night) mean u +0.100.
+Caveat: across all studies run today about 20 hypotheses were tested; H1's raw p 0.0006 would still pass a Bonferroni
+correction for 20 (0.012).
