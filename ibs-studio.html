@@ -102,6 +102,38 @@
         </div>
       </section>
 
+      <!-- Long-run split (HistData 2010-2026), static results, added 2026-12-10 -->
+      <section class="settings-card" id="ibs-longrun">
+        <div class="settings-head">
+          <div class="settings-head-left" style="gap:8px;flex-wrap:wrap;">
+            <span class="brand-badge" style="background:#b45309;color:#fff;">長期分段</span>
+            <strong style="font-size:14px;">HistData 2010–2026 分段檢視 · 探索性，非新的事前登記</strong>
+          </div>
+          <a href="./research/ibs-longrun/RESULTS.md" target="_blank" class="btn btn-sm">📄 查看分析紀錄</a>
+        </div>
+        <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;">
+          <div class="ibs-box" style="overflow:auto;padding-top:0;">
+            <table class="data-table ibs-table" style="min-width:680px;font-size:11.5px;">
+              <thead><tr><th class="l">期間（訊號日）</th><th>筆數</th><th>勝率</th><th>平均（日波動）</th><th>隨機做多</th><th>p 值</th><th class="l">SPX／NAS 平均</th></tr></thead>
+              <tbody>
+                <tr><td class="l">2010/11–2015（舊研究只當複製）</td><td>440</td><td>52.7%</td><td>+0.046</td><td>+0.010</td><td>0.25</td><td class="l">+0.077 ／ +0.016</td></tr>
+                <tr><td class="l">2016–2025/7/10</td><td>835</td><td>56.5%</td><td>+0.125</td><td>+0.033</td><td>0.010</td><td class="l">+0.108 ／ +0.142</td></tr>
+                <tr><td class="l">2025/7/11–2026/11（你的 MT5 區間）</td><td>117</td><td>65.8%</td><td>+0.439</td><td>+0.038</td><td>0.0005</td><td class="l">+0.346 ／ +0.527</td></tr>
+                <tr><td class="l"><strong>2016–2026/11（鎖定的主要區間）</strong></td><td>952</td><td>57.7%</td><td><strong>+0.164</strong></td><td>+0.036</td><td>0.0005</td><td class="l">+0.137 ／ +0.191</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="ibs-box">
+            <ul class="ibs-list">
+              <li><strong>怎麼讀</strong>：優勢不是穩定不變的。2010–2015 單看沒有統計意義（p≈0.25），2016 之後才明顯，最近 17 個月最強。</li>
+              <li><strong>不要拿最近的 +0.44 當預期</strong>：這 117 筆只占約 12% 的交易，卻貢獻了全部 2016–2026 總收益的約三分之一。</li>
+              <li><strong>逐年</strong>：SPX 與 NAS 在 2018、2021 兩年都是負的，2022 接近零；正負交錯，沒有每年都賺。</li>
+              <li><strong>限制</strong>：成本用研究等級（SPX 0.35、NAS 1.0 點）加融資，不是 MT5 實盤成本；HistData 與你的 MT5 是不同報價，重疊段每日 IBS 相關 0.855，約三分之一的訊號日兩邊不一致；NAS 2026 年 8 月的檔案缺漏；這是對既有 H1 結果的分段描述，沒有新增假設，也沒有重新做多重檢定校正。</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
       <!-- Data import and simulation controls -->
       <section class="settings-card">
         <div class="settings-head">
