@@ -58,3 +58,28 @@ Per-pattern and per-class results, alignment thresholds 3/5/6, Rule B margins 0/
 ## 7. Power
 With ~10 years and many trades per year, the Sharpe SE is ~0.32; per-trade mean R SE ~ 1.2/sqrt(n) (n in the
 thousands -> ~0.02-0.03 R), so an edge of ~0.06 R per trade after costs would be detectable for H1.
+
+---
+## Deviation 1 (2026-12-09, before any analysis of real data)
+HistData files contain rare repeated blocks (e.g., EURUSD 2025: the hour 2025-10-26 19:00-19:59 appears twice, 60 minutes).
+The aggregator assumes increasing time, so 1-minute rows are now sorted by time and duplicate timestamps dropped (first kept)
+before processing. EURUSD and GBPUSD, processed before the fix, are re-run. No trade, pool or statistic had been inspected.
+
+## Deviation 2 (2026-12-09, before any analysis of real data)
+HistData returns empty files for WTIUSD 2024-01 .. 2026-05 (retried; other files download normally), so WTI has a data gap
+in that window. Any trade whose holding period exceeds 7 calendar days (i.e., spans a data gap) is dropped before analysis.
+
+---
+## Results record (2026-12-09, appended after the run; rules above unchanged)
+Run in the user's Chrome with the locked code (page copies' SHA-256 matched pattern_engine.mjs e3d7679a, runner.mjs 89f7699d,
+PREREG 270e760d). 8 instruments, 48,003 candidate trades 2010-2026 after Deviation 2 (3 dropped). Confirmatory 2016-01 .. 2026-11:
+- H1 all patterns: n 31,346 (2,872/yr), win rate 37.3%, mean R net -0.0455 (gross -0.0101, cost 0.0354), null -0.0425,
+  p 0.67 (Holm 1). Sharpe -1.66, 90% CI [-2.13, -1.19] -> DISPROVEN. Every pattern and class negative after costs.
+- H2 Rule A (>= 4 of 6 TFs aligned): n 13,942, win 37.8%, mean R net -0.0334 (gross +0.0038), null -0.0375, p 0.35 (Holm 1).
+  Sharpe -0.86, CI [-1.32, -0.40] -> DISPROVEN.
+- H3 Rule B (walk-forward win-probability gate, EV > 0.10 R): 0 trades in 2016-2026 -> the model never found a setup worth
+  taking; equivalent to staying flat. NOT SUPPORTED (nothing to trade).
+- Drawdown figures (-676% / -252%) are artefacts of fixed 0.5% risk per trade with thousands of overlapping trades and are
+  not interpretable; Sharpe is scale-free.
+- Exploratory only (post hoc slice, not a finding): Rule A + spring_sweep n 720, win 40.6%, mean R +0.040 (SE ~0.05).
+Verdict: DISPROVEN for mechanical pattern trading with or without the multi-timeframe filter. Do not trade.
