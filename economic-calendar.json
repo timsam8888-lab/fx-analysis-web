@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-09T13:57:29.783Z",
+  "updatedAt": "2026-12-09T19:21:49.540Z",
   "rangeFrom": "2026-12-02T00:00:00.000Z",
   "rangeTo": "2027-01-03T23:59:59.999Z",
   "count": 75,
@@ -389,9 +389,9 @@
       "category": "rate",
       "titleEn": "Interest Rate",
       "titleZh": "加拿大央行 BoC 利率決議（升／降息）",
-      "previous": null,
+      "previous": "2.5%",
       "forecast": "2.75%",
-      "actual": null,
+      "actual": "2.75%",
       "affectsMetals": true
     },
     {
@@ -404,9 +404,9 @@
       "category": "macro",
       "titleEn": "Existing Home Sales",
       "titleZh": "美國成屋銷售總數",
-      "previous": "3.75M",
+      "previous": "3.72M",
       "forecast": "3.65M",
-      "actual": null,
+      "actual": "3.49M",
       "affectsMetals": false
     },
     {
@@ -464,9 +464,9 @@
       "category": "rate",
       "titleEn": "Interest Rate",
       "titleZh": "聯準會 FOMC 利率決議（升／降息）",
-      "previous": null,
+      "previous": "4%",
       "forecast": "4.25%",
-      "actual": null,
+      "actual": "4.25%",
       "affectsMetals": true
     },
     {
