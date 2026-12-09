@@ -21,9 +21,19 @@
     .ibs-wrap .ibs-pill.warn{background:rgba(245,158,11,0.18);color:#f59e0b;}
     .ibs-wrap .ibs-pill.bad{background:rgba(239,68,68,0.18);color:#ef4444;}
     .ibs-wrap .ibs-list{margin:6px 0 0;padding-left:18px;font-size:12.5px;line-height:1.65;}
+    .ibs-wrap .ibs-muted{color:var(--muted,#94a3b8);}
+    .ibs-wrap .ibs-today-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:13px;margin-bottom:6px;}
+    .ibs-wrap .ibs-today-ibs{font-size:13px;margin:4px 0;}
+    .ibs-wrap .ibs-today-ibs strong{font-size:24px;font-variant-numeric:tabular-nums;}
+    .ibs-wrap .ibs-bar{position:relative;height:8px;border-radius:4px;background:var(--border);margin:6px 0 8px;overflow:visible;}
+    .ibs-wrap .ibs-bar i{position:absolute;left:0;top:0;bottom:0;background:rgba(16,185,129,0.35);border-radius:4px 0 0 4px;}
+    .ibs-wrap .ibs-bar span{position:absolute;top:-4px;width:3px;height:16px;margin-left:-1px;background:var(--text,#e5e7eb);border-radius:2px;z-index:1;}
+    .ibs-wrap .ibs-kpi-bad strong{color:#ef4444;}
+    .ibs-wrap tr.ibs-neg td{color:#ef4444;}
+    .ibs-wrap .ibs-test-banner{background:rgba(245,158,11,0.15);border:1px solid rgba(245,158,11,0.5);color:#f59e0b;border-radius:8px;padding:8px 12px;font-size:12.5px;}
     .ibs-wrap .ibs-drop{border:1px dashed var(--border);border-radius:8px;padding:10px 12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:var(--panel-2);}
   </style>
-  <script type="module" src="./ibs-studio.mjs?v=20261209ibs2"></script>
+  <script type="module" src="./ibs-studio.mjs?v=20261209live1"></script>
 </head>
 <body>
   <div class="audit-app ibs-wrap">
@@ -32,6 +42,7 @@
       <div class="top-group">
         <a href="./" class="btn">← 返回主頁</a>
         <a href="./replay.html" class="btn">⇄ 結構檢視室</a>
+        <a href="./ibs-studio-prev.html" class="btn">舊版</a>
         <span class="divider"></span>
         <div class="brand">
           <span class="brand-badge" style="background:#059669;color:#fff;">IBS STUDIO</span>
@@ -39,12 +50,26 @@
         </div>
       </div>
       <div class="top-group">
-        <span class="ibs-pill ok">✅ 事前登記通過（Holm p = 0.0018）</span>
+        <span class="ibs-pill ok">✅ 美股事前登記通過（Holm p = 0.0018）</span>
+        <span class="ibs-pill warn">⚠ 海外 7 指數未複製</span>
         <button type="button" id="theme-btn" class="btn">☀️ 淺色</button>
       </div>
     </header>
 
     <main class="audit-main">
+      <!-- 0. Today's signal -->
+      <section class="settings-card" style="border-color:rgba(16,185,129,0.55);">
+        <div class="settings-head">
+          <div class="settings-head-left" style="gap:8px;flex-wrap:wrap;">
+            <span class="brand-badge" style="background:#059669;color:#fff;">今日訊號</span>
+            <strong style="font-size:14px;">IBS &lt; 0.20 → 紐約 16:00 收盤做多，隔天收盤平倉</strong>
+          </div>
+        </div>
+        <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;">
+          <div id="ibs-today-grid" class="ibs-grid-2"></div>
+          <div id="ibs-today-note" class="ibs-muted" style="font-size:12px;line-height:1.55;"></div>
+        </div>
+      </section>
       <!-- 1. Locked Rules & Verified Research Benchmark -->
       <section class="settings-card" style="border-color:rgba(16,185,129,0.55);">
         <div class="settings-head">
@@ -70,6 +95,7 @@
                 <li><strong>表現</strong>：956 筆（年均 88 筆）· 勝率 <strong>57.6%</strong> · 平均 <strong>+0.165</strong> 日波動（隨機做多 +0.035）· 夏普 <strong>0.84</strong>（雙倍成本 0.78），年化 12.5%，最大回撤 22.9%。</li>
                 <li><strong>MT5 Pro 實盤成本</strong>：扣點差與隔夜融資後降至約 <strong>+0.10</strong> 日波動（仍為正）。</li>
                 <li><strong>弱點警告</strong>：2018／2021／2022 虧損（空頭年會失靈）；2010–2015 較弱（+0.046、勝率 52.7%）；最大回撤需預期 <strong>25%+</strong>。</li>
+                <li><strong>樣本外檢驗</strong>：同一規則放到德、法、英、歐洲 50、日、澳、港 7 個指數<strong>未複製</strong>（合計夏普 −0.45）；5 檔美股科技 ETF 在 2005–2015 只有「弱」（夏普 0.59，回撤 −46%）。美股的結果可能部分是美股特有資金流或運氣，實盤效果預期比回測弱。</li>
               </ul>
             </div>
           </div>
@@ -108,6 +134,14 @@
                   <option value="2.0">2.0%</option>
                 </select>
               </label>
+              <label>總曝險上限
+                <select id="ibs-gross-cap" class="ctrl" style="padding:3px 8px;">
+                  <option value="none">不設（研究基準）</option>
+                  <option value="1">1 倍本金</option>
+                  <option value="2" selected>2 倍本金</option>
+                  <option value="3">3 倍本金</option>
+                </select>
+              </label>
               <label>成本模型
                 <select id="ibs-cost-mode" class="ctrl" style="padding:3px 8px;">
                   <option value="pro" selected>MT5 Pro 規格（點差+佣金+融資）</option>
@@ -126,6 +160,7 @@
             </div>
           </div>
 
+          <div id="ibs-threshold-warn"></div>
           <div id="ibs-capital-note" class="ibs-box" style="font-size:12px;line-height:1.55;"></div>
         </div>
       </section>
@@ -136,7 +171,7 @@
           <div class="settings-head-left">
             <strong style="font-size:14px;">績效總覽與權益曲線</strong>
           </div>
-          <span id="ibs-run-badge" class="ibs-pill warn">尚未載入本機 CSV（目前顯示事前登記基準摘要）</span>
+          <span id="ibs-run-badge" class="ibs-pill warn">尚未載入本機 CSV</span>
         </div>
         <div style="padding:12px 14px;display:flex;flex-direction:column;gap:12px;">
           <div id="ibs-kpi-grid" class="ibs-kpi-grid"></div>
@@ -157,7 +192,7 @@
           <div class="ibs-box" style="overflow-x:auto;">
             <table class="data-table ibs-table" style="min-width:640px;">
               <colgroup><col style="width:14%"><col style="width:16%"><col style="width:12%"><col style="width:16%"><col style="width:22%"><col style="width:20%"></colgroup>
-              <thead><tr><th>商品</th><th>交易次數 (0.01跳單)</th><th>勝率</th><th>平均日波動 R</th><th>點差佣金 / 隔夜融資</th><th>淨損益</th></tr></thead>
+              <thead><tr><th>商品</th><th>交易次數（0.01 手不足跳過）</th><th>勝率</th><th>平均日波動 R</th><th>點差佣金 / 隔夜融資</th><th>淨損益</th></tr></thead>
               <tbody id="ibs-sym-tbody"></tbody>
             </table>
           </div>
@@ -186,6 +221,19 @@
               <colgroup><col style="width:6%"><col style="width:11%"><col style="width:14%"><col style="width:15%"><col style="width:10%"><col style="width:14%"><col style="width:14%"><col style="width:16%"></colgroup>
               <thead><tr><th>#</th><th class="l">商品</th><th class="l">進場日 (NY)</th><th class="l">出場日 (NY)</th><th>IBS</th><th>手數</th><th>成本+融資</th><th>淨損益 (R)</th></tr></thead>
               <tbody id="ibs-trade-tbody"></tbody>
+            </table>
+          </div>
+          <div class="ibs-drop">
+            <div id="ibs-recon-summary" style="font-size:12px;line-height:1.6;flex:1;min-width:260px;"></div>
+            <label class="btn btn-sm" style="cursor:pointer;">📥 匯入 EA 日誌 IBS_EA_log.csv
+              <input id="ibs-ea-input" type="file" accept=".csv,.txt" hidden>
+            </label>
+          </div>
+          <div class="ibs-box" style="overflow:auto;max-height:280px;padding-top:0;">
+            <table class="data-table ibs-table" style="min-width:700px;font-size:11.5px;">
+              <colgroup><col style="width:13%"><col style="width:13%"><col style="width:10%"><col style="width:22%"><col style="width:11%"><col style="width:11%"><col style="width:20%"></colgroup>
+              <thead><tr><th class="l">紐約日期</th><th class="l">EA 商品</th><th>EA IBS</th><th class="l">EA 動作</th><th>網頁 IBS</th><th>網頁訊號</th><th>比對</th></tr></thead>
+              <tbody id="ibs-recon-tbody"></tbody>
             </table>
           </div>
         </div>

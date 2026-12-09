@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="zh-Hant" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="FX-analysis 指數 IBS 自動化工作室：S&P 500 / 那斯達克 100 收盤弱勢均值回歸（IBS < 0.2）回測與 MT5 Pro Demo 前測介面。">
+  <title>（舊版）指數 IBS 工作室 · FX-analysis</title>
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="./replay-audit.css?v=20261206audit6">
+  <style>
+    .ibs-wrap .ibs-grid-2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;}
+    .ibs-wrap .ibs-kpi-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px;margin:0;}
+    .ibs-wrap .ibs-box{border:1px solid var(--border);border-radius:8px;padding:10px 12px;background:var(--panel-2);}
+    .ibs-wrap .ibs-table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:12px;font-variant-numeric:tabular-nums;}
+    .ibs-wrap .ibs-table th,.ibs-wrap .ibs-table td{padding:6px 8px;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:middle;}
+    .ibs-wrap .ibs-table th:first-child,.ibs-wrap .ibs-table td:first-child,
+    .ibs-wrap .ibs-table th.l,.ibs-wrap .ibs-table td.l{text-align:left;}
+    .ibs-wrap .ibs-table thead th{position:sticky;top:0;background:var(--panel-2);border-bottom:1px solid var(--border);font-weight:700;}
+    .ibs-wrap .ibs-empty td{text-align:center !important;color:var(--muted,#94a3b8);padding:14px;}
+    .ibs-wrap .ibs-pill{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700;}
+    .ibs-wrap .ibs-pill.ok{background:rgba(16,185,129,0.18);color:#10b981;}
+    .ibs-wrap .ibs-pill.warn{background:rgba(245,158,11,0.18);color:#f59e0b;}
+    .ibs-wrap .ibs-pill.bad{background:rgba(239,68,68,0.18);color:#ef4444;}
+    .ibs-wrap .ibs-list{margin:6px 0 0;padding-left:18px;font-size:12.5px;line-height:1.65;}
+    .ibs-wrap .ibs-drop{border:1px dashed var(--border);border-radius:8px;padding:10px 12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:var(--panel-2);}
+  </style>
+  <script type="module" src="./ibs-studio-prev.mjs?v=20261209prev"></script>
+</head>
+<body>
+  <div class="audit-app ibs-wrap">
+    <!-- Top Header -->
+    <header class="audit-topbar">
+      <div class="top-group">
+        <a href="./" class="btn">← 返回主頁</a>
+        <a href="./replay.html" class="btn">⇄ 結構檢視室</a>
+        <span class="divider"></span>
+        <div class="brand">
+          <span class="brand-badge" style="background:#059669;color:#fff;">IBS STUDIO</span>
+          <h1 class="brand-title">指數 IBS 自動化工作室</h1>
+        </div>
+      </div>
+      <div class="top-group">
+        <span class="ibs-pill ok">✅ 事前登記通過（Holm p = 0.0018）</span>
+        <button type="button" id="theme-btn" class="btn">☀️ 淺色</button>
+      </div>
+    </header>
+
+    <main class="audit-main">
+      <!-- 1. Locked Rules & Verified Research Benchmark -->
+      <section class="settings-card" style="border-color:rgba(16,185,129,0.55);">
+        <div class="settings-head">
+          <div class="settings-head-left" style="gap:8px;flex-wrap:wrap;">
+            <span class="brand-badge" style="background:#059669;color:#fff;">鎖定規則</span>
+            <strong style="font-size:14px;">S&amp;P 500（SPXUSD）&amp; 那斯達克 100（NASUSD）收盤弱勢均值回歸 · 只做多</strong>
+          </div>
+          <a href="./research/ibs/PREREG.md" target="_blank" class="btn btn-sm">📄 查看事前登記檔</a>
+        </div>
+        <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;">
+          <div class="ibs-grid-2">
+            <div class="ibs-box">
+              <div style="font-weight:700;font-size:12.5px;margin-bottom:4px;">策略定義（紐約時間 · 美股正規收盤）</div>
+              <ul class="ibs-list">
+                <li><strong>訊號判定</strong>：NY <code>15:54</code> 計算 <code>IBS = (C − L) / (H − L)</code>，若 <code>IBS &lt; 0.20</code>（收在當日最低 20% 區間）觸發。</li>
+                <li><strong>進場</strong>：當日 NY <code>16:00</code> 收盤價做多（台灣時間夏令 <code>04:00</code>／冬令 <code>05:00</code>，需由 MT5 EA 自動執行）。</li>
+                <li><strong>出場</strong>：次一交易日 NY <code>16:00</code> 收盤價平倉（持倉 1 交易日，固定只做多）。</li>
+              </ul>
+            </div>
+            <div class="ibs-box">
+              <div style="font-weight:700;font-size:12.5px;margin-bottom:4px;">2016–2026/11 實證基準與已知風險</div>
+              <ul class="ibs-list">
+                <li><strong>表現</strong>：956 筆（年均 88 筆）· 勝率 <strong>57.6%</strong> · 平均 <strong>+0.165</strong> 日波動（隨機做多 +0.035）· 夏普 <strong>0.84</strong>（雙倍成本 0.78），年化 12.5%，最大回撤 22.9%。</li>
+                <li><strong>MT5 Pro 實盤成本</strong>：扣點差與隔夜融資後降至約 <strong>+0.10</strong> 日波動（仍為正）。</li>
+                <li><strong>弱點警告</strong>：2018／2021／2022 虧損（空頭年會失靈）；2010–2015 較弱（+0.046、勝率 52.7%）；最大回撤需預期 <strong>25%+</strong>。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Data import and simulation controls -->
+      <section class="settings-card">
+        <div class="settings-head">
+          <div class="settings-head-left" style="gap:8px;flex-wrap:wrap;">
+            <span class="status-pill">
+              <span id="ibs-status-dot" class="status-dot"></span>
+              <span id="ibs-status-text" class="csv-status" role="status">等待匯入 SPXUSD / NASUSD M5 CSV</span>
+            </span>
+          </div>
+          <div class="top-group" style="gap:6px;flex-wrap:wrap;font-size:12px;">
+            <button type="button" class="btn btn-sm" data-ibs-capital="3000">$3,000</button>
+            <button type="button" class="btn btn-sm" data-ibs-capital="5000">$5,000</button>
+            <button type="button" class="btn btn-sm" data-ibs-capital="8000">$8,000</button>
+            <button type="button" class="btn btn-sm" data-ibs-capital="10000">$10,000</button>
+            <input id="ibs-capital" class="ctrl" type="number" min="500" step="100" value="5000" style="width:82px;text-align:center;">
+          </div>
+        </div>
+
+        <div style="padding:12px 14px;display:flex;flex-direction:column;gap:12px;">
+          <div class="ibs-drop">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:12px;">
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="ibs-sym-nas" type="checkbox" checked> NASUSD</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="ibs-sym-spx" type="checkbox" checked> SPXUSD</label>
+              <label>IBS 門檻 <input id="ibs-threshold" class="ctrl" type="number" min="0.05" max="0.50" step="0.05" value="0.20" style="width:64px;text-align:center;"></label>
+              <label>單筆日波動風險
+                <select id="ibs-risk-pct" class="ctrl" style="padding:3px 8px;">
+                  <option value="0.5">0.5%</option>
+                  <option value="1.0" selected>1.0%（研究基準）</option>
+                  <option value="1.5">1.5%</option>
+                  <option value="2.0">2.0%</option>
+                </select>
+              </label>
+              <label>成本模型
+                <select id="ibs-cost-mode" class="ctrl" style="padding:3px 8px;">
+                  <option value="pro" selected>MT5 Pro 規格（點差+佣金+融資）</option>
+                  <option value="pro_2x">MT5 Pro 點差摩擦 2×</option>
+                  <option value="research">研究基準成本</option>
+                </select>
+              </label>
+            </div>
+            <div class="top-group" style="gap:8px;">
+              <label>CSV 時區 <select id="ibs-offset" class="ctrl"><option value="us_dst">MT5 冬 UTC+2／美國夏令 +3</option><option value="2">固定 UTC+2</option><option value="3">固定 UTC+3</option><option value="0">UTC</option></select></label>
+              <label class="btn btn-sm" style="cursor:pointer;">
+                📂 匯入 SPX / NAS M5 CSV
+                <input id="ibs-file-input" type="file" accept=".csv,.txt" multiple hidden>
+              </label>
+              <button type="button" id="ibs-run-btn" class="btn btn-sm">▶ 重新計算</button>
+            </div>
+          </div>
+
+          <div id="ibs-capital-note" class="ibs-box" style="font-size:12px;line-height:1.55;"></div>
+        </div>
+      </section>
+
+      <!-- 3. KPI Summary & Equity Curve -->
+      <section class="settings-card">
+        <div class="settings-head">
+          <div class="settings-head-left">
+            <strong style="font-size:14px;">績效總覽與權益曲線</strong>
+          </div>
+          <span id="ibs-run-badge" class="ibs-pill warn">尚未載入本機 CSV（目前顯示事前登記基準摘要）</span>
+        </div>
+        <div style="padding:12px 14px;display:flex;flex-direction:column;gap:12px;">
+          <div id="ibs-kpi-grid" class="ibs-kpi-grid"></div>
+          <div class="ibs-box" style="padding:10px;">
+            <canvas id="ibs-eq-canvas" style="width:100%;height:220px;display:block;"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Instrument & Yearly Breakdown -->
+      <section class="settings-card">
+        <div class="settings-head">
+          <div class="settings-head-left">
+            <strong style="font-size:14px;">商品拆解與逐年績效（檢視空頭年與 2010–2015 穩健度）</strong>
+          </div>
+        </div>
+        <div style="padding:12px 14px;display:flex;flex-direction:column;gap:12px;">
+          <div class="ibs-box" style="overflow-x:auto;">
+            <table class="data-table ibs-table" style="min-width:640px;">
+              <colgroup><col style="width:14%"><col style="width:16%"><col style="width:12%"><col style="width:16%"><col style="width:22%"><col style="width:20%"></colgroup>
+              <thead><tr><th>商品</th><th>交易次數 (0.01跳單)</th><th>勝率</th><th>平均日波動 R</th><th>點差佣金 / 隔夜融資</th><th>淨損益</th></tr></thead>
+              <tbody id="ibs-sym-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="ibs-box" style="overflow:auto;max-height:260px;padding-top:0;">
+            <table class="data-table ibs-table" style="min-width:600px;">
+              <colgroup><col style="width:14%"><col style="width:14%"><col style="width:14%"><col style="width:18%"><col style="width:20%"><col style="width:20%"></colgroup>
+              <thead><tr><th>年份</th><th>筆數</th><th>勝率</th><th>平均日波動 R</th><th>年報酬</th><th>年度最大回撤</th></tr></thead>
+              <tbody id="ibs-year-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. Recent Trades & Pro Demo Forward Reconciliation -->
+      <section class="settings-card">
+        <div class="settings-head">
+          <div class="settings-head-left">
+            <strong style="font-size:14px;">逐筆交易與 Pro Demo 前測對帳區</strong>
+          </div>
+          <span class="ibs-pill warn">前測期建議：6–12 個月最小部位 / 紙上紀錄</span>
+        </div>
+        <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px;">
+          <div class="ibs-box" style="overflow:auto;max-height:280px;padding-top:0;">
+            <table class="data-table ibs-table" style="min-width:740px;font-size:11.5px;">
+              <colgroup><col style="width:6%"><col style="width:11%"><col style="width:14%"><col style="width:15%"><col style="width:10%"><col style="width:14%"><col style="width:14%"><col style="width:16%"></colgroup>
+              <thead><tr><th>#</th><th class="l">商品</th><th class="l">進場日 (NY)</th><th class="l">出場日 (NY)</th><th>IBS</th><th>手數</th><th>成本+融資</th><th>淨損益 (R)</th></tr></thead>
+              <tbody id="ibs-trade-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>
