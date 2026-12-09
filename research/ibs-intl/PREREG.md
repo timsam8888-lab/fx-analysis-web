@@ -33,3 +33,19 @@ HKXHKD (Hang Seng). Rows sorted and duplicate timestamps dropped.
 - NOT REPLICATED: otherwise (then the US result is treated as possibly US-specific or chance).
 Expected in advance: weaker than the US (no US option-dealer flows, different investor base); Europe's three indices are
 highly correlated, so they count as one region in interpretation.
+
+## Deviation 1 (2026-12-09, before any result was inspected)
+HistData returns empty files for ETXEUR (Euro Stoxx 50) from 2019-03 onward, so that index covers 2010-11 .. 2019-02 only.
+One GRXEUR month (2026-05) failed to download on the first pass (network); DAX was re-run with up to 3 retries per file.
+The first run (2026-12-09 ~14:30) was lost when the user's computer shut down; nothing from it was read.
+
+---
+## Results record (2026-12-09 ~17:50, appended after the run; rules above unchanged)
+Locked code verified in the page (ibs_intl.mjs a8768230, PREREG 23e4bb1f, ibs_engine.mjs 06a9d867). DAX re-run with retries (27/27 files).
+- H1 pooled 2010-2026: n 5,239 long trades, hit 53.0%, mean u -0.046 (null +0.007), p 0.97 (Holm 1); Sharpe -0.45,
+  90% CI [-0.82, -0.04]; 2x cost Sharpe -0.71; positive years 7/17.
+- H2 pooled 2016-2026: n 3,402, hit 53.3%, mean u -0.037 (null +0.025), p 0.93 (Holm 1); Sharpe -0.35, CI [-0.82, 0.16]; years 4/11.
+- By index 2010-2026 (mean u, hit): DAX -0.112 (51.6%), CAC -0.061 (52.9%), Euro Stoxx -0.097 (49.6%, to 2019-02), FTSE -0.097 (52.1%),
+  Hang Seng -0.031 (53.6%), Nikkei +0.010 (54.9%), ASX +0.034 (54.6%). Positive in 2 of 7.
+- Mean cost 0.027 u; before costs mean u -0.019. Average winning day +0.83 sigma vs losing day -0.97 sigma.
+**Verdict: NOT REPLICATED.** The US IBS result does not generalise to non-US indices; treat it as possibly US-specific or chance.
