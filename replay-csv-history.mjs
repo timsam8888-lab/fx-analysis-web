@@ -38,7 +38,7 @@ function inferOffset(rows, archive) {
   return bestOffset;
 }
 
-export function parseReplayCsv(text, { period = 'auto', offset = 'default', archive = [] } = {}) {
+export function parseReplayCsv(text, { period = 'auto', offset = 'default', archive = [], strictGrid = false } = {}) {
   const isAuto = period === 'auto';
   const expectedSeconds = isAuto ? null : CSV_PERIODS[period];
   if (!isAuto && !expectedSeconds) throw new Error('請選擇 K 線週期');
@@ -64,6 +64,7 @@ export function parseReplayCsv(text, { period = 'auto', offset = 'default', arch
       ? `${values[date]} ${values[time] || '00:00:00'}`
       : values[stamp >= 0 ? stamp : date >= 0 ? date : time >= 0 ? time : 0] || '';
     const { ts, absolute } = parseTimestamp(value);
+    if (strictGrid && Number.isInteger(ts) && ts % STEP !== 0) throw new Error('含有未對齊 M5 的時間，請匯出 M5 K 線。');
     const o = Number(values[hasHeader ? open : 1]);
     const h = Number(values[hasHeader ? high : 2]);
     const l = Number(values[hasHeader ? low : 3]);

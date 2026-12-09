@@ -23,7 +23,7 @@
     .ibs-wrap .ibs-list{margin:6px 0 0;padding-left:18px;font-size:12.5px;line-height:1.65;}
     .ibs-wrap .ibs-drop{border:1px dashed var(--border);border-radius:8px;padding:10px 12px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:var(--panel-2);}
   </style>
-  <script type="module" src="./ibs-studio.mjs?v=20261208v1"></script>
+  <script type="module" src="./ibs-studio.mjs?v=20261209ibs2"></script>
 </head>
 <body>
   <div class="audit-app ibs-wrap">
@@ -65,9 +65,9 @@
               </ul>
             </div>
             <div class="ibs-box">
-              <div style="font-weight:700;font-size:12.5px;margin-bottom:4px;">2016–2026/11 實證基準與已知風險（ECC 揭露）</div>
+              <div style="font-weight:700;font-size:12.5px;margin-bottom:4px;">2016–2026/11 實證基準與已知風險</div>
               <ul class="ibs-list">
-                <li><strong>表現</strong>：956 筆（年均 88 筆）· 勝率 <strong>57.6%</strong> · 平均 <strong>+0.165</strong> 日波動（隨機做多 +0.035）· 夏普 <strong>0.84</strong>（雙倍成本 0.78）。</li>
+                <li><strong>表現</strong>：956 筆（年均 88 筆）· 勝率 <strong>57.6%</strong> · 平均 <strong>+0.165</strong> 日波動（隨機做多 +0.035）· 夏普 <strong>0.84</strong>（雙倍成本 0.78），年化 12.5%，最大回撤 22.9%。</li>
                 <li><strong>MT5 Pro 實盤成本</strong>：扣點差與隔夜融資後降至約 <strong>+0.10</strong> 日波動（仍為正）。</li>
                 <li><strong>弱點警告</strong>：2018／2021／2022 虧損（空頭年會失靈）；2010–2015 較弱（+0.046、勝率 52.7%）；最大回撤需預期 <strong>25%+</strong>。</li>
               </ul>
@@ -76,13 +76,13 @@
         </div>
       </section>
 
-      <!-- 2. Data Import & Simulation Controls (Codex Engine Integration Area) -->
+      <!-- Data import and simulation controls -->
       <section class="settings-card">
         <div class="settings-head">
           <div class="settings-head-left" style="gap:8px;flex-wrap:wrap;">
             <span class="status-pill">
               <span id="ibs-status-dot" class="status-dot"></span>
-              <span id="ibs-status-text" class="csv-status" role="status">等待匯入 SPXUSD / NASUSD M5 CSV（或由 Codex 接上 research/ibs/ibs_engine.mjs）</span>
+              <span id="ibs-status-text" class="csv-status" role="status">等待匯入 SPXUSD / NASUSD M5 CSV</span>
             </span>
           </div>
           <div class="top-group" style="gap:6px;flex-wrap:wrap;font-size:12px;">
@@ -97,8 +97,8 @@
         <div style="padding:12px 14px;display:flex;flex-direction:column;gap:12px;">
           <div class="ibs-drop">
             <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;font-size:12px;">
-              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="ibs-sym-nas" type="checkbox" checked> NASUSD（0.01手 ≈ $2,800）</label>
-              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="ibs-sym-spx" type="checkbox" checked> SPXUSD（0.01手 ≈ $7,300）</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="ibs-sym-nas" type="checkbox" checked> NASUSD</label>
+              <label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input id="ibs-sym-spx" type="checkbox" checked> SPXUSD</label>
               <label>IBS 門檻 <input id="ibs-threshold" class="ctrl" type="number" min="0.05" max="0.50" step="0.05" value="0.20" style="width:64px;text-align:center;"></label>
               <label>單筆日波動風險
                 <select id="ibs-risk-pct" class="ctrl" style="padding:3px 8px;">
@@ -110,13 +110,14 @@
               </label>
               <label>成本模型
                 <select id="ibs-cost-mode" class="ctrl" style="padding:3px 8px;">
-                  <option value="pro" selected>MT5 Pro 實盤（點差+佣金+融資）</option>
-                  <option value="pro_2x">MT5 Pro 雙倍滑點壓測</option>
+                  <option value="pro" selected>MT5 Pro 規格（點差+佣金+融資）</option>
+                  <option value="pro_2x">MT5 Pro 點差摩擦 2×</option>
                   <option value="research">研究基準成本</option>
                 </select>
               </label>
             </div>
             <div class="top-group" style="gap:8px;">
+              <label>CSV 時區 <select id="ibs-offset" class="ctrl"><option value="us_dst">MT5 冬 UTC+2／美國夏令 +3</option><option value="2">固定 UTC+2</option><option value="3">固定 UTC+3</option><option value="0">UTC</option></select></label>
               <label class="btn btn-sm" style="cursor:pointer;">
                 📂 匯入 SPX / NAS M5 CSV
                 <input id="ibs-file-input" type="file" accept=".csv,.txt" multiple hidden>
