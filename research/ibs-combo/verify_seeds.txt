@@ -1,0 +1,4 @@
+seed 7 {"C1_trend_sma200:strict":0.2065,"C1_trend_sma200:recent":0.9612,"C1_trend_sma200:full":0.9129,"C2_vix_above_20d:strict":0.1289,"C2_vix_above_20d:recent":0.0352,"C2_vix_above_20d:full":0.0147}
+seed 99 {"C1_trend_sma200:strict":0.2112,"C1_trend_sma200:recent":0.9631,"C1_trend_sma200:full":0.9166,"C2_vix_above_20d:strict":0.1317,"C2_vix_above_20d:recent":0.0357,"C2_vix_above_20d:full":0.0155}
+C2 recent D manual 0.1525 432 520
+baseline n by sym recent [ 476, 476 ]
