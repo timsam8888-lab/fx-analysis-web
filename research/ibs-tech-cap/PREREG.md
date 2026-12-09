@@ -79,8 +79,38 @@ the local files.
 
 ## 7. Deviations (append-only)
 
-(none yet)
+None. Run in Chrome on 2026-12-09 from jsDelivr pinned to commit 2faeaca989f5; SHA-256
+prefixes of all five loaded files (PREREG.md, tech_cap.mjs, etf_engine.mjs, runner.mjs,
+pattern_engine.mjs) matched the local files before the run. Data: QQQ 6,981 bars from
+1999-03-10, SMH 6,668 from 2000-06-05, SOXX 6,389 from 2001-07-13, VGT 5,710 from
+2004-01-30, XLK 7,026 from 1999-01-04, all to 2026-12-08.
 
 ## 8. Results
 
-(pending)
+**Confirmatory, 2005-01-01..2015-12-31 (out of sample w.r.t. the selection):**
+n = 2,913 trades on 924 signal days, hit 53.2%, mean u +0.0447 (null -0.0004),
+p = 0.0106. Capped portfolio: Sharpe 0.586, 90% CI [0.116, 1.038], Sharpe at 2x cost
+0.393, annual return +12.6% (non-compounded), max drawdown -45.7%. Average gross
+exposure 1.65; the G = 2 cap bound on 57.8% of signal days (the five ETFs usually fire
+together). Halves: 2005-2010 mean u +0.0771, 2011-2015 +0.0018. Per ETF: XLK +0.107,
+QQQ +0.059, SMH +0.044, VGT +0.043, SOXX -0.021.
+
+- Tier A: p 0.0106 < 0.05 PASS; Sharpe CI excludes 0 PASS -> **Tier A passes.**
+- Tier B: 2x-cost Sharpe > 0 PASS; both halves positive PASS (second half only just);
+  max drawdown -45.7% vs limit -35% **FAIL**; 4 of 5 ETFs positive PASS.
+  -> **Tier B fails** (drawdown).
+
+**Verdict (wording fixed in §4): WEAK** — a real but small edge out of sample, with a
+drawdown beyond the pre-set tolerance and almost no edge in 2011-2015.
+
+**In-sample 2016-01-01..2026-11-30 (descriptive only; the period the ETFs were picked
+from):** n = 2,578, hit 60.4%, mean u +0.2018, Sharpe 1.261, CI [0.836, 1.701], 2x-cost
+Sharpe 1.135, annual +33.4%, max drawdown -30.9%. Per-ETF mean u reproduces the
+research/ibs-etf-screen table exactly (QQQ 0.2215, SMH 0.2125, XLK 0.1990, SOXX 0.1932,
+VGT 0.1843), a consistency check on the code. Out of sample the mean edge is about 4.5x
+smaller than in sample: most of the 2016-2026 strength is selection, not a stable effect.
+
+**QQQ alone, capped (descriptive):** 2005-2015 Sharpe 0.334, CI [-0.146, 0.828],
+p 0.135, max drawdown -22.9%; 2016-2026 Sharpe 1.118, max drawdown -10.4%. The 5-ETF
+basket out of sample beat QQQ alone, but at twice the drawdown, because the cap lets
+gross exposure reach 2x on days when all five fire.
