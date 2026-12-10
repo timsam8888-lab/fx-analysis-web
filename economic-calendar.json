@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-10T08:16:57.189Z",
+  "updatedAt": "2026-12-10T14:04:58.815Z",
   "rangeFrom": "2026-12-03T00:00:00.000Z",
   "rangeTo": "2027-01-04T23:59:59.999Z",
   "count": 73,
@@ -466,7 +466,7 @@
       "titleZh": "瑞士央行 SNB 利率決議（升／降息）",
       "previous": "0%",
       "forecast": "0%",
-      "actual": null,
+      "actual": "0%",
       "affectsMetals": true
     },
     {
@@ -496,7 +496,7 @@
       "titleZh": "美國 CPI 通膨年增率",
       "previous": "3.7%",
       "forecast": "3.7%",
-      "actual": null,
+      "actual": "3.7%",
       "affectsMetals": true
     },
     {
@@ -511,7 +511,7 @@
       "titleZh": "美國 CPI 通膨月增率",
       "previous": "0.4%",
       "forecast": "-0.1%",
-      "actual": null,
+      "actual": "-0.1%",
       "affectsMetals": true
     },
     {
@@ -526,7 +526,7 @@
       "titleZh": "美國核心 CPI 通膨年增率",
       "previous": "2.6%",
       "forecast": "2.9%",
-      "actual": null,
+      "actual": "2.9%",
       "affectsMetals": true
     },
     {
@@ -541,7 +541,7 @@
       "titleZh": "美國核心 CPI 通膨月增率",
       "previous": "0.3%",
       "forecast": "0.2%",
-      "actual": null,
+      "actual": "0.2%",
       "affectsMetals": true
     },
     {
@@ -556,7 +556,7 @@
       "titleZh": "美國初領失業救濟金人數",
       "previous": "181K",
       "forecast": "191K",
-      "actual": null,
+      "actual": "193K",
       "affectsMetals": false
     },
     {
@@ -795,7 +795,7 @@
       "titleEn": "Interest Rate",
       "titleZh": "英國央行 BoE 利率決議（升／降息）",
       "previous": "4%",
-      "forecast": null,
+      "forecast": "4%",
       "actual": null,
       "affectsMetals": true
     },
@@ -854,7 +854,7 @@
       "category": "jobs",
       "titleEn": "Initial Jobless Claims",
       "titleZh": "美國初領失業救濟金人數",
-      "previous": null,
+      "previous": "193K",
       "forecast": null,
       "actual": null,
       "affectsMetals": false
