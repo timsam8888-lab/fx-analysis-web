@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-11T08:06:28.880Z",
+  "updatedAt": "2026-12-11T13:56:43.876Z",
   "rangeFrom": "2026-12-04T00:00:00.000Z",
   "rangeTo": "2027-01-05T23:59:59.999Z",
   "count": 71,
@@ -600,7 +600,7 @@
       "titleEn": "Unemployment Rate",
       "titleZh": "英國失業率",
       "previous": "4.6%",
-      "forecast": null,
+      "forecast": "4.6%",
       "actual": null,
       "affectsMetals": false
     },
@@ -660,7 +660,7 @@
       "titleEn": "Inflation Rate YoY",
       "titleZh": "英國 CPI 通膨年增率",
       "previous": "3.6%",
-      "forecast": "3.9%",
+      "forecast": "3.7%",
       "actual": null,
       "affectsMetals": false
     },
@@ -675,7 +675,7 @@
       "titleEn": "Core Inflation Rate MoM",
       "titleZh": "英國核心 CPI 通膨月增率",
       "previous": "0.3%",
-      "forecast": null,
+      "forecast": "-0.1%",
       "actual": null,
       "affectsMetals": false
     },
@@ -690,7 +690,7 @@
       "titleEn": "S&P Global Services PMI Flash",
       "titleZh": "英國服務業 PMI 初值",
       "previous": null,
-      "forecast": null,
+      "forecast": "52.7",
       "actual": null,
       "affectsMetals": false
     },
@@ -705,7 +705,7 @@
       "titleEn": "S&P Global Manufacturing PMI Flash",
       "titleZh": "英國製造業 PMI 初值",
       "previous": null,
-      "forecast": null,
+      "forecast": "53",
       "actual": null,
       "affectsMetals": false
     },
@@ -825,7 +825,7 @@
       "titleEn": "Interest Rate Decision",
       "titleZh": "墨西哥央行 Banxico 利率決議（升／降息）",
       "previous": "6.25%",
-      "forecast": null,
+      "forecast": "6.25%",
       "actual": null,
       "affectsMetals": true
     },
@@ -870,7 +870,7 @@
       "titleEn": "Retail Sales MoM",
       "titleZh": "英國零售銷售月增率",
       "previous": "0.7%",
-      "forecast": null,
+      "forecast": "-0.3%",
       "actual": null,
       "affectsMetals": false
     },
