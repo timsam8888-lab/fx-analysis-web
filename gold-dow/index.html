@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>黃金 M5 道氏頭底確認進場檢視器（方案 A，2021–2024）</title>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+  :root{--bg:#fff;--fg:#1f2328;--mut:#656d76;--line:#d0d7de;--card:#f6f8fa;--up:#1a7f37;--dn:#cf222e;--acc:#0969da}
+  @media (prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--mut:#8d96a0;--line:#30363d;--card:#161b22;--up:#3fb950;--dn:#f85149;--acc:#4493f8}}
+  *{box-sizing:border-box;min-width:0}
+  body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;background:var(--bg);color:var(--fg);line-height:1.5}
+  header,main{max-width:1200px;margin:0 auto;padding:12px 16px}
+  h1{font-size:1.25rem;margin:4px 0 8px}
+  .note{color:var(--mut);font-size:.88rem}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}
+  select,button{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)}
+  label{font-size:.92rem}
+  #chart{height:min(62vh,560px);border:1px solid var(--line);border-radius:8px}
+  #mstat{margin:8px 0;font-size:.92rem}
+  table{border-collapse:collapse;width:100%;font-size:.86rem;font-variant-numeric:tabular-nums}
+  th,td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:right;white-space:nowrap}
+  th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+  .sig tbody tr{cursor:pointer} .sig tbody tr:hover{background:var(--card)} tr.sel{outline:2px solid var(--acc)}
+  .pos{color:var(--up)} .neg{color:var(--dn)}
+  .tblwrap{overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:8px}
+  .sig{max-height:360px}
+  details{margin:10px 0} summary{cursor:pointer;color:var(--acc)}
+  .legend span{display:inline-block;margin-right:12px}
+  .sw{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:4px}
+</style>
+</head>
+<body>
+<header>
+  <h1>黃金 XAUUSD M5：道氏「頭／底確認後才進場」（方案 A，2021–2024）</h1>
+  <div class="note">資料：EBC MT5 匯出的 M5 K 棒；時間為 MT5 伺服器時間。出場暫定固定 2R（之後換成你的出場規則）。</div>
+  <div class="tblwrap" style="margin-top:10px"><table id="stats">
+    <thead><tr><th>組別</th><th>設定</th><th>筆數</th><th>勝率</th><th>平均 R（扣成本）</th><th>隨機進場</th><th>t 值</th><th>2021–22</th><th>2023–24</th><th>停損中位數</th></tr></thead>
+    <tbody></tbody></table></div>
+  <div class="note">通過標準（事先訂好）：t ≥ 2.5，且前後兩段同為正。隨機進場＝同方向、同停損距離（以 ATR 計）、同 2R 出場，隨機挑時間點，每筆 10 次。</div>
+  <details>
+    <summary>規則是什麼？圖上的符號怎麼看？</summary>
+    <ul class="note">
+      <li><b>波段點</b>：價格從高點往回跌滿 k 倍 ATR(14)，那個高點才算一個波段高點（低點反過來）。圖上灰色小圓點＝波段點（不會重繪，在「走滿 k 倍」那根才確定）。</li>
+      <li><b>做空</b>：頭（高過前一個波段高點）→ 頸線（回檔低點）→ 較低高點 → 之後第一根<b>收紅 K 且收盤跌破頸線</b>＝確認，下一根開盤進場。在這之前價格若突破較低高點就作廢。做多完全鏡像（綠 K 收盤突破頸線）。</li>
+      <li><b>停損</b>：較低高點（做多是較高低點）外加 0.25 ATR；D 組改放在頭外 0.25 ATR。停損小於 1 ATR 不做。<b>停利</b>＝2R。</li>
+      <li><b>箭頭</b>：在確認 K 上，<span class="pos">綠＝這筆最後賺</span>，<span class="neg">紅＝停損</span>。點下方列表可以看到頭、頸線、較低高點、進場、停損、停利的線。</li>
+    </ul>
+  </details>
+  <div class="controls">
+    <label>組別 <select id="var"><option value="A">A：波段 1.5 ATR</option><option value="B" selected>B：波段 2 ATR（主規則）</option><option value="C">C：波段 2.5 ATR</option><option value="D">D：2 ATR＋停損放頭外</option></select></label>
+    <label>月份 <select id="month"></select></label>
+    <button id="prev">◀ 上個月</button><button id="next">下個月 ▶</button>
+    <label><input type="checkbox" id="showL" checked> 做多 ▲</label>
+    <label><input type="checkbox" id="showS" checked> 做空 ▼</label>
+    <label><input type="checkbox" id="showP" checked> 波段點</label>
+    <label>顯示 <select id="filt"><option value="all">全部</option><option value="win">只看賺</option><option value="loss">只看虧</option></select></label>
+  </div>
+</header>
+<main>
+  <div id="chart"></div>
+  <div class="note legend"><span><i class="sw" style="background:#d4a72c"></i>頭／底</span><span><i class="sw" style="background:#8250df"></i>頸線</span><span><i class="sw" style="background:#fb8500"></i>較低高點／較高低點</span><span><i class="sw" style="background:#0969da"></i>進場</span><span><i class="sw" style="background:#cf222e"></i>停損</span><span><i class="sw" style="background:#1a7f37"></i>停利 2R</span></div>
+  <div id="mstat"></div>
+  <div class="tblwrap sig"><table class="sig">
+    <thead><tr><th>確認時間</th><th>方向</th><th>頭／底</th><th>頸線</th><th>較低高／較高低</th><th>進場</th><th>停損</th><th>停利</th><th>停損(ATR)</th><th>結果 R</th><th>出場時間</th></tr></thead>
+    <tbody id="tb"></tbody>
+  </table></div>
+  <p class="note">R＝以停損距離為 1 的損益，已扣點差＋每手 $6 佣金。本頁只用於檢視規則，不構成投資建議。</p>
+</main>
+<script>
+const BARS = "../gold-pullback/data/M5/", BASE = "data/";
+const K = {A:15,B:20,C:25,D:20};
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const UP = css('--up'), DN = css('--dn');
+const fmt = (x,d=2) => x==null ? "—" : (x>0?"+":"") + x.toFixed(d);
+const cls = x => x==null ? "" : (x>0 ? "pos" : "neg");
+const p2 = n=>String(n).padStart(2,'0');
+const tstr = t => { const d=new Date(t*1000); return `${d.getUTCFullYear()}-${p2(d.getUTCMonth()+1)}-${p2(d.getUTCDate())} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`; };
+const ym = t => { const d=new Date(t*1000); return d.getUTCFullYear()+'-'+p2(d.getUTCMonth()+1); };
+const $ = id => document.getElementById(id);
+const chartEl = $('chart');
+const chart = LightweightCharts.createChart(chartEl, {autoSize:true,
+  layout:{background:{color:'transparent'},textColor:css('--fg')},
+  grid:{vertLines:{color:css('--line')},horzLines:{color:css('--line')}},
+  timeScale:{timeVisible:true,secondsVisible:false}, crosshair:{mode:LightweightCharts.CrosshairMode.Normal}});
+const series = chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
+const cache = {}; let SUM, bars=[], sigs=[], pivs=[], lines=[];
+const get = u => cache[u] || (cache[u] = fetch(u).then(r=>{ if(!r.ok) throw new Error(u+' '+r.status); return r.json(); }));
+
+function filtered(){
+  const L=$('showL').checked, S=$('showS').checked, f=$('filt').value;
+  return sigs.filter(e => (e.dir==='L'?L:S) && (f==='all' || (f==='win'? e.R>0 : e.R<=0)));
+}
+function render(){
+  const ev = filtered();
+  const mk = ev.map(e => ({time:e.t, position:e.dir==='L'?'belowBar':'aboveBar', shape:e.dir==='L'?'arrowUp':'arrowDown', color:e.R>0?UP:DN, size:1.4}));
+  if($('showP').checked) pivs.forEach(p => mk.push({time:p[2], position:p[0]?'aboveBar':'belowBar', shape:'circle', color:'#8c959f', size:0.5}));
+  mk.sort((a,b)=>a.time-b.time);
+  series.setMarkers(mk);
+  const tb=$('tb'); tb.innerHTML='';
+  ev.forEach(e => { const tr=document.createElement('tr');
+    tr.innerHTML = `<td>${tstr(e.t)}</td><td>${e.dir==='L'?'多 ▲':'空 ▼'}</td><td>${e.head.toFixed(2)}</td><td>${e.neck.toFixed(2)}</td><td>${e.lx.toFixed(2)}</td>`+
+      `<td>${e.entry.toFixed(2)}</td><td>${e.stop.toFixed(2)}</td><td>${e.tp.toFixed(2)}</td><td>${e.S_atr.toFixed(2)}</td><td class="${cls(e.R)}"><b>${fmt(e.R)}</b></td><td>${tstr(e.tx)}</td>`;
+    tr.onclick = () => focusEvent(e,tr); tb.appendChild(tr); });
+  const a = ev; const w = a.length ? a.filter(e=>e.R>0).length/a.length : 0, m = a.length ? a.reduce((s,e)=>s+e.R,0)/a.length : 0;
+  $('mstat').innerHTML = a.length ? `本月（目前篩選）：${a.length} 筆，賺的比例 <b>${(w*100).toFixed(1)}%</b>，平均 <span class="${cls(m)}">${fmt(m)}</span> R，合計 <span class="${cls(m)}">${fmt(m*a.length,1)}</span> R` : '本月（目前篩選）沒有訊號。';
+}
+function clearLines(){ lines.forEach(l=>series.removePriceLine(l)); lines=[]; }
+function focusEvent(e,tr){
+  document.querySelectorAll('tr.sel').forEach(x=>x.classList.remove('sel')); if(tr) tr.classList.add('sel');
+  clearLines(); const L=e.dir==='L';
+  const add=(p,c,s,t)=>lines.push(series.createPriceLine({price:p,color:c,lineWidth:2,lineStyle:s,axisLabelVisible:true,title:t}));
+  add(e.head,'#d4a72c',0,L?'底':'頭'); add(e.neck,'#8250df',2,'頸線'); add(e.lx,'#fb8500',2,L?'較高低點':'較低高點');
+  add(e.entry,'#0969da',0,'進場'); add(e.stop,'#cf222e',1,'停損'); add(e.tp,'#1a7f37',1,'停利 2R');
+  const i0 = bars.findIndex(b=>b.time>=e.th), i1 = bars.findIndex(b=>b.time>=e.tx);
+  if(i0>=0){ const to = i1>=0 ? i1 : bars.length-1; chart.timeScale().setVisibleLogicalRange({from:Math.max(0,i0-30), to:Math.min(bars.length-1, Math.max(to, i0+60)+15)}); }
+  chartEl.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+function setURL(){ try{ history.replaceState(null,'',`?v=${$('var').value}&m=${$('month').value}`); }catch(_){} }
+async function loadMonth(){
+  const v=$('var').value, m=$('month').value; $('mstat').textContent='載入中…'; clearLines(); setURL();
+  const y=m.slice(0,4), h=(+m.slice(5,7)<=6)?1:2;
+  const [B, S, P] = await Promise.all([get(`${BARS}${y}-${h}.json`), get(`${BASE}signals_${v}.json`), get(`${BASE}pivots_k${K[v]}.json`)]);
+  if(v!==$('var').value || m!==$('month').value) return;
+  bars = B.bars.filter(x=>ym(x[0])===m).map(x=>({time:x[0],open:x[1],high:x[2],low:x[3],close:x[4]}));
+  const ks=S.keys; sigs = S.rows.filter(r=>ym(r[1])===m).map(r=>Object.fromEntries(ks.map((k,i)=>[k,r[i]])));
+  pivs = P.filter(p=>ym(p[2])===m);
+  series.setData(bars); render();
+  chart.timeScale().setVisibleLogicalRange({from:Math.max(0,bars.length-400), to:bars.length-1});
+}
+function buildMonths(keep){
+  const v=$('var').value, sel=$('month'), prev=keep||sel.value; sel.innerHTML='';
+  SUM.months.forEach(m=>{ const o=document.createElement('option'); o.value=m; o.textContent=`${m}（${SUM.counts[v][m]} 筆）`; sel.appendChild(o); });
+  sel.value = SUM.months.includes(prev) ? prev : '2024-01';
+}
+(async function init(){
+  SUM = await get(BASE+'summary.json');
+  const desc = {A:'波段 1.5 ATR，停損較低高點外',B:'波段 2 ATR，停損較低高點外',C:'波段 2.5 ATR，停損較低高點外',D:'波段 2 ATR，停損頭外'};
+  $('stats').querySelector('tbody').innerHTML = ['A','B','C','D'].flatMap(v=>['ALL','L','S'].map(dd=>{ const s=SUM.stats[v][dd];
+    return `<tr${dd==='ALL'?' style="font-weight:600"':''}><td>${dd==='ALL'?v:''}</td><td>${dd==='ALL'?desc[v]:(dd==='L'?'　只算做多':'　只算做空')}</td><td>${s.n.toLocaleString()}</td><td>${(s.win*100).toFixed(1)}%</td>`+
+      `<td class="${cls(s.avgR)}">${fmt(s.avgR,3)}</td><td class="${cls(s.rand)}">${fmt(s.rand,3)}</td><td>${s.t.toFixed(2)}</td>`+
+      `<td class="${cls(s.h1)}">${fmt(s.h1,3)}</td><td class="${cls(s.h2)}">${fmt(s.h2,3)}</td><td>${s.S_atr.toFixed(2)} ATR</td></tr>`; })).join('');
+  const q=new URLSearchParams(location.search);
+  if(q.get('v') && K[q.get('v')]) $('var').value=q.get('v');
+  buildMonths(q.get('m')||'2024-01');
+  $('var').onchange=()=>{ buildMonths(); loadMonth(); };
+  $('month').onchange=loadMonth;
+  $('prev').onclick=()=>{ const s=$('month'); if(s.selectedIndex>0){ s.selectedIndex--; loadMonth(); } };
+  $('next').onclick=()=>{ const s=$('month'); if(s.selectedIndex<s.options.length-1){ s.selectedIndex++; loadMonth(); } };
+  ['showL','showS','showP','filt'].forEach(id=>$(id).onchange=render);
+  loadMonth();
+})().catch(err=>{ $('mstat').textContent='資料載入失敗：'+err.message; });
+</script>
+</body>
+</html>
