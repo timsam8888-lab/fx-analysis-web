@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>黃金 M5 頭／底人工標註工具</title>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+  :root{--bg:#fff;--fg:#1f2328;--mut:#656d76;--line:#d0d7de;--card:#f6f8fa;--top:#cf222e;--bot:#1a7f37;--acc:#0969da}
+  @media (prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--mut:#8d96a0;--line:#30363d;--card:#161b22;--top:#f85149;--bot:#3fb950;--acc:#4493f8}}
+  *{box-sizing:border-box;min-width:0}
+  body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;background:var(--bg);color:var(--fg);line-height:1.5}
+  header,main{max-width:1200px;margin:0 auto;padding:10px 14px}
+  h1{font-size:1.2rem;margin:4px 0 6px}
+  .note{color:var(--mut);font-size:.88rem}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+  select,button,input,textarea{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)}
+  button.mode{min-width:76px;font-weight:600}
+  button.mode.on{outline:3px solid var(--acc)}
+  #mTop{color:var(--top)} #mBot{color:var(--bot)}
+  #chart{height:min(62vh,560px);border:1px solid var(--line);border-radius:8px;touch-action:manipulation}
+  #status{font-size:.92rem;margin:6px 0}
+  table{border-collapse:collapse;width:100%;font-size:.88rem;font-variant-numeric:tabular-nums}
+  th,td{border-bottom:1px solid var(--line);padding:4px 6px;text-align:left;white-space:nowrap}
+  .tblwrap{overflow:auto;border:1px solid var(--line);border-radius:8px;max-height:260px}
+  .t{color:var(--top);font-weight:600} .b{color:var(--bot);font-weight:600}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{font-size:.85rem;padding:3px 8px;border-radius:999px;border:1px solid var(--line);background:var(--card);cursor:pointer}
+  .chip.done{border-color:var(--bot)} .chip.cur{outline:2px solid var(--acc)}
+  textarea{width:100%;min-height:90px;font-family:ui-monospace,monospace;font-size:.85rem}
+  details{margin:8px 0} summary{cursor:pointer;color:var(--acc)}
+</style>
+</head>
+<body>
+<header>
+  <h1>黃金 M5：頭／底人工標註</h1>
+  <div class="note">一次看一天（伺服器時間），含前一天最後 4 小時當參考。圖上不顯示任何程式標記，請只憑你自己的判斷。</div>
+  <details>
+    <summary>怎麼標？</summary>
+    <ol class="note">
+      <li>先選上面的「標頭」或「標底」，再點那根 K 棒。會自動對齊到附近 ±2 根裡最高（頭）或最低（底）的那根。</li>
+      <li>點已經標過的 K 棒，或選「刪除」再點，就會取消。標錯可以按「復原」。</li>
+      <li>只標<b>你實際會看、會拿來判斷趨勢或下單的</b>頭和底，不用每個小波都標。頭和底不一定要交替。</li>
+      <li>資料存在這台裝置的瀏覽器裡。標完按「複製標註文字」，直接貼回聊天給我就好。換裝置時，可以用最下面的「匯入」貼回去。</li>
+    </ol>
+  </details>
+  <div class="note">建議標這 12 天（6 種行情，綠框＝這天已經有標註）：</div>
+  <div class="chips" id="chips"></div>
+  <div class="row">
+    <label>日期 <input type="date" id="day" min="2021-01-04" max="2024-12-30"></label>
+    <button id="prevD">◀ 前一天</button><button id="nextD">後一天 ▶</button>
+  </div>
+  <div class="row">
+    <button class="mode on" id="mTop">▼ 標頭</button>
+    <button class="mode" id="mBot">▲ 標底</button>
+    <button class="mode" id="mDel">✕ 刪除</button>
+    <button id="undo">↶ 復原</button>
+    <label><input type="checkbox" id="snap" checked> 自動對齊</label>
+  </div>
+  <div id="status"></div>
+</header>
+<main>
+  <div id="chart"></div>
+  <div class="row">
+    <button id="copy">📋 複製標註文字（全部）</button>
+    <button id="dl">下載 JSON</button>
+    <span class="note" id="total"></span>
+  </div>
+  <div class="tblwrap"><table><thead><tr><th>時間</th><th>類型</th><th>價格</th></tr></thead><tbody id="tb"></tbody></table></div>
+  <details>
+    <summary>匯入（換裝置或還原用）</summary>
+    <textarea id="imp" placeholder="貼上之前複製的標註文字，每行像：2024-01-30 16:25 頭 2048.64"></textarea>
+    <div class="row"><button id="doImp">匯入（合併）</button><button id="clearAll">清除全部標註</button></div>
+  </details>
+  <p class="note">本頁只用於整理你的判斷，不構成投資建議。</p>
+</main>
+<script>
+const BARS="../gold-pullback/data/M5/";
+const KEY="goldLabels_v1";
+const SUGGEST=[
+  ["2024-03-05","強漲"],["2024-03-21","強漲"],
+  ["2022-09-13","下跌（CPI）"],["2022-09-26","下跌"],
+  ["2023-08-08","盤整"],["2023-08-22","盤整"],
+  ["2022-03-08","高波動"],["2022-03-16","高波動（FOMC）"],
+  ["2023-10-13","急漲"],["2023-10-27","急漲"],
+  ["2021-06-17","急跌（FOMC）"],["2021-06-29","震盪"]
+];
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const TOP=css('--top'), BOT=css('--bot');
+const p2=n=>String(n).padStart(2,'0');
+const dstr=t=>{const d=new Date(t*1000);return `${d.getUTCFullYear()}-${p2(d.getUTCMonth()+1)}-${p2(d.getUTCDate())}`;};
+const tstr=t=>{const d=new Date(t*1000);return `${dstr(t)} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;};
+const $=id=>document.getElementById(id);
+const chartEl=$('chart');
+const chart=LightweightCharts.createChart(chartEl,{autoSize:true,layout:{background:{color:'transparent'},textColor:css('--fg')},
+  grid:{vertLines:{color:css('--line')},horzLines:{color:css('--line')}},timeScale:{timeVisible:true,secondsVisible:false,rightOffset:3},
+  crosshair:{mode:LightweightCharts.CrosshairMode.Normal}});
+const series=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
+const cache={}; const get=u=>cache[u]||(cache[u]=fetch(u).then(r=>{if(!r.ok)throw new Error(u+' '+r.status);return r.json();}));
+
+let labels={}; try{ labels=JSON.parse(localStorage.getItem(KEY)||'{}')||{}; }catch(_){ labels={}; }
+const save=()=>{ try{ localStorage.setItem(KEY,JSON.stringify(labels)); }catch(_){ $('status').textContent='注意：這個瀏覽器無法儲存，請記得按「複製標註文字」。'; } };
+let mode='H', hist=[], bars=[], byTime=new Map(), dayStart=0, dayEnd=0;
+
+function setMode(m){ mode=m; [['mTop','H'],['mBot','L'],['mDel','X']].forEach(([id,v])=>$(id).classList.toggle('on',v===m)); }
+$('mTop').onclick=()=>setMode('H'); $('mBot').onclick=()=>setMode('L'); $('mDel').onclick=()=>setMode('X');
+
+function snapIdx(i,type){ if(!$('snap').checked) return i; let best=i;
+  for(let k=Math.max(0,i-2);k<=Math.min(bars.length-1,i+2);k++){ if(type==='H'? bars[k].high>bars[best].high : bars[k].low<bars[best].low) best=k; } return best; }
+function nearestLabel(i){ for(let k=Math.max(0,i-2);k<=Math.min(bars.length-1,i+2);k++){ if(labels[bars[k].time]) return k; } return -1; }
+
+chart.subscribeClick(param=>{
+  if(param.time===undefined) return;
+  const i=bars.findIndex(b=>b.time===param.time); if(i<0) return;
+  const ex=labels[bars[i].time] ? i : nearestLabel(i);
+  if(mode==='X' || (ex>=0 && labels[bars[ex].time].k===mode)){
+    if(ex>=0){ const t=bars[ex].time; hist.push({t,prev:labels[t]}); delete labels[t]; }
+  } else {
+    const j=snapIdx(i,mode), t=bars[j].time;
+    hist.push({t,prev:labels[t]});
+    labels[t]={k:mode,p:mode==='H'?bars[j].high:bars[j].low};
+  }
+  save(); render();
+});
+$('undo').onclick=()=>{ const h=hist.pop(); if(!h) return; if(h.prev) labels[h.t]=h.prev; else delete labels[h.t]; save(); render(); };
+
+function allSorted(){ return Object.entries(labels).map(([t,v])=>({t:+t,...v})).sort((a,b)=>a.t-b.t); }
+function render(){
+  const mk=[];
+  bars.forEach(b=>{ const L=labels[b.time]; if(L) mk.push({time:b.time,position:L.k==='H'?'aboveBar':'belowBar',shape:L.k==='H'?'arrowDown':'arrowUp',color:L.k==='H'?TOP:BOT,text:L.k==='H'?'頭':'底',size:1.3}); });
+  series.setMarkers(mk);
+  const today=allSorted().filter(x=>x.t>=dayStart&&x.t<dayEnd);
+  $('tb').innerHTML=today.map(x=>`<tr><td>${tstr(x.t)}</td><td class="${x.k==='H'?'t':'b'}">${x.k==='H'?'頭':'底'}</td><td>${x.p.toFixed(2)}</td></tr>`).join('');
+  const all=allSorted();
+  $('status').innerHTML=`這一天：頭 <b>${today.filter(x=>x.k==='H').length}</b>、底 <b>${today.filter(x=>x.k==='L').length}</b>`;
+  const days=new Set(all.map(x=>dstr(x.t)));
+  $('total').textContent=`全部：${all.length} 個標註，分布在 ${days.size} 天`;
+  buildChips(days);
+}
+function buildChips(days){
+  $('chips').innerHTML='';
+  SUGGEST.forEach(([d,lab])=>{ const c=document.createElement('span'); c.className='chip'+(days.has(d)?' done':'')+($('day').value===d?' cur':''); c.textContent=`${d} ${lab}`; c.onclick=()=>{ $('day').value=d; loadDay(); }; $('chips').appendChild(c); });
+}
+async function loadDay(){
+  const d=$('day').value; if(!d) return;
+  $('status').textContent='載入中…';
+  dayStart=Date.UTC(+d.slice(0,4),+d.slice(5,7)-1,+d.slice(8,10))/1000; dayEnd=dayStart+86400;
+  const files=new Set([dayStart-4*3600,dayStart,dayEnd-1].map(t=>{const x=new Date(t*1000);return `${x.getUTCFullYear()}-${x.getUTCMonth()<6?1:2}`;}));
+  const parts=await Promise.all([...files].filter(f=>+f.slice(0,4)>=2021&&+f.slice(0,4)<=2024).map(f=>get(`${BARS}${f}.json`).catch(()=>({bars:[]}))));
+  if(d!==$('day').value) return;
+  const raw=[]; parts.forEach(P=>P.bars.forEach(x=>{ if(x[0]>=dayStart-4*3600 && x[0]<dayEnd) raw.push(x); }));
+  raw.sort((a,b)=>a[0]-b[0]);
+  bars=raw.map(x=>({time:x[0],open:x[1],high:x[2],low:x[3],close:x[4]}));
+  series.setData(bars); hist=[];
+  if(!bars.some(b=>b.time>=dayStart)){ $('status').textContent='這天沒有資料（週末或假日），請換一天。'; series.setMarkers([]); $('tb').innerHTML=''; return; }
+  render();
+  const k=bars.findIndex(b=>b.time>=dayStart);
+  chart.timeScale().setVisibleLogicalRange({from:Math.max(0,k-12),to:bars.length+2});
+  try{ history.replaceState(null,'','?d='+d); }catch(_){}
+}
+function shift(n){ const d=new Date($('day').value+'T00:00:00Z'); for(let i=0;i<7;i++){ d.setUTCDate(d.getUTCDate()+n); if(d.getUTCDay()!==0&&d.getUTCDay()!==6) break; } $('day').value=d.toISOString().slice(0,10); loadDay(); }
+$('prevD').onclick=()=>shift(-1); $('nextD').onclick=()=>shift(1); $('day').onchange=loadDay;
+
+function exportText(){ const all=allSorted(); return '#gold-labels v1 共'+all.length+'個\n'+all.map(x=>`${tstr(x.t)} ${x.k==='H'?'頭':'底'} ${x.p.toFixed(2)}`).join('\n'); }
+$('copy').onclick=async()=>{ const s=exportText();
+  try{ await navigator.clipboard.writeText(s); $('status').textContent='已複製，請貼回聊天。'; }
+  catch(_){ $('imp').value=s; $('imp').closest('details').open=true; $('imp').select(); $('status').textContent='無法自動複製，文字已放在下方「匯入」框裡，請手動全選複製。'; } };
+$('dl').onclick=()=>{ const blob=new Blob([JSON.stringify(allSorted(),null,1)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='gold-labels.json'; a.click(); };
+$('doImp').onclick=()=>{ let n=0; $('imp').value.split('\n').forEach(line=>{ const m=line.match(/(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})\s+(頭|底)\s+([\d.]+)/); if(!m) return;
+    const t=Date.UTC(+m[1],+m[2]-1,+m[3],+m[4],+m[5])/1000; labels[t]={k:m[6]==='頭'?'H':'L',p:+m[7]}; n++; }); save(); render(); $('status').textContent=`已匯入 ${n} 個。`; };
+$('clearAll').onclick=()=>{ if(!Object.keys(labels).length) return; const t=prompt('確定要清除全部標註嗎？請輸入「清除」'); if(t==='清除'){ labels={}; save(); render(); } };
+
+const q=new URLSearchParams(location.search);
+$('day').value=q.get('d')||SUGGEST[0][0];
+loadDay().catch(e=>{ $('status').textContent='資料載入失敗：'+e.message; });
+window.__test={labels,addAt:(i,k)=>{ setMode(k); const t=bars[i].time; chart.subscribeClick; labels[t]={k,p:k==='H'?bars[i].high:bars[i].low}; save(); render(); },exportText,get bars(){return bars;}};
+</script>
+</body>
+</html>
