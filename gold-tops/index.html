@@ -69,6 +69,7 @@
 </main>
 <script>
 const BARS="../gold-pullback/data/M5/", BASE="data/";
+const VER='?v=20261213c';
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const TOP=css('--top'), BOT=css('--bot');
 const p2=n=>String(n).padStart(2,'0');
@@ -108,7 +109,7 @@ async function loadMonth(){
   const lv=$('lv').value, m=$('month').value; $('mstat').textContent='載入中…'; setURL();
   const y=m.slice(0,4), h=(+m.slice(5,7)<=6)?1:2;
   const lv2=$('lv2').value;
-  const [B,P,P2]=await Promise.all([get(`${BARS}${y}-${h}.json`),get(`${BASE}pivots_${lv}.json`),lv2?get(`${BASE}pivots_${lv2}.json`):Promise.resolve([])]);
+  const [B,P,P2]=await Promise.all([get(`${BARS}${y}-${h}.json`),get(`${BASE}pivots_${lv}.json`+VER),lv2?get(`${BASE}pivots_${lv2}.json`+VER):Promise.resolve([])]);
   if(lv!==$('lv').value||m!==$('month').value||lv2!==$('lv2').value) return;
   piv2=P2.filter(p=>ym(p[2])===m);
   bars=B.bars.filter(x=>ym(x[0])===m).map(x=>({time:x[0],open:x[1],high:x[2],low:x[3],close:x[4]}));
@@ -122,7 +123,7 @@ function buildMonths(keep){
   sel.value=SUM.months.includes(prev)?prev:'2024-01';
 }
 (async function(){
-  SUM=await get(BASE+'summary.json');
+  SUM=await get(BASE+'summary.json'+VER);
   const q=new URLSearchParams(location.search);
   if(q.get('lv')&&SUM.counts[q.get('lv')]) $('lv').value=q.get('lv');
   if(q.get('lv2')&&SUM.counts[q.get('lv2')]) $('lv2').value=q.get('lv2');
