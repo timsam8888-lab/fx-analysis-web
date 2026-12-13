@@ -35,7 +35,7 @@
     <tbody id="desc"></tbody></table></div>
   <div class="row">
     <label>背景顯示 <select id="m">
-      <option value="m1">① 均線</option><option value="m2">② 回歸斜率</option><option value="m3">③ 多週期一致</option><option value="m4" selected>④ 道氏結構</option></select></label>
+      <option value="m1">① 均線</option><option value="m2">② 回歸斜率</option><option value="m3">③ 多週期一致</option><option value="m4" selected>④ 道氏結構（嚴格版）</option><option value="m5">⑤ 道氏結構（舊版）</option></select></label>
     <label>跳到月份 <select id="month"></select></label>
     <button id="prev">◀</button><button id="next">▶</button>
     <label><input type="checkbox" id="showL" checked> 顯示該方法的線／擺動點</label>
@@ -45,27 +45,28 @@
   <div class="wrap">
     <div id="chart"></div>
   </div>
-  <p class="note">圖的下方有四條色帶，由上往下依序是 ①②③④，可以同時比較四種方法在同一段行情的判斷。上方的大背景只顯示目前選的那一種。<br>請你看：哪一種方法標的多頭和空頭，最接近你眼睛看到的趨勢？哪一種太晚轉、哪一種太常來回翻？</p>
+  <p class="note">圖的下方有五條色帶，由上往下依序是 ①②③④⑤（⑤ 是舊版道氏，留著對照），可以同時比較四種方法在同一段行情的判斷。上方的大背景只顯示目前選的那一種。<br>請你看：哪一種方法標的多頭和空頭，最接近你眼睛看到的趨勢？哪一種太晚轉、哪一種太常來回翻？</p>
   <p class="note">本頁只用於檢視判斷方法，不構成投資建議。</p>
 </main>
 <script>
-const NAMES={m1:'① 均線',m2:'② 回歸斜率',m3:'③ 多週期一致',m4:'④ 道氏結構'};
+const NAMES={m1:'① 均線',m2:'② 回歸斜率',m3:'③ 多週期一致',m4:'④ 道氏結構（嚴格版）',m5:'⑤ 道氏結構（舊版，對照用）'};
 const RULES={m1:'H4 收盤在 EMA50 之上，且 EMA50 比 5 根前高',
   m2:'H4 最近 60 根收盤的上漲斜率 t > 2，且收盤在 EMA60 之上；判多後要等 t < 1 才回到中性',
   m3:'H4 的 EMA20 在 EMA50 之上，且 H1 收盤在 H1 EMA50 之上',
-  m4:'H4 擺動點（左右各 2 根）最近兩個高點、兩個低點都在墊高'};
+  m4:'H4 擺動點（左右各 2 根）最近兩個高點、兩個低點都在墊高，<b>而且收盤還沒跌破最近一個擺動低點</b>。一跌破就取消多頭（回到中性），要等新的高低點重新墊高才再判多',
+  m5:'舊版：只看最近兩個高點、兩個低點有沒有墊高。直線崩跌時新的低點還沒形成，會誤判成多頭（例如 2026-11-20）'};
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const $=id=>document.getElementById(id);
 const p2=n=>String(n).padStart(2,'0');
 const chart=LightweightCharts.createChart($('chart'),{autoSize:true,layout:{background:{color:'transparent'},textColor:css('--fg')},
   grid:{vertLines:{color:css('--line')},horzLines:{color:css('--line')}},timeScale:{timeVisible:true,secondsVisible:false},
-  crosshair:{mode:LightweightCharts.CrosshairMode.Normal},rightPriceScale:{scaleMargins:{top:0.04,bottom:0.24}}});
+  crosshair:{mode:LightweightCharts.CrosshairMode.Normal},rightPriceScale:{scaleMargins:{top:0.04,bottom:0.27}}});
 function band(id,color,top,bottom){
   const sr=chart.addBaselineSeries({priceScaleId:id,baseValue:{type:'price',price:0},topFillColor1:color,topFillColor2:color,topLineColor:'rgba(0,0,0,0)',lineWidth:1,
     priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:()=>({priceRange:{minValue:0,maxValue:1}})});
   chart.priceScale(id).applyOptions({scaleMargins:{top,bottom},visible:false}); return sr; }
-const bgBull=band('bg','rgba(45,164,78,0.15)',0,0.21), bgBear=band('bgb','rgba(207,34,46,0.15)',0,0.21);
-const strips=[1,2,3,4].map(i=>{ const top=0.795+0.05*(i-1), bot=Math.max(0,1-top-0.042);
+const bgBull=band('bg','rgba(45,164,78,0.15)',0,0.235), bgBear=band('bgb','rgba(207,34,46,0.15)',0,0.235);
+const strips=[1,2,3,4,5].map(i=>{ const top=0.77+0.046*(i-1), bot=Math.max(0,1-top-0.038);
   return {gray:band('g'+i,'rgba(140,149,159,0.18)',top,bot),bull:band('u'+i,'#2da44e',top,bot),bear:band('d'+i,'#cf222e',top,bot)}; });
 const candles=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
 const l1=chart.addLineSeries({color:'#0969da',lineWidth:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
@@ -82,18 +83,18 @@ function applyMethod(){
     if(m==='m2'){ l1.setData(DATA.lines.ema60.map(x=>({time:x[0],value:x[1]}))); l1.applyOptions({title:'EMA60(H4)'}); }
     if(m==='m3'){ l1.setData(DATA.lines.ema50.map(x=>({time:x[0],value:x[1]}))); l1.applyOptions({title:'EMA50(H4)'});
                   l2.setData(DATA.lines.ema20.map(x=>({time:x[0],value:x[1]}))); l2.applyOptions({title:'EMA20(H4)'}); }
-    if(m==='m4'){ candles.setMarkers(DATA.swings.map(s=>({time:s[0],position:s[1]?'aboveBar':'belowBar',shape:'circle',color:s[1]?'#cf222e':'#2da44e',size:0.7}))); }
+    if(m==='m4'||m==='m5'){ candles.setMarkers(DATA.swings.map(s=>({time:s[0],position:s[1]?'aboveBar':'belowBar',shape:'circle',color:s[1]?'#cf222e':'#2da44e',size:0.7}))); }
   }
 }
 function ym(t){const d=new Date(t*1000);return d.getUTCFullYear()+'-'+p2(d.getUTCMonth()+1);}
 function goMonth(){ const m=$('month').value; const y=+m.slice(0,4), mo=+m.slice(5,7);
   const from=Date.UTC(y,mo-1,1)/1000, to=Date.UTC(y,mo,1)/1000;
   chart.timeScale().setVisibleRange({from,to}); try{history.replaceState(null,'',`?m=${m}&v=${$('m').value}`);}catch(_){} }
-fetch('data/nas.json?v=1').then(r=>r.json()).then(d=>{
+fetch('data/nas.json?v=2').then(r=>r.json()).then(d=>{
   DATA=d; const B=d.bars;
   candles.setData(B.map(b=>({time:b[0],open:b[1],high:b[2],low:b[3],close:b[4]})));
-  ['m1','m2','m3','m4'].forEach((m,k)=>{ const st=d.states[m]; strips[k].gray.setData(B.map(b=>({time:b[0],value:1}))); strips[k].bull.setData(pick(B,st,'+')); strips[k].bear.setData(pick(B,st,'-')); });
-  $('desc').innerHTML=['m1','m2','m3','m4'].map(m=>{const s=d.stats[m];return `<tr><td><b>${NAMES[m]}</b></td><td>${RULES[m]}</td><td>${s.bull}%／${s.bear}%／${s.neu}%</td><td>${s.flips_day} 次</td><td>${s.avg_run_h} 小時</td></tr>`;}).join('');
+  ['m1','m2','m3','m4','m5'].forEach((m,k)=>{ const st=d.states[m]; strips[k].gray.setData(B.map(b=>({time:b[0],value:1}))); strips[k].bull.setData(pick(B,st,'+')); strips[k].bear.setData(pick(B,st,'-')); });
+  $('desc').innerHTML=['m1','m2','m3','m4','m5'].map(m=>{const s=d.stats[m];return `<tr><td><b>${NAMES[m]}</b></td><td>${RULES[m]}</td><td>${s.bull}%／${s.bear}%／${s.neu}%</td><td>${s.flips_day} 次</td><td>${s.avg_run_h} 小時</td></tr>`;}).join('');
   const months=[...new Set(B.map(b=>ym(b[0])))]; $('month').innerHTML=months.map(m=>`<option>${m}</option>`).join('');
   const q=new URLSearchParams(location.search); if(q.get('v')) $('m').value=q.get('v');
   $('month').value=months.includes(q.get('m'))?q.get('m'):months[months.length-1];
