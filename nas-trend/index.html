@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NASUSD 四種趨勢判斷比較（2025–2026）</title>
+<title>NASUSD 趨勢判斷比較（H4／H1，2025–2026）</title>
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 <style>
   :root{--bg:#fff;--fg:#1f2328;--mut:#656d76;--line:#d0d7de;--card:#f6f8fa;--acc:#0969da}
@@ -28,12 +28,13 @@
 <body>
 <header>
   <h1>NASUSD：四種趨勢判斷，畫在 K 線上比較</h1>
-  <div class="note">K 線是 1 小時，2025-01 到 2026-12，時間為 MT5 伺服器時間。四種方法都用 4 小時 K 棒判斷，4 小時 K 棒收盤後，從下一根 K 棒開始套用（不偷看未來）。
+  <div class="note">K 線是 1 小時，2025-01 到 2026-12，時間為 MT5 伺服器時間。可以選用 4 小時或 1 小時 K 棒來判斷；判斷用的 K 棒收盤後，才從下一根開始套用（不偷看未來）。
     <span class="sw" style="background:#2da44e"></span>多頭 <span class="sw" style="background:#cf222e"></span>空頭 <span class="sw" style="background:#8c959f;opacity:.4"></span>中性（不交易）</div>
   <div class="tblwrap"><table>
     <thead><tr><th>方法</th><th>多頭條件（空頭為鏡像）</th><th>多／空／中性時間</th><th>每天翻轉</th><th>每段平均持續</th></tr></thead>
     <tbody id="desc"></tbody></table></div>
   <div class="row">
+    <label>判斷週期 <select id="tf"><option value="H4">4 小時（H4）</option><option value="H1">1 小時（H1）</option></select></label>
     <label>背景顯示 <select id="m">
       <option value="m1">① 均線</option><option value="m2">② 回歸斜率</option><option value="m3">③ 多週期一致</option><option value="m4" selected>④ 道氏結構（嚴格版）</option><option value="m5">⑤ 道氏結構（舊版）</option></select></label>
     <label>跳到月份 <select id="month"></select></label>
@@ -50,10 +51,10 @@
 </main>
 <script>
 const NAMES={m1:'① 均線',m2:'② 回歸斜率',m3:'③ 多週期一致',m4:'④ 道氏結構（嚴格版）',m5:'⑤ 道氏結構（舊版，對照用）'};
-const RULES={m1:'H4 收盤在 EMA50 之上，且 EMA50 比 5 根前高',
-  m2:'H4 最近 60 根收盤的上漲斜率 t > 2，且收盤在 EMA60 之上；判多後要等 t < 1 才回到中性',
-  m3:'H4 的 EMA20 在 EMA50 之上，且 H1 收盤在 H1 EMA50 之上',
-  m4:'H4 擺動點（左右各 2 根）最近兩個高點、兩個低點都在墊高，<b>而且收盤還沒跌破最近一個擺動低點</b>。一跌破就取消多頭（回到中性），要等新的高低點重新墊高才再判多',
+const RULES={m1:'收盤在 EMA50 之上，且 EMA50 比 5 根前高',
+  m2:'最近 60 根收盤的上漲斜率 t > 2，且收盤在 EMA60 之上；判多後要等 t < 1 才回到中性',
+  m3:'EMA20 在 EMA50 之上，且下一級週期（H4 用 H1、H1 用 M15）收盤在它的 EMA50 之上',
+  m4:'擺動點（左右各 2 根）最近兩個高點、兩個低點都在墊高，<b>而且收盤還沒跌破最近一個擺動低點</b>。一跌破就取消多頭（回到中性），要等新的高低點重新墊高才再判多',
   m5:'舊版：只看最近兩個高點、兩個低點有沒有墊高。直線崩跌時新的低點還沒形成，會誤判成多頭（例如 2026-11-20）'};
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const $=id=>document.getElementById(id);
@@ -74,32 +75,35 @@ const l2=chart.addLineSeries({color:'#fb8500',lineWidth:2,priceLineVisible:false
 let DATA;
 const pick=(B,st,ch)=>B.map((b,i)=>({time:b[0],value:st[i]===ch?1:0}));
 function applyMethod(){
-  const m=$('m').value, st=DATA.states[m], B=DATA.bars;
+  const m=$('m').value, T=DATA[$('tf').value], st=T.states[m], B=DATA.bars;
   bgBull.setData(pick(B,st,'+')); bgBear.setData(pick(B,st,'-'));
   const show=$('showL').checked;
   l1.setData([]); l2.setData([]); candles.setMarkers([]);
   if(show){
-    if(m==='m1'){ l1.setData(DATA.lines.ema50.map(x=>({time:x[0],value:x[1]}))); l1.applyOptions({title:'EMA50(H4)'}); }
-    if(m==='m2'){ l1.setData(DATA.lines.ema60.map(x=>({time:x[0],value:x[1]}))); l1.applyOptions({title:'EMA60(H4)'}); }
-    if(m==='m3'){ l1.setData(DATA.lines.ema50.map(x=>({time:x[0],value:x[1]}))); l1.applyOptions({title:'EMA50(H4)'});
-                  l2.setData(DATA.lines.ema20.map(x=>({time:x[0],value:x[1]}))); l2.applyOptions({title:'EMA20(H4)'}); }
-    if(m==='m4'||m==='m5'){ candles.setMarkers(DATA.swings.map(s=>({time:s[0],position:s[1]?'aboveBar':'belowBar',shape:'circle',color:s[1]?'#cf222e':'#2da44e',size:0.7}))); }
+    if(m==='m1'){ l1.setData(T.lines.ema50.map(x=>({time:x[0],value:x[1]}))); l1.applyOptions({title:'EMA50'}); }
+    if(m==='m2'){ l1.setData(T.lines.ema60.map(x=>({time:x[0],value:x[1]}))); l1.applyOptions({title:'EMA60'}); }
+    if(m==='m3'){ l1.setData(T.lines.ema50.map(x=>({time:x[0],value:x[1]}))); l1.applyOptions({title:'EMA50'});
+                  l2.setData(T.lines.ema20.map(x=>({time:x[0],value:x[1]}))); l2.applyOptions({title:'EMA20'}); }
+    if(m==='m4'||m==='m5'){ candles.setMarkers(T.swings.map(s=>({time:s[0],position:s[1]?'aboveBar':'belowBar',shape:'circle',color:s[1]?'#cf222e':'#2da44e',size:0.7}))); }
   }
 }
+function applyTF(){ const T=DATA[$('tf').value], B=DATA.bars;
+  ['m1','m2','m3','m4','m5'].forEach((m,k)=>{ const st=T.states[m]; strips[k].bull.setData(pick(B,st,'+')); strips[k].bear.setData(pick(B,st,'-')); });
+  $('desc').innerHTML=['m1','m2','m3','m4','m5'].map(m=>{const s=T.stats[m];return `<tr><td><b>${NAMES[m]}</b></td><td>${RULES[m]}</td><td>${s.bull}%／${s.bear}%／${s.neu}%</td><td>${s.flips_day} 次</td><td>${s.avg_run_h} 小時</td></tr>`;}).join('');
+  applyMethod(); }
 function ym(t){const d=new Date(t*1000);return d.getUTCFullYear()+'-'+p2(d.getUTCMonth()+1);}
 function goMonth(){ const m=$('month').value; const y=+m.slice(0,4), mo=+m.slice(5,7);
   const from=Date.UTC(y,mo-1,1)/1000, to=Date.UTC(y,mo,1)/1000;
-  chart.timeScale().setVisibleRange({from,to}); try{history.replaceState(null,'',`?m=${m}&v=${$('m').value}`);}catch(_){} }
-fetch('data/nas.json?v=2').then(r=>r.json()).then(d=>{
+  chart.timeScale().setVisibleRange({from,to}); try{history.replaceState(null,'',`?m=${m}&v=${$('m').value}&tf=${$('tf').value}`);}catch(_){} }
+fetch('data/nas2.json?v=1').then(r=>r.json()).then(d=>{
   DATA=d; const B=d.bars;
   candles.setData(B.map(b=>({time:b[0],open:b[1],high:b[2],low:b[3],close:b[4]})));
-  ['m1','m2','m3','m4','m5'].forEach((m,k)=>{ const st=d.states[m]; strips[k].gray.setData(B.map(b=>({time:b[0],value:1}))); strips[k].bull.setData(pick(B,st,'+')); strips[k].bear.setData(pick(B,st,'-')); });
-  $('desc').innerHTML=['m1','m2','m3','m4','m5'].map(m=>{const s=d.stats[m];return `<tr><td><b>${NAMES[m]}</b></td><td>${RULES[m]}</td><td>${s.bull}%／${s.bear}%／${s.neu}%</td><td>${s.flips_day} 次</td><td>${s.avg_run_h} 小時</td></tr>`;}).join('');
+  strips.forEach(x=>x.gray.setData(B.map(b=>({time:b[0],value:1}))));
   const months=[...new Set(B.map(b=>ym(b[0])))]; $('month').innerHTML=months.map(m=>`<option>${m}</option>`).join('');
-  const q=new URLSearchParams(location.search); if(q.get('v')) $('m').value=q.get('v');
+  const q=new URLSearchParams(location.search); if(q.get('v')) $('m').value=q.get('v'); if(q.get('tf')) $('tf').value=q.get('tf');
   $('month').value=months.includes(q.get('m'))?q.get('m'):months[months.length-1];
-  applyMethod(); goMonth();
-  $('m').onchange=()=>{applyMethod(); goMonth();}; $('showL').onchange=applyMethod; $('month').onchange=goMonth;
+  applyTF(); goMonth();
+  $('m').onchange=()=>{applyMethod(); goMonth();}; $('tf').onchange=()=>{applyTF(); goMonth();}; $('showL').onchange=applyMethod; $('month').onchange=goMonth;
   $('prev').onclick=()=>{const s=$('month'); if(s.selectedIndex>0){s.selectedIndex--; goMonth();}};
   $('next').onclick=()=>{const s=$('month'); if(s.selectedIndex<s.options.length-1){s.selectedIndex++; goMonth();}};
 }).catch(e=>{ document.querySelector('main').insertAdjacentHTML('afterbegin','<p>資料載入失敗：'+e.message+'</p>'); });
