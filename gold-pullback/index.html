@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>黃金回檔標記檢視器 M5／M15／M30／H1（2021–2024）</title>
+<meta name="claude:search" content="互動 K 線檢視器，逐月顯示黃金 XAUUSD 五分、十五分、三十分、一小時 K 線，並以箭頭標出每一次多頭回檔與空頭反彈開始的位置，依之後 48 根 K 棒扣成本的結果標成綠色或紅色。可切換月份、篩選方向與輸贏，點列表跳到該次回檔並畫出高點與起漲點。類似 TradingView 的回測標記圖。">
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+  :root{--bg:#fff;--fg:#1f2328;--mut:#656d76;--line:#d0d7de;--card:#f6f8fa;--up:#1a7f37;--dn:#cf222e;--acc:#0969da}
+  @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0d1117;--fg:#e6edf3;--mut:#8d96a0;--line:#30363d;--card:#161b22;--up:#3fb950;--dn:#f85149;--acc:#4493f8}}
+  :root[data-theme=dark]{--bg:#0d1117;--fg:#e6edf3;--mut:#8d96a0;--line:#30363d;--card:#161b22;--up:#3fb950;--dn:#f85149;--acc:#4493f8}
+  *{box-sizing:border-box;min-width:0}
+  .tblwrap{overflow-x:auto}
+  body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;background:var(--bg);color:var(--fg);line-height:1.5}
+  header,main{max-width:1200px;margin:0 auto;padding:12px 16px}
+  h1{font-size:1.25rem;margin:4px 0 8px}
+  .note{color:var(--mut);font-size:.88rem}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin:10px 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+  .card b{font-size:1.05rem}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:8px 0}
+  select,button{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)}
+  label{font-size:.92rem}
+  #chart{height:min(62vh,560px);border:1px solid var(--line);border-radius:8px}
+  #mstat{margin:8px 0;font-size:.92rem}
+  table{border-collapse:collapse;width:100%;font-size:.86rem;font-variant-numeric:tabular-nums}
+  th,td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:right;white-space:nowrap}
+  th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+  tbody tr{cursor:pointer} tbody tr:hover{background:var(--card)} tr.sel{outline:2px solid var(--acc)}
+  .pos{color:var(--up)} .neg{color:var(--dn)}
+  .tblwrap{max-height:360px;overflow:auto;border:1px solid var(--line);border-radius:8px;margin-top:8px}
+  details{margin:10px 0} summary{cursor:pointer;color:var(--acc)}
+</style>
+</head>
+<body>
+<header>
+  <h1>黃金 XAUUSD：每一次「多頭回檔／空頭反彈」標記（2021–2024）</h1>
+  <div class="note">資料：使用者 EBC MT5 匯出的 M5／M15／M30／H1 K 棒；時間為 MT5 伺服器時間（UTC+2／夏令 UTC+3）。箭頭位置＝「回檔開始被確認」的那根 K 棒收盤。</div>
+  <div class="cards" id="cards"></div>
+  <details>
+    <summary>這些箭頭怎麼定義？綠色紅色是什麼意思？</summary>
+    <ul class="note">
+      <li><b>多頭回檔開始（▲）</b>：高點 H 是前 20 根的新高；H 前 30 根內的最低點 L0 到 H 的漲幅 ≥ 3 倍 ATR(14)；H 右邊 2 根的高點都比 H 低（回檔開始）；這 2 根沒有跌破 L0。在第 2 根收盤時標記。</li>
+      <li><b>空頭反彈開始（▼）</b>：上面規則的鏡像。</li>
+      <li><b>顏色</b>：以標記那根收盤價為基準，48 根後的漲跌（M5＝4 小時、M15＝12 小時、M30＝1 天、H1＝2 天），扣掉當時點差＋每手 $6 佣金。<span class="pos">綠＝扣成本後有賺</span>，<span class="neg">紅＝扣成本後虧</span>。不設停損停利，只看「之後價格往哪走」。</li>
+      <li>點下方列表任何一列，圖會跳到那裡，並畫出高點 H 與起漲點 L0 兩條線。</li>
+      <li>對照：同期間「隨便挑一根 K 棒做多」48 根後平均漲幅見上方卡片。黃金 2021–24 年整體上漲，所以週期越大，隨便做多也越賺；回檔做多要<b>明顯高於</b>隨便做多（卡片裡的「超額」），才代表「等回檔」本身有優勢。</li>
+      <li>之前的統計檢定（多重比較校正後門檻 t≥2.5）：M15／M30／H1 的超額都沒有通過，最好的一組 t 約 1.8。</li>
+    </ul>
+  </details>
+  <div class="controls">
+    <label>週期 <select id="tf"><option>M5</option><option>M15</option><option>M30</option><option selected>H1</option></select></label>
+    <label>月份 <select id="month"></select></label>
+    <button id="prev">◀ 上個月</button><button id="next">下個月 ▶</button>
+    <label><input type="checkbox" id="showL" checked> 多頭回檔 ▲</label>
+    <label><input type="checkbox" id="showS"> 空頭反彈 ▼</label>
+    <label>顯示 <select id="filt"><option value="all">全部</option><option value="win">只看賺（綠）</option><option value="loss">只看虧（紅）</option></select></label>
+  </div>
+</header>
+<main>
+  <div id="chart"></div>
+  <div id="mstat"></div>
+  <div class="tblwrap"><table>
+    <thead><tr><th>時間（伺服器）</th><th>方向</th><th>H</th><th>L0</th><th id="h12">12 根後</th><th id="h24">24 根後</th><th id="h48">48 根後</th><th>成本</th><th>48 根扣成本</th></tr></thead>
+    <tbody id="tb"></tbody>
+  </table></div>
+  <p class="note">數值單位為 ATR(14)（H 那根的平均波動）。做空的數值已轉成「對做空方有利為正」。本頁只用於檢視，不構成投資建議。</p>
+</main>
+<script>
+const BASE = "data/";
+const HRS = {M5:['1 小時','2 小時','4 小時'],M15:['3 小時','6 小時','12 小時'],M30:['6 小時','12 小時','1 天'],H1:['12 小時','1 天','2 天']};
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const UP = css('--up'), DN = css('--dn');
+const fmt = (x,d=2) => x==null ? "—" : (x>0?"+":"") + x.toFixed(d);
+const cls = x => x==null ? "" : (x>0 ? "pos" : "neg");
+const tstr = t => { const d=new Date(t*1000); const p=n=>String(n).padStart(2,'0');
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth()+1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`; };
+const ym = t => { const d=new Date(t*1000); return d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0'); };
+
+const chartEl = document.getElementById('chart');
+const chart = LightweightCharts.createChart(chartEl, {
+  autoSize:true,
+  layout:{background:{color:'transparent'},textColor:css('--fg')},
+  grid:{vertLines:{color:css('--line')},horzLines:{color:css('--line')}},
+  timeScale:{timeVisible:true,secondsVisible:false},
+  crosshair:{mode:LightweightCharts.CrosshairMode.Normal}
+});
+const series = chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
+let SUM = null, cur = null, lines = [], bars = [];
+const cache = {};
+const $ = id => document.getElementById(id);
+
+async function getJSON(u){ const r = await fetch(u); if(!r.ok) throw new Error(u+" "+r.status); return r.json(); }
+async function getChunk(tf, m){ const y=m.slice(0,4), k = tf+'/'+(tf==='M5' ? y+'-'+(+m.slice(5,7)<=6?1:2) : y); if(!cache[k]) cache[k]=getJSON(BASE+k+'.json'); return cache[k]; }
+
+function filtered(){
+  if(!cur) return [];
+  const L = $('showL').checked, S = $('showS').checked, f = $('filt').value;
+  return cur.events.filter(e => (e.dir==='L'?L:S) && (f==='all' || (f==='win' ? e.net48>0 : (e.net48!=null && e.net48<=0))));
+}
+function render(){
+  const ev = filtered();
+  series.setMarkers(ev.map(e => ({
+    time:e.t, position:e.dir==='L'?'belowBar':'aboveBar', shape:e.dir==='L'?'arrowUp':'arrowDown',
+    color:e.net48==null?'#888':(e.net48>0?UP:DN), size:1
+  })));
+  const tb = $('tb'); tb.innerHTML = '';
+  ev.forEach(e => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${tstr(e.t)}</td><td>${e.dir==='L'?'多 ▲':'空 ▼'}</td><td>${e.H.toFixed(2)}</td><td>${e.L0.toFixed(2)}</td>`+
+      `<td class="${cls(e.r12)}">${fmt(e.r12)}</td><td class="${cls(e.r24)}">${fmt(e.r24)}</td><td class="${cls(e.r48)}">${fmt(e.r48)}</td>`+
+      `<td>${e.cost.toFixed(3)}</td><td class="${cls(e.net48)}"><b>${fmt(e.net48)}</b></td>`;
+    tr.onclick = () => focusEvent(e, tr);
+    tb.appendChild(tr);
+  });
+  const st = k => { const a = ev.filter(e=>e.dir===k && e.net48!=null); if(!a.length) return null;
+    const w = a.filter(e=>e.net48>0).length/a.length, m = a.reduce((s,e)=>s+e.net48,0)/a.length; return {n:a.length,w,m}; };
+  const sl = st('L'), ss = st('S');
+  $('mstat').innerHTML = (sl||ss) ? `本月（目前篩選）：` +
+    (sl?`多頭回檔 ${sl.n} 次，48 根後扣成本賺的比例 <b>${(sl.w*100).toFixed(1)}%</b>，平均 <span class="${cls(sl.m)}">${fmt(sl.m)}</span> ATR`:'') +
+    (sl&&ss?'；':'') +
+    (ss?`空頭反彈 ${ss.n} 次，賺的比例 <b>${(ss.w*100).toFixed(1)}%</b>，平均 <span class="${cls(ss.m)}">${fmt(ss.m)}</span> ATR`:'') : '本月（目前篩選）沒有符合的回檔。';
+}
+function clearLines(){ lines.forEach(l=>series.removePriceLine(l)); lines=[]; }
+function focusEvent(e, tr){
+  document.querySelectorAll('tr.sel').forEach(x=>x.classList.remove('sel')); if(tr) tr.classList.add('sel');
+  clearLines();
+  lines.push(series.createPriceLine({price:e.H,color:'#d4a72c',lineWidth:2,lineStyle:0,axisLabelVisible:true,title:e.dir==='L'?'H 高點':'L 低點'}));
+  lines.push(series.createPriceLine({price:e.L0,color:'#8250df',lineWidth:2,lineStyle:2,axisLabelVisible:true,title:e.dir==='L'?'L0 起漲點':'H0 起跌點'}));
+  const i = bars.findIndex(b=>b.time===e.t);
+  if(i>=0){ chart.timeScale().setVisibleLogicalRange({from:Math.max(0,i-80), to:Math.min(bars.length-1,i+60)}); }
+  chartEl.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+function setURL(){ try{ history.replaceState(null,'',`?tf=${$('tf').value}&m=${$('month').value}`); }catch(_){} }
+async function loadMonth(){
+  const tf = $('tf').value, m = $('month').value;
+  $('mstat').textContent = '載入中…'; clearLines(); setURL();
+  const Y = await getChunk(tf, m);
+  if(tf!==$('tf').value || m!==$('month').value) return;
+  const b = Y.bars.filter(x => ym(x[0])===m);
+  bars = b.map(x => ({time:x[0],open:x[1],high:x[2],low:x[3],close:x[4]}));
+  cur = {events: Y.events.filter(e => ym(e.t)===m)};
+  series.setData(bars);
+  render();
+  chart.timeScale().setVisibleLogicalRange({from:Math.max(0,bars.length-400), to:bars.length-1});
+}
+function buildTF(keepMonth){
+  const tf = $('tf').value, S = SUM.tfs[tf];
+  const months = Object.keys(S.months).sort(), sel = $('month');
+  const prev = keepMonth || sel.value;
+  sel.innerHTML = '';
+  months.forEach(m => { const o=document.createElement('option'); o.value=m;
+    const s=S.months[m]; o.textContent = `${m}（多 ${s.L}、空 ${s.S}）`; sel.appendChild(o); });
+  sel.value = months.includes(prev) ? prev : months[0];
+  ['h12','h24','h48'].forEach((id,k)=> $(id).textContent = `${[12,24,48][k]} 根後（${HRS[tf][k]}）`);
+  const T = S.total;
+  $('cards').innerHTML = [
+    [`${tf} 多頭回檔做多（4 年）`, T.L],[`${tf} 空頭反彈做空（4 年）`, T.S]
+  ].map(([name,t]) => { const ex = t.avg_r48 - t.base_r48; return `<div class="card">${name}<br><b>${t.n.toLocaleString()} 次</b>，48 根（${HRS[tf][2]}）後扣成本賺的比例 <b>${(t.win*100).toFixed(1)}%</b><br>
+     回檔後平均走勢（未扣成本） <b>${fmt(t.avg_r48)}</b> ATR｜同方向隨便一根 K 棒 <b>${fmt(t.base_r48)}</b> ATR<br>
+     <b>超額 <span class="${cls(ex)}">${fmt(ex)}</span> ATR</b>｜平均成本 ${t.avg_cost.toFixed(3)} ATR → 扣成本平均 <b class="${cls(t.avg_net48)}">${fmt(t.avg_net48)}</b> ATR</div>`; }).join('');
+}
+(async function init(){
+  SUM = await getJSON(BASE + 'summary.json');
+  const q = new URLSearchParams(location.search);
+  if(q.get('tf') && SUM.tfs[q.get('tf')]) $('tf').value = q.get('tf');
+  buildTF(q.get('m') || '2024-01');
+  $('tf').onchange = () => { buildTF(); loadMonth(); };
+  $('month').onchange = loadMonth;
+  $('prev').onclick = () => { const s=$('month'); if(s.selectedIndex>0){ s.selectedIndex--; loadMonth(); } };
+  $('next').onclick = () => { const s=$('month'); if(s.selectedIndex<s.options.length-1){ s.selectedIndex++; loadMonth(); } };
+  ['showL','showS','filt'].forEach(id => $(id).onchange = render);
+  loadMonth();
+})().catch(err => { $('mstat').textContent = '資料載入失敗：' + err.message; });
+</script>
+</body>
+</html>
