@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NASUSD EMA60 觀察（M5／M15）</title>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+  :root{--bg:#fff;--fg:#1f2328;--mut:#656d76;--line:#d0d7de;--card:#f6f8fa;--acc:#0969da}
+  @media (prefers-color-scheme:dark){:root{--bg:#0d1117;--fg:#e6edf3;--mut:#8d96a0;--line:#30363d;--card:#161b22;--acc:#4493f8}}
+  *{box-sizing:border-box;min-width:0}
+  body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif;background:var(--bg);color:var(--fg);line-height:1.5}
+  header,main{max-width:1200px;margin:0 auto;padding:10px 14px}
+  h1{font-size:1.2rem;margin:4px 0 6px}
+  .note{color:var(--mut);font-size:.88rem}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+  select,button{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)}
+  button.on{outline:2px solid var(--acc)}
+  #chart{height:min(72vh,660px);border:1px solid var(--line);border-radius:8px}
+  #info{font-size:.9rem;margin:6px 0;font-variant-numeric:tabular-nums;min-height:1.5em}
+  .sw{display:inline-block;width:18px;height:3px;vertical-align:middle;margin:0 4px 0 10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>NASUSD：K 線＋EMA60</h1>
+  <div class="note">資料：EBC MT5 匯出，2024-01～2026-12，時間為 MT5 伺服器時間。EMA60＝最近 60 根收盤的指數移動平均，從 2024 年第一根開始連續計算。
+    <span class="sw" style="background:#fb8500"></span>本週期 EMA60 <span class="sw" style="background:#8250df"></span>M15 的 EMA60（在 M5 圖上可疊加）</div>
+  <div class="row">
+    <button id="tM5" class="on">5 分（M5）</button><button id="tM15">15 分（M15）</button>
+    <label>月份 <select id="month"></select></label>
+    <button id="prev">◀</button><button id="next">▶</button>
+  </div>
+  <div class="row">
+    <span class="note">顯示範圍：</span>
+    <button data-d="1">1 天</button><button data-d="3">3 天</button><button data-d="7">1 週</button><button data-d="0">整月</button>
+    <label id="ovl"><input type="checkbox" id="showM15"> 疊加 M15 的 EMA60</label>
+  </div>
+  <div id="info">在圖上移動（手機長按拖曳）可以看每根 K 棒和 EMA60 的數值。</div>
+</header>
+<main>
+  <div id="chart"></div>
+  <p class="note">可以用手指或滑鼠縮放、拖曳。本頁只用於觀察，不構成投資建議。</p>
+</main>
+<script>
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const $=id=>document.getElementById(id);
+const p2=n=>String(n).padStart(2,'0');
+const tstr=t=>{const d=new Date(t*1000);return `${d.getUTCFullYear()}-${p2(d.getUTCMonth()+1)}-${p2(d.getUTCDate())} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`;};
+const chart=LightweightCharts.createChart($('chart'),{autoSize:true,layout:{background:{color:'transparent'},textColor:css('--fg')},
+  grid:{vertLines:{color:css('--line')},horzLines:{color:css('--line')}},timeScale:{timeVisible:true,secondsVisible:false,rightOffset:5},
+  crosshair:{mode:LightweightCharts.CrosshairMode.Normal}});
+const candles=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
+const ema=chart.addLineSeries({color:'#fb8500',lineWidth:2,priceLineVisible:false,lastValueVisible:true,title:'EMA60',crosshairMarkerVisible:false});
+const ema15=chart.addLineSeries({color:'#8250df',lineWidth:2,lineStyle:2,priceLineVisible:false,lastValueVisible:false,title:'M15 EMA60',crosshairMarkerVisible:false});
+const cache={}; const get=u=>cache[u]||(cache[u]=fetch(u).then(r=>{if(!r.ok)throw new Error(u+' '+r.status);return r.json();}));
+let SUM, tf='M5', rows=[], span=1;
+function setTF(x){ tf=x; $('tM5').classList.toggle('on',x==='M5'); $('tM15').classList.toggle('on',x==='M15'); $('ovl').style.display=x==='M5'?'':'none'; buildMonths(); load(); }
+function buildMonths(){ const sel=$('month'), prev=sel.value; const ms=Object.keys(SUM[tf]).sort();
+  sel.innerHTML=ms.map(m=>`<option>${m}</option>`).join(''); sel.value=ms.includes(prev)?prev:ms[ms.length-1]; }
+function setSpan(d){ span=d; document.querySelectorAll('button[data-d]').forEach(b=>b.classList.toggle('on',+b.dataset.d===d)); zoom(); }
+function zoom(){ if(!rows.length) return; const n=rows.length;
+  if(span===0){ chart.timeScale().fitContent(); return; }
+  const per={M5:288,M15:96}[tf]*span; chart.timeScale().setVisibleLogicalRange({from:Math.max(0,n-per),to:n+3}); }
+async function load(){
+  const m=$('month').value; $('info').textContent='載入中…';
+  const R=await get(`data/${tf}/${m}.json`); if(m!==$('month').value) return;
+  rows=R;
+  candles.setData(R.map(r=>({time:r[0],open:r[1],high:r[2],low:r[3],close:r[4]})));
+  ema.setData(R.map(r=>({time:r[0],value:r[5]})));
+  if(tf==='M5' && $('showM15').checked){ const Q=await get(`data/M15/${m}.json`); ema15.setData(Q.map(r=>({time:r[0]+900-300,value:r[5]}))); } else ema15.setData([]);
+  zoom(); $('info').textContent='在圖上移動（手機長按拖曳）可以看每根 K 棒和 EMA60 的數值。';
+  try{history.replaceState(null,'',`?tf=${tf}&m=${m}`);}catch(_){}
+}
+chart.subscribeCrosshairMove(p=>{ if(!p.time) return; const c=p.seriesData.get(candles), e=p.seriesData.get(ema); if(!c) return;
+  const d=e? (c.close-e.value):null;
+  $('info').innerHTML=`${tstr(p.time)}　開 ${c.open.toFixed(1)}　高 ${c.high.toFixed(1)}　低 ${c.low.toFixed(1)}　收 <b>${c.close.toFixed(1)}</b>　EMA60 <b style="color:#fb8500">${e?e.value.toFixed(1):'—'}</b>`+(d!==null?`　收盤離 EMA60 <b>${d>0?'+':''}${d.toFixed(1)}</b>`:''); });
+$('tM5').onclick=()=>setTF('M5'); $('tM15').onclick=()=>setTF('M15');
+$('month').onchange=load; $('showM15').onchange=load;
+$('prev').onclick=()=>{const s=$('month'); if(s.selectedIndex>0){s.selectedIndex--; load();}};
+$('next').onclick=()=>{const s=$('month'); if(s.selectedIndex<s.options.length-1){s.selectedIndex++; load();}};
+document.querySelectorAll('button[data-d]').forEach(b=>b.onclick=()=>setSpan(+b.dataset.d));
+get('data/summary.json').then(s=>{ SUM=s; const q=new URLSearchParams(location.search);
+  tf=q.get('tf')==='M15'?'M15':'M5'; $('tM5').classList.toggle('on',tf==='M5'); $('tM15').classList.toggle('on',tf==='M15'); $('ovl').style.display=tf==='M5'?'':'none';
+  buildMonths(); if(q.get('m')&&SUM[tf][q.get('m')]) $('month').value=q.get('m');
+  setSpan(1); load(); }).catch(e=>{$('info').textContent='資料載入失敗：'+e.message;});
+</script>
+</body>
+</html>
