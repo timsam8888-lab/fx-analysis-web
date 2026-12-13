@@ -38,6 +38,7 @@
       <li>一個高點要等價格從它往下跌滿「嚴格度 × H1 ATR」，才算一個<b class="t">頭</b>；低點往上漲滿同樣距離，才算一個<b class="b">底</b>。頭和底一定交替出現。</li>
       <li>勾「確認時間」會在程式<b>真正知道</b>這是頭／底的那根 K 上加一個小點。頭標在最高點，但程式要到小點那根才看得出來，這段延遲就是即時交易時的代價。</li>
       <li>參考：之前的版本（M5 ATR × 2）平均每天約 29 個點。</li>
+      <li><b>疊加小級別</b>：用橘色虛線和小點再畫一層比較細的轉折。大級別（灰線、頭／底）看主趨勢，小級別看趨勢是不是已經在轉，就像道氏理論的主要趨勢和次要趨勢。</li>
     </ul>
   </details>
   <div class="controls">
@@ -48,7 +49,10 @@
       <option value="150">很嚴格：1.5 × H1 ATR（約 6 個）</option>
       <option value="m30_100">M30 尺：1.0 × M30 ATR（約 23 個）</option>
       <option value="m30_125">M30 尺：1.25 × M30 ATR（約 15 個）</option>
-      <option value="m30_150">M30 尺：1.5 × M30 ATR（約 10 個）</option></select></label>
+      <option value="m30_150">M30 尺：1.5 × M30 ATR（約 10 個）</option>
+      <option value="m15_150">M15 尺：1.5 × M15 ATR（約 20 個）</option>
+      <option value="m15_200">M15 尺：2.0 × M15 ATR（約 11 個）</option></select></label>
+    <label>疊加小級別 <select id="lv2"><option value="">不疊加</option><option value="m15_150">M15 × 1.5</option><option value="m15_200">M15 × 2.0</option><option value="m30_100">M30 × 1.0</option></select></label>
     <label>月份 <select id="month"></select></label>
     <button id="prev">◀ 上個月</button><button id="next">下個月 ▶</button>
     <label><input type="checkbox" id="showC"> 確認時間</label>
@@ -75,14 +79,18 @@ const chartEl=$('chart');
 const chart=LightweightCharts.createChart(chartEl,{autoSize:true,layout:{background:{color:'transparent'},textColor:css('--fg')},
   grid:{vertLines:{color:css('--line')},horzLines:{color:css('--line')}},timeScale:{timeVisible:true,secondsVisible:false},crosshair:{mode:LightweightCharts.CrosshairMode.Normal}});
 const series=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
-const zz=chart.addLineSeries({color:'#8c959f',lineWidth:1,lineStyle:0,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+const zz=chart.addLineSeries({color:'#8c959f',lineWidth:2,lineStyle:0,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+const zz2=chart.addLineSeries({color:'#fb8500',lineWidth:1,lineStyle:2,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
+let piv2=[];
 const cache={}; let SUM, bars=[], piv=[];
 const get=u=>cache[u]||(cache[u]=fetch(u).then(r=>{if(!r.ok)throw new Error(u+' '+r.status);return r.json();}));
 function render(){
   const mk=[];
   piv.forEach(p=>mk.push({time:p[2],position:p[0]?'aboveBar':'belowBar',shape:p[0]?'arrowDown':'arrowUp',color:p[0]?TOP:BOT,text:p[0]?'頭':'底',size:1}));
   if($('showC').checked) piv.forEach(p=>mk.push({time:p[3],position:p[0]?'aboveBar':'belowBar',shape:'circle',color:'#8c959f',size:0.4}));
+  piv2.forEach(p=>mk.push({time:p[2],position:p[0]?'aboveBar':'belowBar',shape:'circle',color:'#fb8500',size:0.5}));
   mk.sort((a,b)=>a.time-b.time); series.setMarkers(mk);
+  zz2.setData(piv2.map(p=>({time:p[2],value:p[1]})));
   zz.setData($('showLine').checked ? piv.map(p=>({time:p[2],value:p[1]})) : []);
   const tb=$('tb'); tb.innerHTML='';
   piv.forEach((p,i)=>{ const tr=document.createElement('tr'); const prev=i>0?piv[i-1]:null;
@@ -95,12 +103,14 @@ function render(){
   const days=new Set(bars.map(b=>tstr(b.time).slice(0,10))).size;
   $('mstat').innerHTML=`本月：頭 ${piv.filter(p=>p[0]).length} 個、底 ${piv.filter(p=>!p[0]).length} 個，平均每個交易日 ${(piv.length/Math.max(1,days)).toFixed(1)} 個。`;
 }
-function setURL(){try{history.replaceState(null,'',`?lv=${$('lv').value}&m=${$('month').value}`);}catch(_){}}
+function setURL(){try{history.replaceState(null,'',`?lv=${$('lv').value}&m=${$('month').value}`+($('lv2').value?`&lv2=${$('lv2').value}`:''));}catch(_){}}
 async function loadMonth(){
   const lv=$('lv').value, m=$('month').value; $('mstat').textContent='載入中…'; setURL();
   const y=m.slice(0,4), h=(+m.slice(5,7)<=6)?1:2;
-  const [B,P]=await Promise.all([get(`${BARS}${y}-${h}.json`),get(`${BASE}pivots_${lv}.json`)]);
-  if(lv!==$('lv').value||m!==$('month').value) return;
+  const lv2=$('lv2').value;
+  const [B,P,P2]=await Promise.all([get(`${BARS}${y}-${h}.json`),get(`${BASE}pivots_${lv}.json`),lv2?get(`${BASE}pivots_${lv2}.json`):Promise.resolve([])]);
+  if(lv!==$('lv').value||m!==$('month').value||lv2!==$('lv2').value) return;
+  piv2=P2.filter(p=>ym(p[2])===m);
   bars=B.bars.filter(x=>ym(x[0])===m).map(x=>({time:x[0],open:x[1],high:x[2],low:x[3],close:x[4]}));
   piv=P.filter(p=>ym(p[2])===m);
   series.setData(bars); render();
@@ -115,6 +125,8 @@ function buildMonths(keep){
   SUM=await get(BASE+'summary.json');
   const q=new URLSearchParams(location.search);
   if(q.get('lv')&&SUM.counts[q.get('lv')]) $('lv').value=q.get('lv');
+  if(q.get('lv2')&&SUM.counts[q.get('lv2')]) $('lv2').value=q.get('lv2');
+  $('lv2').onchange=loadMonth;
   buildMonths(q.get('m')||'2024-01');
   $('lv').onchange=()=>{buildMonths();loadMonth();};
   $('month').onchange=loadMonth;
