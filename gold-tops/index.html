@@ -45,7 +45,10 @@
       <option value="075">寬鬆：0.75 × H1 ATR（每天約 22 個）</option>
       <option value="100">中等：1.0 × H1 ATR（約 13 個）</option>
       <option value="125" selected>嚴格：1.25 × H1 ATR（約 8 個）</option>
-      <option value="150">很嚴格：1.5 × H1 ATR（約 6 個）</option></select></label>
+      <option value="150">很嚴格：1.5 × H1 ATR（約 6 個）</option>
+      <option value="m30_100">M30 尺：1.0 × M30 ATR（約 23 個）</option>
+      <option value="m30_125">M30 尺：1.25 × M30 ATR（約 15 個）</option>
+      <option value="m30_150">M30 尺：1.5 × M30 ATR（約 10 個）</option></select></label>
     <label>月份 <select id="month"></select></label>
     <button id="prev">◀ 上個月</button><button id="next">下個月 ▶</button>
     <label><input type="checkbox" id="showC"> 確認時間</label>
@@ -56,7 +59,7 @@
   <div id="chart"></div>
   <div id="mstat"></div>
   <div class="tblwrap"><table>
-    <thead><tr><th>時間（伺服器）</th><th>類型</th><th>價格</th><th>和前一個轉折差</th><th>當時 H1 ATR</th><th>程式確認時間</th><th>延遲</th></tr></thead>
+    <thead><tr><th>時間（伺服器）</th><th>類型</th><th>價格</th><th>和前一個轉折差</th><th>當時的尺（ATR）</th><th>程式確認時間</th><th>延遲</th></tr></thead>
     <tbody id="tb"></tbody></table></div>
   <p class="note">本頁只用於檢視規則，不構成投資建議。</p>
 </main>
