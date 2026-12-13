@@ -38,21 +38,25 @@
       <li>一個高點要等價格從它往下跌滿「嚴格度 × H1 ATR」，才算一個<b class="t">頭</b>；低點往上漲滿同樣距離，才算一個<b class="b">底</b>。頭和底一定交替出現。</li>
       <li>勾「確認時間」會在程式<b>真正知道</b>這是頭／底的那根 K 上加一個小點。頭標在最高點，但程式要到小點那根才看得出來，這段延遲就是即時交易時的代價。</li>
       <li>參考：之前的版本（M5 ATR × 2）平均每天約 29 個點。</li>
+      <li><b>穩定尺（推薦）</b>：用「過去 5 天 M15 K 棒高低差的中位數」當尺。一般 ATR 遇到新聞急漲急跌後會暴增好幾個小時，門檻跟著變大，後面明顯的頭底就漏標；中位數不受單次暴衝影響。</li>
       <li><b>疊加小級別</b>：用橘色虛線和小點再畫一層比較細的轉折。大級別（灰線、頭／底）看主趨勢，小級別看趨勢是不是已經在轉，就像道氏理論的主要趨勢和次要趨勢。</li>
     </ul>
   </details>
   <div class="controls">
     <label>嚴格度 <select id="lv">
+      <option value="med_200">穩定尺：2.0 × M15 中位數（約 16 個）</option>
+      <option value="med_250" selected>穩定尺：2.5 × M15 中位數（約 11 個）</option>
+      <option value="med_300">穩定尺：3.0 × M15 中位數（約 8 個）</option>
       <option value="075">寬鬆：0.75 × H1 ATR（每天約 22 個）</option>
       <option value="100">中等：1.0 × H1 ATR（約 13 個）</option>
-      <option value="125" selected>嚴格：1.25 × H1 ATR（約 8 個）</option>
+      <option value="125">嚴格：1.25 × H1 ATR（約 8 個）</option>
       <option value="150">很嚴格：1.5 × H1 ATR（約 6 個）</option>
       <option value="m30_100">M30 尺：1.0 × M30 ATR（約 23 個）</option>
       <option value="m30_125">M30 尺：1.25 × M30 ATR（約 15 個）</option>
       <option value="m30_150">M30 尺：1.5 × M30 ATR（約 10 個）</option>
       <option value="m15_150">M15 尺：1.5 × M15 ATR（約 20 個）</option>
       <option value="m15_200">M15 尺：2.0 × M15 ATR（約 11 個）</option></select></label>
-    <label>疊加小級別 <select id="lv2"><option value="">不疊加</option><option value="m15_150">M15 × 1.5</option><option value="m15_200">M15 × 2.0</option><option value="m30_100">M30 × 1.0</option></select></label>
+    <label>疊加小級別 <select id="lv2"><option value="">不疊加</option><option value="med_200">穩定尺 × 2.0</option><option value="m15_150">M15 × 1.5</option><option value="m15_200">M15 × 2.0</option><option value="m30_100">M30 × 1.0</option></select></label>
     <label>月份 <select id="month"></select></label>
     <button id="prev">◀ 上個月</button><button id="next">下個月 ▶</button>
     <label><input type="checkbox" id="showC"> 確認時間</label>
@@ -69,7 +73,7 @@
 </main>
 <script>
 const BARS="../gold-pullback/data/M5/", BASE="data/";
-const VER='?v=20261213c';
+const VER='?v=20261213d';
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const TOP=css('--top'), BOT=css('--bot');
 const p2=n=>String(n).padStart(2,'0');
