@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NASUSD EMA60 觀察（M5／M15）</title>
+<title>NASUSD 均線觀察（M5／M15：EMA9／20／60／200、VWAP）</title>
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
 <style>
   :root{--bg:#fff;--fg:#1f2328;--mut:#656d76;--line:#d0d7de;--card:#f6f8fa;--acc:#0969da}
@@ -13,36 +13,57 @@
   header,main{max-width:1200px;margin:0 auto;padding:10px 14px}
   h1{font-size:1.2rem;margin:4px 0 6px}
   .note{color:var(--mut);font-size:.88rem}
-  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+  .row{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:8px 0}
   select,button{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg)}
   button.on{outline:2px solid var(--acc)}
-  #chart{height:min(72vh,660px);border:1px solid var(--line);border-radius:8px}
-  #info{font-size:.9rem;margin:6px 0;font-variant-numeric:tabular-nums;min-height:1.5em}
-  .sw{display:inline-block;width:18px;height:3px;vertical-align:middle;margin:0 4px 0 10px}
+  label.ln{display:inline-flex;align-items:center;gap:4px;font-size:.95rem;white-space:nowrap}
+  .sw{display:inline-block;width:18px;height:3px;border-radius:2px}
+  .sw.dash{background:repeating-linear-gradient(90deg,currentColor 0 4px,transparent 4px 7px)!important;height:3px}
+  #chart{height:min(70vh,640px);border:1px solid var(--line);border-radius:8px}
+  #info{font-size:.88rem;margin:6px 0;font-variant-numeric:tabular-nums;min-height:3em}
+  details{margin:6px 0} summary{cursor:pointer;color:var(--acc)}
 </style>
 </head>
 <body>
 <header>
-  <h1>NASUSD：K 線＋EMA60</h1>
-  <div class="note">資料：EBC MT5 匯出，2024-01～2026-12，時間為 MT5 伺服器時間。EMA60＝最近 60 根收盤的指數移動平均，從 2024 年第一根開始連續計算。
-    <span class="sw" style="background:#fb8500"></span>本週期 EMA60 <span class="sw" style="background:#8250df"></span>M15 的 EMA60（在 M5 圖上可疊加）</div>
+  <h1>NASUSD：K 線＋均線（可勾選）</h1>
+  <div class="note">資料：EBC MT5 匯出，2024-01～2026-12，時間為 MT5 伺服器時間（＝紐約時間＋7 小時）。</div>
   <div class="row">
     <button id="tM5" class="on">5 分（M5）</button><button id="tM15">15 分（M15）</button>
     <label>月份 <select id="month"></select></label>
     <button id="prev">◀</button><button id="next">▶</button>
   </div>
+  <div class="row" id="lines"></div>
   <div class="row">
     <span class="note">顯示範圍：</span>
     <button data-d="1">1 天</button><button data-d="3">3 天</button><button data-d="7">1 週</button><button data-d="0">整月</button>
-    <label id="ovl"><input type="checkbox" id="showM15"> 疊加 M15 的 EMA60</label>
   </div>
-  <div id="info">在圖上移動（手機長按拖曳）可以看每根 K 棒和 EMA60 的數值。</div>
+  <details>
+    <summary>這些線是什麼？</summary>
+    <ul class="note">
+      <li><b>EMA9／EMA20</b>：日內短線交易者最常畫在 5 分圖上的兩條，類似台股日線的 5 日、20 日線。</li>
+      <li><b>EMA60</b>：你自己的重要線。5 分圖約 5 小時，15 分圖約 15 小時。</li>
+      <li><b>EMA200</b>：看當天或近幾天的大方向。5 分圖約 17 小時，15 分圖約 2 天。</li>
+      <li><b>VWAP（近似）</b>：美股日內最重要的線，每天美股開盤（伺服器時間 16:30＝紐約 9:30）重新起算，畫到收盤（23:00）。MT5 的指數 CFD 沒有真實成交量，這裡用 tick 數代替，所以是近似值。</li>
+      <li><b>M15 的 EMA60</b>：只在 5 分圖可勾，用灰色虛線把 15 分的 EMA60 疊在 5 分圖上。</li>
+      <li>均線都從前一個月接著算，數值和你在 MT5 上畫的一樣（2024-01 是資料的第一個月，月初幾天的 EMA200 還沒完全穩定）。</li>
+    </ul>
+  </details>
+  <div id="info">在圖上移動（手機長按拖曳）可以看每根 K 棒和各條線的數值。</div>
 </header>
 <main>
   <div id="chart"></div>
   <p class="note">可以用手指或滑鼠縮放、拖曳。本頁只用於觀察，不構成投資建議。</p>
 </main>
 <script>
+const LINES=[
+  {id:'e9',  name:'EMA9',  color:'#2da44e', on:false, len:9},
+  {id:'e20', name:'EMA20', color:'#0969da', on:false, len:20},
+  {id:'e60', name:'EMA60', color:'#fb8500', on:true,  len:60},
+  {id:'e200',name:'EMA200',color:'#8250df', on:false, len:200},
+  {id:'vwap',name:'VWAP（近似）',color:'#bf3989', on:false, dash:true},
+  {id:'m15', name:'M15 的 EMA60',color:'#6e7781', on:false, dash:true, m5only:true},
+];
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const $=id=>document.getElementById(id);
 const p2=n=>String(n).padStart(2,'0');
@@ -51,39 +72,61 @@ const chart=LightweightCharts.createChart($('chart'),{autoSize:true,layout:{back
   grid:{vertLines:{color:css('--line')},horzLines:{color:css('--line')}},timeScale:{timeVisible:true,secondsVisible:false,rightOffset:5},
   crosshair:{mode:LightweightCharts.CrosshairMode.Normal}});
 const candles=chart.addCandlestickSeries({upColor:'#26a69a',downColor:'#ef5350',borderVisible:false,wickUpColor:'#26a69a',wickDownColor:'#ef5350'});
-const ema=chart.addLineSeries({color:'#fb8500',lineWidth:2,priceLineVisible:false,lastValueVisible:true,title:'EMA60',crosshairMarkerVisible:false});
-const ema15=chart.addLineSeries({color:'#8250df',lineWidth:2,lineStyle:2,priceLineVisible:false,lastValueVisible:false,title:'M15 EMA60',crosshairMarkerVisible:false});
+LINES.forEach(L=>{ L.series=chart.addLineSeries({color:L.color,lineWidth:2,lineStyle:L.dash?2:0,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,title:''});
+  const lab=document.createElement('label'); lab.className='ln'; lab.id='lab_'+L.id;
+  lab.innerHTML=`<input type="checkbox" id="cb_${L.id}" ${L.on?'checked':''}><span class="sw${L.dash?' dash':''}" style="background:${L.color};color:${L.color}"></span>${L.name}`;
+  $('lines').appendChild(lab); });
 const cache={}; const get=u=>cache[u]||(cache[u]=fetch(u).then(r=>{if(!r.ok)throw new Error(u+' '+r.status);return r.json();}));
-let SUM, tf='M5', rows=[], span=1;
-function setTF(x){ tf=x; $('tM5').classList.toggle('on',x==='M5'); $('tM15').classList.toggle('on',x==='M15'); $('ovl').style.display=x==='M5'?'':'none'; buildMonths(); load(); }
-function buildMonths(){ const sel=$('month'), prev=sel.value; const ms=Object.keys(SUM[tf]).sort();
-  sel.innerHTML=ms.map(m=>`<option>${m}</option>`).join(''); sel.value=ms.includes(prev)?prev:ms[ms.length-1]; }
+let SUM, tf='M5', span=1, cur=[], vals={};
+function emaOf(rows,n){ const k=2/(n+1); const out=new Array(rows.length); let e=rows.length?rows[0][4]:0; for(let i=0;i<rows.length;i++){ e = i===0? rows[0][4] : rows[i][4]*k + e*(1-k); out[i]=e; } return out; }
+function vwapOf(rows){ const out=new Array(rows.length).fill(null); let pv=0,v=0,day=null;
+  for(let i=0;i<rows.length;i++){ const t=rows[i][0], d=new Date(t*1000), hm=d.getUTCHours()*60+d.getUTCMinutes(), dk=Math.floor(t/86400);
+    if(hm<990||hm>=1380){ continue; }           // 16:30–23:00 server time = US cash session
+    if(dk!==day){ day=dk; pv=0; v=0; }
+    const w=Math.max(1,rows[i][5]), tp=(rows[i][2]+rows[i][3]+rows[i][4])/3; pv+=tp*w; v+=w; out[i]=pv/v; }
+  return out; }
+function months(){ return Object.keys(SUM[tf]).sort(); }
+function prevMonth(m){ const ms=Object.keys(SUM[tf]).sort(); const i=ms.indexOf(m); return i>0?ms[i-1]:null; }
+async function withPrev(t,m){ const ms=Object.keys(SUM[t]).sort(); const i=ms.indexOf(m);
+  const parts=await Promise.all([i>0?get(`data/${t}/${ms[i-1]}.json?v=2`):Promise.resolve([]), get(`data/${t}/${m}.json?v=2`)]);
+  return {all:parts[0].concat(parts[1]), start:parts[0].length}; }
+function setTF(x){ tf=x; $('tM5').classList.toggle('on',x==='M5'); $('tM15').classList.toggle('on',x==='M15'); $('lab_m15').style.display=x==='M5'?'':'none'; buildMonths(); load(); }
+function buildMonths(){ const sel=$('month'), prev=sel.value; const ms=months(); sel.innerHTML=ms.map(m=>`<option>${m}</option>`).join(''); sel.value=ms.includes(prev)?prev:ms[ms.length-1]; }
 function setSpan(d){ span=d; document.querySelectorAll('button[data-d]').forEach(b=>b.classList.toggle('on',+b.dataset.d===d)); zoom(); }
-function zoom(){ if(!rows.length) return; const n=rows.length;
-  if(span===0){ chart.timeScale().fitContent(); return; }
+function zoom(){ if(!cur.length) return; const n=cur.length; if(span===0){ chart.timeScale().fitContent(); return; }
   const per={M5:288,M15:96}[tf]*span; chart.timeScale().setVisibleLogicalRange({from:Math.max(0,n-per),to:n+3}); }
+function draw(){ LINES.forEach(L=>{ const on=$('cb_'+L.id).checked && !(L.m5only&&tf!=='M5'); L.series.setData(on&&vals[L.id]?vals[L.id]:[]); }); }
 async function load(){
   const m=$('month').value; $('info').textContent='載入中…';
-  const R=await get(`data/${tf}/${m}.json`); if(m!==$('month').value) return;
-  rows=R;
-  candles.setData(R.map(r=>({time:r[0],open:r[1],high:r[2],low:r[3],close:r[4]})));
-  ema.setData(R.map(r=>({time:r[0],value:r[5]})));
-  if(tf==='M5' && $('showM15').checked){ const Q=await get(`data/M15/${m}.json`); ema15.setData(Q.map(r=>({time:r[0]+900-300,value:r[5]}))); } else ema15.setData([]);
-  zoom(); $('info').textContent='在圖上移動（手機長按拖曳）可以看每根 K 棒和 EMA60 的數值。';
+  const {all,start}=await withPrev(tf,m); if(m!==$('month').value) return;
+  cur=all.slice(start);
+  candles.setData(cur.map(r=>({time:r[0],open:r[1],high:r[2],low:r[3],close:r[4]})));
+  vals={};
+  LINES.forEach(L=>{ if(L.len){ const e=emaOf(all,L.len); vals[L.id]=cur.map((r,i)=>({time:r[0],value:e[start+i]})); } });
+  const vw=vwapOf(all); let lastV=null;
+  vals.vwap=cur.map((r,i)=>{ const v=vw[start+i]; if(v==null){ return {time:r[0],value:(lastV??r[4]),color:'rgba(0,0,0,0)'}; } const first=(i===0||vw[start+i-1]==null); lastV=v; return first?{time:r[0],value:v,color:'rgba(0,0,0,0)'}:{time:r[0],value:v}; });
+  if(tf==='M5'){ const q=await withPrev('M15',m); const e=emaOf(q.all,60); const mp=new Map(); q.all.forEach((r,i)=>mp.set(r[0]+600,e[i]));
+    // M15 bar starting t is known at t+15m; draw it on the M5 bar starting t+10m (the last M5 bar inside it)
+    let last=null; vals.m15=cur.map(r=>{ if(mp.has(r[0])) last=mp.get(r[0]); return last==null?{time:r[0]}:{time:r[0],value:last}; }); }
+  draw(); zoom();
+  $('info').textContent='在圖上移動（手機長按拖曳）可以看每根 K 棒和各條線的數值。';
   try{history.replaceState(null,'',`?tf=${tf}&m=${m}`);}catch(_){}
 }
-chart.subscribeCrosshairMove(p=>{ if(!p.time) return; const c=p.seriesData.get(candles), e=p.seriesData.get(ema); if(!c) return;
-  const d=e? (c.close-e.value):null;
-  $('info').innerHTML=`${tstr(p.time)}　開 ${c.open.toFixed(1)}　高 ${c.high.toFixed(1)}　低 ${c.low.toFixed(1)}　收 <b>${c.close.toFixed(1)}</b>　EMA60 <b style="color:#fb8500">${e?e.value.toFixed(1):'—'}</b>`+(d!==null?`　收盤離 EMA60 <b>${d>0?'+':''}${d.toFixed(1)}</b>`:''); });
+chart.subscribeCrosshairMove(p=>{ if(!p.time) return; const c=p.seriesData.get(candles); if(!c) return;
+  let s=`${tstr(p.time)}　收 <b>${c.close.toFixed(1)}</b>`;
+  LINES.forEach(L=>{ const v=p.seriesData.get(L.series); if(v&&v.value!==undefined&&!(L.id==='vwap'&&vals.vwap&&(vals.vwap.find(x=>x.time===p.time)||{}).color)) s+=`　<span style="color:${L.color}">${L.name} <b>${v.value.toFixed(1)}</b>（${(c.close-v.value>0?'+':'')+(c.close-v.value).toFixed(1)}）</span>`; });
+  $('info').innerHTML=s; });
 $('tM5').onclick=()=>setTF('M5'); $('tM15').onclick=()=>setTF('M15');
-$('month').onchange=load; $('showM15').onchange=load;
+$('month').onchange=load;
 $('prev').onclick=()=>{const s=$('month'); if(s.selectedIndex>0){s.selectedIndex--; load();}};
 $('next').onclick=()=>{const s=$('month'); if(s.selectedIndex<s.options.length-1){s.selectedIndex++; load();}};
+LINES.forEach(L=>$('cb_'+L.id).onchange=draw);
 document.querySelectorAll('button[data-d]').forEach(b=>b.onclick=()=>setSpan(+b.dataset.d));
-get('data/summary.json').then(s=>{ SUM=s; const q=new URLSearchParams(location.search);
-  tf=q.get('tf')==='M15'?'M15':'M5'; $('tM5').classList.toggle('on',tf==='M5'); $('tM15').classList.toggle('on',tf==='M15'); $('ovl').style.display=tf==='M5'?'':'none';
+get('data/summary.json?v=2').then(s=>{ SUM=s; const q=new URLSearchParams(location.search);
+  tf=q.get('tf')==='M15'?'M15':'M5'; $('tM5').classList.toggle('on',tf==='M5'); $('tM15').classList.toggle('on',tf==='M15'); $('lab_m15').style.display=tf==='M5'?'':'none';
   buildMonths(); if(q.get('m')&&SUM[tf][q.get('m')]) $('month').value=q.get('m');
   setSpan(1); load(); }).catch(e=>{$('info').textContent='資料載入失敗：'+e.message;});
+window.__vals=()=>vals;
 </script>
 </body>
 </html>
