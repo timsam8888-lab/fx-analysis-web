@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-14T01:58:36.233Z",
+  "updatedAt": "2026-12-14T08:43:23.493Z",
   "rangeFrom": "2026-12-07T00:00:00.000Z",
   "rangeTo": "2027-01-08T23:59:59.999Z",
   "count": 76,
@@ -256,7 +256,7 @@
       "titleZh": "日本短觀大型製造業景氣指數",
       "previous": "24",
       "forecast": "26",
-      "actual": null,
+      "actual": "27",
       "affectsMetals": false
     },
     {
@@ -270,7 +270,7 @@
       "titleEn": "Inflation Rate YoY",
       "titleZh": "加拿大 CPI 通膨年增率",
       "previous": "3.1%",
-      "forecast": null,
+      "forecast": "2.6%",
       "actual": null,
       "affectsMetals": false
     },
@@ -315,7 +315,7 @@
       "titleEn": "PPI MoM",
       "titleZh": "美國 PPI 生產者物價月增率",
       "previous": "0.3%",
-      "forecast": "-0.1%",
+      "forecast": "-0.2%",
       "actual": null,
       "affectsMetals": true
     },
@@ -390,7 +390,7 @@
       "titleEn": "S&P Global Services PMI Flash",
       "titleZh": "英國服務業 PMI 初值",
       "previous": null,
-      "forecast": "52.7",
+      "forecast": "53",
       "actual": null,
       "affectsMetals": false
     },
@@ -405,7 +405,7 @@
       "titleEn": "S&P Global Manufacturing PMI Flash",
       "titleZh": "英國製造業 PMI 初值",
       "previous": null,
-      "forecast": "53",
+      "forecast": "52.9",
       "actual": null,
       "affectsMetals": false
     },
@@ -420,7 +420,7 @@
       "titleEn": "Retail Sales MoM",
       "titleZh": "美國零售銷售月增率",
       "previous": "0.2%",
-      "forecast": null,
+      "forecast": "0%",
       "actual": null,
       "affectsMetals": true
     },
@@ -435,7 +435,7 @@
       "titleEn": "Retail Sales Ex Autos MoM",
       "titleZh": "美國核心零售銷售月增率",
       "previous": "0.6%",
-      "forecast": null,
+      "forecast": "-0.1%",
       "actual": null,
       "affectsMetals": false
     },
@@ -495,7 +495,7 @@
       "titleEn": "Interest Rate",
       "titleZh": "英國央行 BoE 利率決議（升／降息）",
       "previous": "4%",
-      "forecast": "4%",
+      "forecast": "4.25%",
       "actual": null,
       "affectsMetals": true
     },
@@ -555,7 +555,7 @@
       "titleEn": "Housing Starts",
       "titleZh": "美國新屋開工數",
       "previous": "1.309M",
-      "forecast": null,
+      "forecast": "1.253M",
       "actual": null,
       "affectsMetals": false
     },
@@ -570,7 +570,7 @@
       "titleEn": "Building Permits Prel",
       "titleZh": "美國營建許可數",
       "previous": "1.295M",
-      "forecast": null,
+      "forecast": "1.315M",
       "actual": null,
       "affectsMetals": false
     },
@@ -585,7 +585,7 @@
       "titleEn": "Initial Jobless Claims",
       "titleZh": "美國初領失業救濟金人數",
       "previous": "193K",
-      "forecast": null,
+      "forecast": "194K",
       "actual": null,
       "affectsMetals": false
     },
@@ -720,7 +720,7 @@
       "titleEn": "Retail Sales MoM",
       "titleZh": "加拿大零售銷售月增率",
       "previous": "0.8%",
-      "forecast": null,
+      "forecast": "-1.5%",
       "actual": null,
       "affectsMetals": false
     },
@@ -735,7 +735,7 @@
       "titleEn": "Retail Sales Ex Autos MoM",
       "titleZh": "加拿大核心零售銷售月增率",
       "previous": "1%",
-      "forecast": null,
+      "forecast": "-0.9%",
       "actual": null,
       "affectsMetals": false
     },
@@ -795,7 +795,7 @@
       "titleEn": "PCE Price Index MoM",
       "titleZh": "美國 PCE 物價指數月增率",
       "previous": "0.3%",
-      "forecast": null,
+      "forecast": "0%",
       "actual": null,
       "affectsMetals": false
     },
