@@ -1,7 +1,7 @@
 {
-  "updatedAt": "2026-12-14T19:40:17.669Z",
-  "rangeFrom": "2026-12-07T00:00:00.000Z",
-  "rangeTo": "2027-01-08T23:59:59.999Z",
+  "updatedAt": "2026-12-15T01:57:23.574Z",
+  "rangeFrom": "2026-12-08T00:00:00.000Z",
+  "rangeTo": "2027-01-09T23:59:59.999Z",
   "count": 76,
   "events": [
     {
@@ -465,7 +465,7 @@
       "titleEn": "Employment Change",
       "titleZh": "澳洲就業人數變化",
       "previous": "-43.5K",
-      "forecast": "20.5K",
+      "forecast": "23.0K",
       "actual": null,
       "affectsMetals": false
     },
