@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-15T08:13:27.950Z",
+  "updatedAt": "2026-12-15T13:56:55.805Z",
   "rangeFrom": "2026-12-08T00:00:00.000Z",
   "rangeTo": "2027-01-09T23:59:59.999Z",
   "count": 76,
@@ -314,9 +314,9 @@
       "category": "cpi",
       "titleEn": "PPI MoM",
       "titleZh": "美國 PPI 生產者物價月增率",
-      "previous": "0.3%",
+      "previous": "0.1%",
       "forecast": "-0.2%",
-      "actual": null,
+      "actual": "-0.1%",
       "affectsMetals": true
     },
     {
@@ -329,9 +329,9 @@
       "category": "cpi",
       "titleEn": "Core PPI MoM",
       "titleZh": "美國核心 PPI 生產者物價月增率",
-      "previous": "0.3%",
+      "previous": "0%",
       "forecast": "0.2%",
-      "actual": null,
+      "actual": "0.4%",
       "affectsMetals": false
     },
     {
