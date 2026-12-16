@@ -1,39 +1,9 @@
 {
-  "updatedAt": "2026-12-15T19:42:44.365Z",
-  "rangeFrom": "2026-12-08T00:00:00.000Z",
-  "rangeTo": "2027-01-09T23:59:59.999Z",
-  "count": 76,
+  "updatedAt": "2026-12-16T01:26:17.693Z",
+  "rangeFrom": "2026-12-09T00:00:00.000Z",
+  "rangeTo": "2027-01-10T23:59:59.999Z",
+  "count": 74,
   "events": [
-    {
-      "id": "tv-1001669568502",
-      "timeUtc": "2026-12-08T00:30:00.000Z",
-      "timestamp": 1796689800,
-      "currency": "AUD",
-      "country": "AU",
-      "impact": "medium",
-      "category": "macro",
-      "titleEn": "NAB Business Confidence",
-      "titleZh": "澳洲 NAB 商業信心指數",
-      "previous": "-15",
-      "forecast": null,
-      "actual": "-19",
-      "affectsMetals": false
-    },
-    {
-      "id": "tv-1001651160701",
-      "timeUtc": "2026-12-08T03:30:00.000Z",
-      "timestamp": 1796700600,
-      "currency": "AUD",
-      "country": "AU",
-      "impact": "high",
-      "category": "rate",
-      "titleEn": "RBA Interest Rate Decision",
-      "titleZh": "澳洲央行 RBA 利率決議（升／降息）",
-      "previous": "4.85%",
-      "forecast": "4.85%",
-      "actual": "4.85%",
-      "affectsMetals": true
-    },
     {
       "id": "tv-1001658962501",
       "timeUtc": "2026-12-09T01:00:00.000Z",
@@ -346,7 +316,7 @@
       "titleZh": "日本貿易收支帳",
       "previous": "¥-480.7B",
       "forecast": "¥-602.1B",
-      "actual": null,
+      "actual": "¥-1217B",
       "affectsMetals": false
     },
     {
