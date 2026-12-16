@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-16T07:14:11.732Z",
+  "updatedAt": "2026-12-16T13:11:19.214Z",
   "rangeFrom": "2026-12-09T00:00:00.000Z",
   "rangeTo": "2027-01-10T23:59:59.999Z",
   "count": 74,
@@ -360,7 +360,7 @@
       "titleEn": "S&P Global Services PMI Flash",
       "titleZh": "英國服務業 PMI 初值",
       "previous": null,
-      "forecast": "53",
+      "forecast": "52.9",
       "actual": null,
       "affectsMetals": false
     },
@@ -375,7 +375,7 @@
       "titleEn": "S&P Global Manufacturing PMI Flash",
       "titleZh": "英國製造業 PMI 初值",
       "previous": null,
-      "forecast": "52.9",
+      "forecast": "52.8",
       "actual": null,
       "affectsMetals": false
     },
@@ -525,7 +525,7 @@
       "titleEn": "Housing Starts",
       "titleZh": "美國新屋開工數",
       "previous": "1.309M",
-      "forecast": "1.253M",
+      "forecast": "1.254M",
       "actual": null,
       "affectsMetals": false
     },
@@ -540,7 +540,7 @@
       "titleEn": "Building Permits Prel",
       "titleZh": "美國營建許可數",
       "previous": "1.295M",
-      "forecast": "1.315M",
+      "forecast": "1.31M",
       "actual": null,
       "affectsMetals": false
     },
@@ -555,7 +555,7 @@
       "titleEn": "Initial Jobless Claims",
       "titleZh": "美國初領失業救濟金人數",
       "previous": "193K",
-      "forecast": "194K",
+      "forecast": "195K",
       "actual": null,
       "affectsMetals": false
     },
@@ -675,7 +675,7 @@
       "titleEn": "Retail Sales MoM",
       "titleZh": "英國零售銷售月增率",
       "previous": "0.7%",
-      "forecast": "-0.3%",
+      "forecast": "-0.2%",
       "actual": null,
       "affectsMetals": false
     },
@@ -720,7 +720,7 @@
       "titleEn": "GDP Growth Rate QoQ Final",
       "titleZh": "美國 GDP 季增率",
       "previous": "2.2%",
-      "forecast": null,
+      "forecast": "4.3%",
       "actual": null,
       "affectsMetals": true
     },
@@ -765,7 +765,7 @@
       "titleEn": "PCE Price Index MoM",
       "titleZh": "美國 PCE 物價指數月增率",
       "previous": "0.3%",
-      "forecast": "0%",
+      "forecast": "0.1%",
       "actual": null,
       "affectsMetals": false
     },
@@ -810,7 +810,7 @@
       "titleEn": "Durable Goods Orders MoM",
       "titleZh": "美國耐久財訂單月增率",
       "previous": "0.2%",
-      "forecast": null,
+      "forecast": "-0.3%",
       "actual": null,
       "affectsMetals": false
     },
