@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-16T13:11:19.214Z",
+  "updatedAt": "2026-12-16T18:57:29.843Z",
   "rangeFrom": "2026-12-09T00:00:00.000Z",
   "rangeTo": "2027-01-10T23:59:59.999Z",
   "count": 74,
@@ -389,9 +389,9 @@
       "category": "macro",
       "titleEn": "Retail Sales MoM",
       "titleZh": "美國零售銷售月增率",
-      "previous": "0.2%",
+      "previous": "0.3%",
       "forecast": "0%",
-      "actual": null,
+      "actual": "0%",
       "affectsMetals": true
     },
     {
@@ -406,7 +406,7 @@
       "titleZh": "美國核心零售銷售月增率",
       "previous": "0.6%",
       "forecast": "-0.1%",
-      "actual": null,
+      "actual": "0%",
       "affectsMetals": false
     },
     {
@@ -435,7 +435,7 @@
       "titleEn": "Employment Change",
       "titleZh": "澳洲就業人數變化",
       "previous": "-43.5K",
-      "forecast": "23.0K",
+      "forecast": "21.5K",
       "actual": null,
       "affectsMetals": false
     },
@@ -845,9 +845,9 @@
       "affectsMetals": false
     },
     {
-      "id": "tv-1001690799304",
-      "timeUtc": "2027-01-04T15:00:00.000Z",
-      "timestamp": 1799074800,
+      "id": "tv-1001701202004",
+      "timeUtc": "2027-01-05T15:00:00.000Z",
+      "timestamp": 1799161200,
       "currency": "USD",
       "country": "US",
       "impact": "high",
@@ -950,21 +950,6 @@
       "affectsMetals": false
     },
     {
-      "id": "tv-1001700605803",
-      "timeUtc": "2027-01-06T15:00:00.000Z",
-      "timestamp": 1799247600,
-      "currency": "USD",
-      "country": "US",
-      "impact": "high",
-      "category": "pmi",
-      "titleEn": "ISM Services PMI",
-      "titleZh": "美國 ISM 服務業 PMI",
-      "previous": "55.8",
-      "forecast": null,
-      "actual": null,
-      "affectsMetals": true
-    },
-    {
       "id": "tv-1001673176004",
       "timeUtc": "2027-01-07T12:00:00.000Z",
       "timestamp": 1799323200,
@@ -1008,6 +993,21 @@
       "forecast": null,
       "actual": null,
       "affectsMetals": false
+    },
+    {
+      "id": "tv-1001701199203",
+      "timeUtc": "2027-01-07T15:00:00.000Z",
+      "timestamp": 1799334000,
+      "currency": "USD",
+      "country": "US",
+      "impact": "high",
+      "category": "pmi",
+      "titleEn": "ISM Services PMI",
+      "titleZh": "美國 ISM 服務業 PMI",
+      "previous": "55.8",
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": true
     },
     {
       "id": "tv-1001700406002",
