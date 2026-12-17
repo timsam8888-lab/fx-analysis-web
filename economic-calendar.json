@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-17T07:14:57.648Z",
+  "updatedAt": "2026-12-17T13:06:58.278Z",
   "rangeFrom": "2026-12-10T00:00:00.000Z",
   "rangeTo": "2027-01-11T23:59:59.999Z",
   "count": 69,
@@ -376,7 +376,7 @@
       "titleZh": "英國央行 BoE 利率決議（升／降息）",
       "previous": "4%",
       "forecast": "4.25%",
-      "actual": null,
+      "actual": "4%",
       "affectsMetals": true
     },
     {
