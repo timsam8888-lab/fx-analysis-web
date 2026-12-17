@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-17T13:06:58.278Z",
+  "updatedAt": "2026-12-17T18:58:17.474Z",
   "rangeFrom": "2026-12-10T00:00:00.000Z",
   "rangeTo": "2027-01-11T23:59:59.999Z",
   "count": 69,
@@ -419,9 +419,9 @@
       "category": "rate",
       "titleEn": "ECB Interest Rate Decision",
       "titleZh": "歐洲央行 ECB 利率決議（升／降息）",
-      "previous": null,
+      "previous": "2.65%",
       "forecast": "2.9%",
-      "actual": null,
+      "actual": "2.9%",
       "affectsMetals": true
     },
     {
@@ -434,9 +434,9 @@
       "category": "macro",
       "titleEn": "Housing Starts",
       "titleZh": "美國新屋開工數",
-      "previous": "1.309M",
+      "previous": "1.282M",
       "forecast": "1.254M",
-      "actual": null,
+      "actual": "1.191M",
       "affectsMetals": false
     },
     {
@@ -451,7 +451,7 @@
       "titleZh": "美國營建許可數",
       "previous": "1.295M",
       "forecast": "1.31M",
-      "actual": null,
+      "actual": "1.191M",
       "affectsMetals": false
     },
     {
@@ -464,9 +464,9 @@
       "category": "jobs",
       "titleEn": "Initial Jobless Claims",
       "titleZh": "美國初領失業救濟金人數",
-      "previous": "193K",
+      "previous": "195K",
       "forecast": "195K",
-      "actual": null,
+      "actual": "181K",
       "affectsMetals": false
     },
     {
@@ -734,7 +734,7 @@
       "category": "jobs",
       "titleEn": "Initial Jobless Claims",
       "titleZh": "美國初領失業救濟金人數",
-      "previous": null,
+      "previous": "181K",
       "forecast": null,
       "actual": null,
       "affectsMetals": false
