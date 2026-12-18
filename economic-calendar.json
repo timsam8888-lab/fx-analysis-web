@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-18T01:13:00.857Z",
+  "updatedAt": "2026-12-18T07:19:10.512Z",
   "rangeFrom": "2026-12-11T00:00:00.000Z",
   "rangeTo": "2027-01-12T23:59:59.999Z",
   "count": 64,
@@ -434,15 +434,15 @@
       "category": "rate",
       "titleEn": "Interest Rate",
       "titleZh": "日本央行 BoJ 利率決議（升／降息）",
-      "previous": null,
+      "previous": "1.25%",
       "forecast": "1.5%",
-      "actual": null,
+      "actual": "1.5%",
       "affectsMetals": true
     },
     {
-      "id": "ff-1797564600-JPY-MonetaryPolicySt",
-      "timeUtc": "2026-12-18T03:30:00.000Z",
-      "timestamp": 1797564600,
+      "id": "ff-1797562380-JPY-MonetaryPolicySt",
+      "timeUtc": "2026-12-18T02:53:00.000Z",
+      "timestamp": 1797562380,
       "currency": "JPY",
       "country": "JP",
       "impact": "high",
@@ -455,9 +455,9 @@
       "affectsMetals": false
     },
     {
-      "id": "ff-1797564600-JPY-BOJPolicyRate",
-      "timeUtc": "2026-12-18T03:30:00.000Z",
-      "timestamp": 1797564600,
+      "id": "ff-1797562380-JPY-BOJPolicyRate",
+      "timeUtc": "2026-12-18T02:53:00.000Z",
+      "timestamp": 1797562380,
       "currency": "JPY",
       "country": "JP",
       "impact": "high",
@@ -494,9 +494,9 @@
       "category": "macro",
       "titleEn": "Retail Sales MoM",
       "titleZh": "英國零售銷售月增率",
-      "previous": "0.7%",
+      "previous": "0.6%",
       "forecast": "-0.2%",
-      "actual": null,
+      "actual": "0.3%",
       "affectsMetals": false
     },
     {
