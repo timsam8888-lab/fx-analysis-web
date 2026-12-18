@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-18T13:07:51.382Z",
+  "updatedAt": "2026-12-18T19:00:21.631Z",
   "rangeFrom": "2026-12-11T00:00:00.000Z",
   "rangeTo": "2027-01-12T23:59:59.999Z",
   "count": 64,
@@ -509,9 +509,9 @@
       "category": "macro",
       "titleEn": "Retail Sales MoM",
       "titleZh": "加拿大零售銷售月增率",
-      "previous": "0.8%",
+      "previous": "0.7%",
       "forecast": "-1.5%",
-      "actual": null,
+      "actual": "-1%",
       "affectsMetals": false
     },
     {
@@ -524,9 +524,9 @@
       "category": "macro",
       "titleEn": "Retail Sales Ex Autos MoM",
       "titleZh": "加拿大核心零售銷售月增率",
-      "previous": "1%",
+      "previous": "0.9%",
       "forecast": "-0.9%",
-      "actual": null,
+      "actual": "-0.4%",
       "affectsMetals": false
     },
     {
@@ -570,7 +570,7 @@
       "titleEn": "Personal Spending MoM",
       "titleZh": "美國個人支出月增率",
       "previous": "0.3%",
-      "forecast": null,
+      "forecast": "0.3%",
       "actual": null,
       "affectsMetals": false
     },
@@ -600,7 +600,7 @@
       "titleEn": "PCE Price Index YoY",
       "titleZh": "美國 PCE 物價指數年增率",
       "previous": "3.8%",
-      "forecast": null,
+      "forecast": "3.7%",
       "actual": null,
       "affectsMetals": false
     },
@@ -615,7 +615,7 @@
       "titleEn": "Personal Income MoM",
       "titleZh": "美國個人所得月增率",
       "previous": "0.7%",
-      "forecast": null,
+      "forecast": "0.3%",
       "actual": null,
       "affectsMetals": false
     },
@@ -630,14 +630,14 @@
       "titleEn": "Durable Goods Orders MoM",
       "titleZh": "美國耐久財訂單月增率",
       "previous": "0.2%",
-      "forecast": "-0.3%",
+      "forecast": "-0.4%",
       "actual": null,
       "affectsMetals": false
     },
     {
-      "id": "tv-1001695589202",
-      "timeUtc": "2026-12-24T13:30:00.000Z",
-      "timestamp": 1798119000,
+      "id": "tv-1001701411702",
+      "timeUtc": "2026-12-23T13:30:00.000Z",
+      "timestamp": 1798032600,
       "currency": "USD",
       "country": "US",
       "impact": "medium",
@@ -675,7 +675,7 @@
       "titleEn": "ISM Manufacturing PMI",
       "titleZh": "美國 ISM 製造業 PMI",
       "previous": "55.4",
-      "forecast": null,
+      "forecast": "55.1",
       "actual": null,
       "affectsMetals": true
     },
@@ -750,7 +750,7 @@
       "titleEn": "Inflation Rate YoY Flash",
       "titleZh": "歐元區 CPI 通膨年增率初值",
       "previous": "3.7%",
-      "forecast": null,
+      "forecast": "3.7%",
       "actual": null,
       "affectsMetals": false
     },
