@@ -1,39 +1,9 @@
 {
-  "updatedAt": "2026-12-18T19:00:21.631Z",
-  "rangeFrom": "2026-12-11T00:00:00.000Z",
-  "rangeTo": "2027-01-12T23:59:59.999Z",
-  "count": 64,
+  "updatedAt": "2026-12-19T01:14:42.387Z",
+  "rangeFrom": "2026-12-12T00:00:00.000Z",
+  "rangeTo": "2027-01-13T23:59:59.999Z",
+  "count": 66,
   "events": [
-    {
-      "id": "tv-1001660246504",
-      "timeUtc": "2026-12-11T07:00:00.000Z",
-      "timestamp": 1796972400,
-      "currency": "GBP",
-      "country": "GB",
-      "impact": "high",
-      "category": "gdp",
-      "titleEn": "GDP MoM",
-      "titleZh": "英國 GDP 月增率",
-      "previous": "0.2%",
-      "forecast": "0.1%",
-      "actual": "0%",
-      "affectsMetals": false
-    },
-    {
-      "id": "tv-1001661515103",
-      "timeUtc": "2026-12-11T07:00:00.000Z",
-      "timestamp": 1796972400,
-      "currency": "SEK",
-      "country": "SE",
-      "impact": "medium",
-      "category": "cpi",
-      "titleEn": "CPI with fixed interest rate MoM",
-      "titleZh": "瑞典 CPI 通膨月增率",
-      "previous": "0%",
-      "forecast": null,
-      "actual": "0.5%",
-      "affectsMetals": false
-    },
     {
       "id": "tv-1001661568301",
       "timeUtc": "2026-12-13T23:50:00.000Z",
@@ -630,7 +600,7 @@
       "titleEn": "Durable Goods Orders MoM",
       "titleZh": "美國耐久財訂單月增率",
       "previous": "0.2%",
-      "forecast": "-0.4%",
+      "forecast": "-0.5%",
       "actual": null,
       "affectsMetals": false
     },
@@ -645,7 +615,7 @@
       "titleEn": "Initial Jobless Claims",
       "titleZh": "美國初領失業救濟金人數",
       "previous": "181K",
-      "forecast": null,
+      "forecast": "190K",
       "actual": null,
       "affectsMetals": false
     },
@@ -825,7 +795,7 @@
       "titleEn": "ISM Services PMI",
       "titleZh": "美國 ISM 服務業 PMI",
       "previous": "55.8",
-      "forecast": null,
+      "forecast": "55.3",
       "actual": null,
       "affectsMetals": true
     },
@@ -885,7 +855,7 @@
       "titleEn": "Unemployment Rate",
       "titleZh": "美國失業率",
       "previous": "4%",
-      "forecast": null,
+      "forecast": "4.1%",
       "actual": null,
       "affectsMetals": true
     },
@@ -900,7 +870,7 @@
       "titleEn": "Non Farm Payrolls",
       "titleZh": "美國非農就業人數變化 (NFP)",
       "previous": "-6K",
-      "forecast": null,
+      "forecast": "75K",
       "actual": null,
       "affectsMetals": true
     },
@@ -963,6 +933,66 @@
       "forecast": null,
       "actual": null,
       "affectsMetals": false
+    },
+    {
+      "id": "tv-1001694372908",
+      "timeUtc": "2027-01-13T13:30:00.000Z",
+      "timestamp": 1799847000,
+      "currency": "USD",
+      "country": "US",
+      "impact": "high",
+      "category": "cpi",
+      "titleEn": "Inflation Rate YoY",
+      "titleZh": "美國 CPI 通膨年增率",
+      "previous": "3.7%",
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": true
+    },
+    {
+      "id": "tv-1001694372903",
+      "timeUtc": "2027-01-13T13:30:00.000Z",
+      "timestamp": 1799847000,
+      "currency": "USD",
+      "country": "US",
+      "impact": "high",
+      "category": "cpi",
+      "titleEn": "Inflation Rate MoM",
+      "titleZh": "美國 CPI 通膨月增率",
+      "previous": "-0.1%",
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": true
+    },
+    {
+      "id": "tv-1001694372902",
+      "timeUtc": "2027-01-13T13:30:00.000Z",
+      "timestamp": 1799847000,
+      "currency": "USD",
+      "country": "US",
+      "impact": "high",
+      "category": "cpi",
+      "titleEn": "Core Inflation Rate YoY",
+      "titleZh": "美國核心 CPI 通膨年增率",
+      "previous": "2.9%",
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": true
+    },
+    {
+      "id": "tv-1001694372901",
+      "timeUtc": "2027-01-13T13:30:00.000Z",
+      "timestamp": 1799847000,
+      "currency": "USD",
+      "country": "US",
+      "impact": "high",
+      "category": "cpi",
+      "titleEn": "Core Inflation Rate MoM",
+      "titleZh": "美國核心 CPI 通膨月增率",
+      "previous": "0.2%",
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": true
     }
   ]
 }
