@@ -1,8 +1,8 @@
 {
-  "updatedAt": "2026-12-20T01:10:48.163Z",
+  "updatedAt": "2026-12-20T07:05:20.978Z",
   "rangeFrom": "2026-12-13T00:00:00.000Z",
   "rangeTo": "2027-01-14T23:59:59.999Z",
-  "count": 69,
+  "count": 62,
   "events": [
     {
       "id": "tv-1001661568301",
@@ -200,51 +200,6 @@
       "affectsMetals": false
     },
     {
-      "id": "ff-1797457500-NZD-GDPqq",
-      "timeUtc": "2026-12-16T21:45:00.000Z",
-      "timestamp": 1797457500,
-      "currency": "NZD",
-      "country": "NZ",
-      "impact": "high",
-      "category": "gdp",
-      "titleEn": "GDP q/q",
-      "titleZh": "紐西蘭 GDP 季增率",
-      "previous": "0.2%",
-      "forecast": "0.5%",
-      "actual": null,
-      "affectsMetals": false
-    },
-    {
-      "id": "ff-1797467400-AUD-EmploymentChange",
-      "timeUtc": "2026-12-17T00:30:00.000Z",
-      "timestamp": 1797467400,
-      "currency": "AUD",
-      "country": "AU",
-      "impact": "high",
-      "category": "jobs",
-      "titleEn": "Employment Change",
-      "titleZh": "澳洲就業人數變化",
-      "previous": "-43.5K",
-      "forecast": "21.5K",
-      "actual": null,
-      "affectsMetals": false
-    },
-    {
-      "id": "ff-1797508800-GBP-MonetaryPolicySu",
-      "timeUtc": "2026-12-17T12:00:00.000Z",
-      "timestamp": 1797508800,
-      "currency": "GBP",
-      "country": "GB",
-      "impact": "high",
-      "category": "macro",
-      "titleEn": "Monetary Policy Summary",
-      "titleZh": "英國 Monetary Policy Summary",
-      "previous": null,
-      "forecast": null,
-      "actual": null,
-      "affectsMetals": false
-    },
-    {
       "id": "tv-1001641499901",
       "timeUtc": "2026-12-17T12:00:00.000Z",
       "timestamp": 1797508800,
@@ -258,36 +213,6 @@
       "forecast": "4.25%",
       "actual": "4%",
       "affectsMetals": true
-    },
-    {
-      "id": "ff-1797513300-EUR-MonetaryPolicySt",
-      "timeUtc": "2026-12-17T13:15:00.000Z",
-      "timestamp": 1797513300,
-      "currency": "EUR",
-      "country": "EU",
-      "impact": "high",
-      "category": "speech",
-      "titleEn": "Monetary Policy Statement",
-      "titleZh": "歐洲央行 ECB 貨幣政策聲明／記者會",
-      "previous": null,
-      "forecast": null,
-      "actual": null,
-      "affectsMetals": false
-    },
-    {
-      "id": "ff-1797513300-EUR-MainRefinancingR",
-      "timeUtc": "2026-12-17T13:15:00.000Z",
-      "timestamp": 1797513300,
-      "currency": "EUR",
-      "country": "EU",
-      "impact": "high",
-      "category": "macro",
-      "titleEn": "Main Refinancing Rate",
-      "titleZh": "歐元區 Main Refinancing Rate",
-      "previous": "2.65%",
-      "forecast": "2.90%",
-      "actual": null,
-      "affectsMetals": false
     },
     {
       "id": "tv-1001633292002",
@@ -350,21 +275,6 @@
       "affectsMetals": false
     },
     {
-      "id": "ff-1797515100-EUR-ECBPressConferen",
-      "timeUtc": "2026-12-17T13:45:00.000Z",
-      "timestamp": 1797515100,
-      "currency": "EUR",
-      "country": "EU",
-      "impact": "high",
-      "category": "speech",
-      "titleEn": "ECB Press Conference",
-      "titleZh": "歐洲央行 ECB 貨幣政策聲明／記者會",
-      "previous": null,
-      "forecast": null,
-      "actual": null,
-      "affectsMetals": false
-    },
-    {
       "id": "tv-1001670940201",
       "timeUtc": "2026-12-17T19:00:00.000Z",
       "timestamp": 1797534000,
@@ -410,51 +320,6 @@
       "affectsMetals": true
     },
     {
-      "id": "ff-1797562380-JPY-MonetaryPolicySt",
-      "timeUtc": "2026-12-18T02:53:00.000Z",
-      "timestamp": 1797562380,
-      "currency": "JPY",
-      "country": "JP",
-      "impact": "high",
-      "category": "speech",
-      "titleEn": "Monetary Policy Statement",
-      "titleZh": "日本央行 BoJ 貨幣政策聲明／記者會",
-      "previous": null,
-      "forecast": null,
-      "actual": null,
-      "affectsMetals": false
-    },
-    {
-      "id": "ff-1797562380-JPY-BOJPolicyRate",
-      "timeUtc": "2026-12-18T02:53:00.000Z",
-      "timestamp": 1797562380,
-      "currency": "JPY",
-      "country": "JP",
-      "impact": "high",
-      "category": "macro",
-      "titleEn": "BOJ Policy Rate",
-      "titleZh": "日本 BOJ Policy Rate",
-      "previous": "<1.25%",
-      "forecast": "<1.50%",
-      "actual": null,
-      "affectsMetals": false
-    },
-    {
-      "id": "ff-1797575400-JPY-BOJPressConferen",
-      "timeUtc": "2026-12-18T06:30:00.000Z",
-      "timestamp": 1797575400,
-      "currency": "JPY",
-      "country": "JP",
-      "impact": "high",
-      "category": "speech",
-      "titleEn": "BOJ Press Conference",
-      "titleZh": "日本央行 BoJ 貨幣政策聲明／記者會",
-      "previous": null,
-      "forecast": null,
-      "actual": null,
-      "affectsMetals": false
-    },
-    {
       "id": "tv-1001663631301",
       "timeUtc": "2026-12-18T07:00:00.000Z",
       "timestamp": 1797577200,
@@ -497,6 +362,21 @@
       "previous": "0.9%",
       "forecast": "-0.9%",
       "actual": "-0.4%",
+      "affectsMetals": false
+    },
+    {
+      "id": "ff-1798032600-CAD-GDPmm",
+      "timeUtc": "2026-12-23T13:30:00.000Z",
+      "timestamp": 1798032600,
+      "currency": "CAD",
+      "country": "CA",
+      "impact": "high",
+      "category": "gdp",
+      "titleEn": "GDP m/m",
+      "titleZh": "加拿大 GDP 月增率",
+      "previous": "-0.3%",
+      "forecast": "0.2%",
+      "actual": null,
       "affectsMetals": false
     },
     {
@@ -616,6 +496,21 @@
       "titleZh": "美國初領失業救濟金人數",
       "previous": "181K",
       "forecast": "190K",
+      "actual": null,
+      "affectsMetals": false
+    },
+    {
+      "id": "ff-1798074300-JPY-BOJGovUedaSpeaks",
+      "timeUtc": "2026-12-24T01:05:00.000Z",
+      "timestamp": 1798074300,
+      "currency": "JPY",
+      "country": "JP",
+      "impact": "high",
+      "category": "speech",
+      "titleEn": "BOJ Gov Ueda Speaks",
+      "titleZh": "日本央行總裁植田和男 (Ueda) 談話",
+      "previous": null,
+      "forecast": null,
       "actual": null,
       "affectsMetals": false
     },
