@@ -1,8 +1,8 @@
 {
-  "updatedAt": "2026-12-19T18:53:02.216Z",
-  "rangeFrom": "2026-12-12T00:00:00.000Z",
-  "rangeTo": "2027-01-13T23:59:59.999Z",
-  "count": 66,
+  "updatedAt": "2026-12-20T01:10:48.163Z",
+  "rangeFrom": "2026-12-13T00:00:00.000Z",
+  "rangeTo": "2027-01-14T23:59:59.999Z",
+  "count": 69,
   "events": [
     {
       "id": "tv-1001661568301",
@@ -993,6 +993,51 @@
       "forecast": null,
       "actual": null,
       "affectsMetals": true
+    },
+    {
+      "id": "tv-1001696961803",
+      "timeUtc": "2027-01-14T13:30:00.000Z",
+      "timestamp": 1799933400,
+      "currency": "USD",
+      "country": "US",
+      "impact": "high",
+      "category": "cpi",
+      "titleEn": "PPI MoM",
+      "titleZh": "美國 PPI 生產者物價月增率",
+      "previous": "-0.1%",
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": true
+    },
+    {
+      "id": "tv-1001695589502",
+      "timeUtc": "2027-01-14T13:30:00.000Z",
+      "timestamp": 1799933400,
+      "currency": "USD",
+      "country": "US",
+      "impact": "medium",
+      "category": "jobs",
+      "titleEn": "Initial Jobless Claims",
+      "titleZh": "美國初領失業救濟金人數",
+      "previous": null,
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": false
+    },
+    {
+      "id": "tv-1001696961805",
+      "timeUtc": "2027-01-14T13:30:00.000Z",
+      "timestamp": 1799933400,
+      "currency": "USD",
+      "country": "US",
+      "impact": "medium",
+      "category": "cpi",
+      "titleEn": "Core PPI MoM",
+      "titleZh": "美國核心 PPI 生產者物價月增率",
+      "previous": "0.4%",
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": false
     }
   ]
 }
