@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T13:18:32.562Z",
+  "updatedAt": "2026-12-21T19:00:42.022Z",
   "rangeFrom": "2026-12-14T00:00:00.000Z",
   "rangeTo": "2027-01-15T23:59:59.999Z",
   "count": 65,
@@ -465,7 +465,7 @@
       "titleEn": "Durable Goods Orders MoM",
       "titleZh": "美國耐久財訂單月增率",
       "previous": "0.2%",
-      "forecast": "-0.5%",
+      "forecast": "-0.6%",
       "actual": null,
       "affectsMetals": false
     },
@@ -525,7 +525,7 @@
       "titleEn": "ISM Manufacturing PMI",
       "titleZh": "美國 ISM 製造業 PMI",
       "previous": "55.4",
-      "forecast": "55.1",
+      "forecast": "55",
       "actual": null,
       "affectsMetals": true
     },
@@ -540,7 +540,7 @@
       "titleEn": "JOLTs Job Openings",
       "titleZh": "美國 JOLTs 職位空缺數",
       "previous": "7.739M",
-      "forecast": null,
+      "forecast": "7.8M",
       "actual": null,
       "affectsMetals": true
     },
@@ -675,7 +675,7 @@
       "titleEn": "ISM Services PMI",
       "titleZh": "美國 ISM 服務業 PMI",
       "previous": "55.8",
-      "forecast": "55.3",
+      "forecast": "55.2",
       "actual": null,
       "affectsMetals": true
     },
@@ -750,7 +750,7 @@
       "titleEn": "Non Farm Payrolls",
       "titleZh": "美國非農就業人數變化 (NFP)",
       "previous": "-6K",
-      "forecast": "75K",
+      "forecast": "63K",
       "actual": null,
       "affectsMetals": true
     },
