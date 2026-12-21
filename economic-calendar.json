@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-21T07:39:35.329Z",
+  "updatedAt": "2026-12-21T13:18:32.562Z",
   "rangeFrom": "2026-12-14T00:00:00.000Z",
   "rangeTo": "2027-01-15T23:59:59.999Z",
   "count": 65,
@@ -630,7 +630,7 @@
       "titleEn": "Core Inflation Rate MoM Final",
       "titleZh": "墨西哥核心 CPI 通膨月增率",
       "previous": "0.04%",
-      "forecast": null,
+      "forecast": "0.45%",
       "actual": null,
       "affectsMetals": false
     },
@@ -720,7 +720,7 @@
       "titleEn": "Retail Sales MoM",
       "titleZh": "歐元區零售銷售月增率",
       "previous": "0.4%",
-      "forecast": null,
+      "forecast": "0.2%",
       "actual": null,
       "affectsMetals": false
     },
