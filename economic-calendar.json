@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-23T13:15:04.000Z",
+  "updatedAt": "2026-12-23T19:05:37.462Z",
   "rangeFrom": "2026-12-16T00:00:00.000Z",
   "rangeTo": "2027-01-17T23:59:59.999Z",
   "count": 59,
@@ -286,7 +286,7 @@
       "titleZh": "美國 GDP 季增率",
       "previous": "2.2%",
       "forecast": "4.3%",
-      "actual": null,
+      "actual": "4.3%",
       "affectsMetals": true
     },
     {
@@ -301,7 +301,7 @@
       "titleZh": "美國核心 PCE 物價指數月增率",
       "previous": "0.3%",
       "forecast": "0.2%",
-      "actual": null,
+      "actual": "0.2%",
       "affectsMetals": true
     },
     {
@@ -314,9 +314,9 @@
       "category": "macro",
       "titleEn": "Personal Spending MoM",
       "titleZh": "美國個人支出月增率",
-      "previous": "0.3%",
+      "previous": "0.2%",
       "forecast": "0.3%",
-      "actual": null,
+      "actual": "0.4%",
       "affectsMetals": false
     },
     {
@@ -331,7 +331,7 @@
       "titleZh": "美國 PCE 物價指數月增率",
       "previous": "0.3%",
       "forecast": "0.1%",
-      "actual": null,
+      "actual": "0.1%",
       "affectsMetals": false
     },
     {
@@ -344,9 +344,9 @@
       "category": "cpi",
       "titleEn": "PCE Price Index YoY",
       "titleZh": "美國 PCE 物價指數年增率",
-      "previous": "3.8%",
+      "previous": "3.9%",
       "forecast": "3.7%",
-      "actual": null,
+      "actual": "3.8%",
       "affectsMetals": false
     },
     {
@@ -359,9 +359,9 @@
       "category": "macro",
       "titleEn": "Personal Income MoM",
       "titleZh": "美國個人所得月增率",
-      "previous": "0.7%",
+      "previous": "0.8%",
       "forecast": "0.3%",
-      "actual": null,
+      "actual": "0.3%",
       "affectsMetals": false
     },
     {
@@ -376,7 +376,7 @@
       "titleZh": "美國耐久財訂單月增率",
       "previous": "0.2%",
       "forecast": "-0.6%",
-      "actual": null,
+      "actual": "-1.6%",
       "affectsMetals": false
     },
     {
@@ -391,7 +391,7 @@
       "titleZh": "美國初領失業救濟金人數",
       "previous": "181K",
       "forecast": "190K",
-      "actual": null,
+      "actual": "181K",
       "affectsMetals": false
     },
     {
@@ -419,8 +419,8 @@
       "category": "jobs",
       "titleEn": "Initial Jobless Claims",
       "titleZh": "美國初領失業救濟金人數",
-      "previous": null,
-      "forecast": null,
+      "previous": "181K",
+      "forecast": "190K",
       "actual": null,
       "affectsMetals": false
     },
@@ -450,7 +450,7 @@
       "titleEn": "JOLTs Job Openings",
       "titleZh": "美國 JOLTs 職位空缺數",
       "previous": "7.739M",
-      "forecast": "7.8M",
+      "forecast": "7.75M",
       "actual": null,
       "affectsMetals": true
     },
@@ -510,7 +510,7 @@
       "titleEn": "Inflation Rate YoY Flash",
       "titleZh": "歐元區 CPI 通膨年增率初值",
       "previous": "3.7%",
-      "forecast": "3.7%",
+      "forecast": "3.6%",
       "actual": null,
       "affectsMetals": false
     },
@@ -525,7 +525,7 @@
       "titleEn": "ADP Employment Change",
       "titleZh": "美國 ADP 小非農就業人數",
       "previous": "76K",
-      "forecast": null,
+      "forecast": "39K",
       "actual": null,
       "affectsMetals": false
     },
@@ -660,7 +660,7 @@
       "titleEn": "Non Farm Payrolls",
       "titleZh": "美國非農就業人數變化 (NFP)",
       "previous": "-6K",
-      "forecast": "63K",
+      "forecast": "70K",
       "actual": null,
       "affectsMetals": true
     },
@@ -690,7 +690,7 @@
       "titleEn": "Michigan Consumer Sentiment Prel",
       "titleZh": "美國密西根消費者信心指數",
       "previous": "55.7",
-      "forecast": null,
+      "forecast": "56.5",
       "actual": null,
       "affectsMetals": false
     },
