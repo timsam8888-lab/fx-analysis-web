@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-24T01:19:04.251Z",
+  "updatedAt": "2026-12-24T07:23:30.599Z",
   "rangeFrom": "2026-12-17T00:00:00.000Z",
   "rangeTo": "2027-01-18T23:59:59.999Z",
   "count": 55,
@@ -305,9 +305,9 @@
       "affectsMetals": false
     },
     {
-      "id": "ff-1798074300-JPY-BOJGovUedaSpeaks",
-      "timeUtc": "2026-12-24T01:05:00.000Z",
-      "timestamp": 1798074300,
+      "id": "ff-1798083840-JPY-BOJGovUedaSpeaks",
+      "timeUtc": "2026-12-24T03:44:00.000Z",
+      "timestamp": 1798083840,
       "currency": "JPY",
       "country": "JP",
       "impact": "high",
