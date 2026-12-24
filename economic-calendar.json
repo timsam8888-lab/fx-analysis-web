@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-24T13:14:19.088Z",
+  "updatedAt": "2026-12-24T18:59:42.040Z",
   "rangeFrom": "2026-12-17T00:00:00.000Z",
   "rangeTo": "2027-01-18T23:59:59.999Z",
   "count": 55,
@@ -420,7 +420,7 @@
       "titleEn": "Inflation Rate YoY Flash",
       "titleZh": "歐元區 CPI 通膨年增率初值",
       "previous": "3.7%",
-      "forecast": "3.6%",
+      "forecast": "3.7%",
       "actual": null,
       "affectsMetals": false
     },
@@ -435,7 +435,7 @@
       "titleEn": "ADP Employment Change",
       "titleZh": "美國 ADP 小非農就業人數",
       "previous": "76K",
-      "forecast": "39K",
+      "forecast": "40K",
       "actual": null,
       "affectsMetals": false
     },
@@ -495,7 +495,7 @@
       "titleEn": "ISM Services PMI",
       "titleZh": "美國 ISM 服務業 PMI",
       "previous": "55.8",
-      "forecast": "55.2",
+      "forecast": "55.3",
       "actual": null,
       "affectsMetals": true
     },
@@ -600,7 +600,7 @@
       "titleEn": "Michigan Consumer Sentiment Prel",
       "titleZh": "美國密西根消費者信心指數",
       "previous": "55.7",
-      "forecast": "56.5",
+      "forecast": "55.8",
       "actual": null,
       "affectsMetals": false
     },
