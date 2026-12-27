@@ -1,24 +1,9 @@
 {
-  "updatedAt": "2026-12-27T01:16:25.557Z",
+  "updatedAt": "2026-12-27T07:11:30.313Z",
   "rangeFrom": "2026-12-20T00:00:00.000Z",
   "rangeTo": "2027-01-21T23:59:59.999Z",
-  "count": 52,
+  "count": 51,
   "events": [
-    {
-      "id": "ff-1798032600-CAD-GDPmm",
-      "timeUtc": "2026-12-23T13:30:00.000Z",
-      "timestamp": 1798032600,
-      "currency": "CAD",
-      "country": "CA",
-      "impact": "high",
-      "category": "gdp",
-      "titleEn": "GDP m/m",
-      "titleZh": "加拿大 GDP 月增率",
-      "previous": "-0.3%",
-      "forecast": "0.2%",
-      "actual": null,
-      "affectsMetals": false
-    },
     {
       "id": "tv-1001661638303",
       "timeUtc": "2026-12-23T13:30:00.000Z",
@@ -140,19 +125,19 @@
       "affectsMetals": false
     },
     {
-      "id": "ff-1798083840-JPY-BOJGovUedaSpeaks",
-      "timeUtc": "2026-12-24T03:44:00.000Z",
-      "timestamp": 1798083840,
-      "currency": "JPY",
-      "country": "JP",
+      "id": "ff-1798657200-USD-FOMCMeetingMinut",
+      "timeUtc": "2026-12-30T19:00:00.000Z",
+      "timestamp": 1798657200,
+      "currency": "USD",
+      "country": "US",
       "impact": "high",
       "category": "speech",
-      "titleEn": "BOJ Gov Ueda Speaks",
-      "titleZh": "日本央行總裁植田和男 (Ueda) 談話",
+      "titleEn": "FOMC Meeting Minutes",
+      "titleZh": "聯準會 FOMC 貨幣政策會議紀要",
       "previous": null,
       "forecast": null,
       "actual": null,
-      "affectsMetals": false
+      "affectsMetals": true
     },
     {
       "id": "tv-1001695589302",
