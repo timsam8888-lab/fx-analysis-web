@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-12-31T06:26:33.489Z",
+  "updatedAt": "2026-12-31T19:53:28.664Z",
   "rangeFrom": "2026-12-24T00:00:00.000Z",
   "rangeTo": "2027-01-25T23:59:59.999Z",
   "count": 50,
@@ -29,9 +29,9 @@
       "category": "jobs",
       "titleEn": "Initial Jobless Claims",
       "titleZh": "美國初領失業救濟金人數",
-      "previous": "181K",
+      "previous": "182K",
       "forecast": "190K",
-      "actual": null,
+      "actual": "188K",
       "affectsMetals": false
     },
     {
@@ -45,7 +45,7 @@
       "titleEn": "ISM Manufacturing PMI",
       "titleZh": "美國 ISM 製造業 PMI",
       "previous": "55.4",
-      "forecast": "55.1",
+      "forecast": "55",
       "actual": null,
       "affectsMetals": true
     },
@@ -60,7 +60,7 @@
       "titleEn": "JOLTs Job Openings",
       "titleZh": "美國 JOLTs 職位空缺數",
       "previous": "7.739M",
-      "forecast": "7.75M",
+      "forecast": "7.74M",
       "actual": null,
       "affectsMetals": true
     },
@@ -135,7 +135,7 @@
       "titleEn": "ADP Employment Change",
       "titleZh": "美國 ADP 小非農就業人數",
       "previous": "76K",
-      "forecast": "45K",
+      "forecast": "43K",
       "actual": null,
       "affectsMetals": false
     },
@@ -150,7 +150,7 @@
       "titleEn": "Core Inflation Rate MoM Final",
       "titleZh": "墨西哥核心 CPI 通膨月增率",
       "previous": "0.04%",
-      "forecast": "0.45%",
+      "forecast": "0.53%",
       "actual": null,
       "affectsMetals": false
     },
@@ -179,7 +179,7 @@
       "category": "jobs",
       "titleEn": "Initial Jobless Claims",
       "titleZh": "美國初領失業救濟金人數",
-      "previous": null,
+      "previous": "188K",
       "forecast": null,
       "actual": null,
       "affectsMetals": false
@@ -195,7 +195,7 @@
       "titleEn": "ISM Services PMI",
       "titleZh": "美國 ISM 服務業 PMI",
       "previous": "55.8",
-      "forecast": "55.2",
+      "forecast": "55",
       "actual": null,
       "affectsMetals": true
     },
