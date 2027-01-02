@@ -1,8 +1,8 @@
 {
-  "updatedAt": "2027-01-01T19:54:22.215Z",
-  "rangeFrom": "2026-12-25T00:00:00.000Z",
-  "rangeTo": "2027-01-26T23:59:59.999Z",
-  "count": 50,
+  "updatedAt": "2027-01-02T06:24:33.749Z",
+  "rangeFrom": "2026-12-26T00:00:00.000Z",
+  "rangeTo": "2027-01-27T23:59:59.999Z",
+  "count": 53,
   "events": [
     {
       "id": "ff-1798657200-USD-FOMCMeetingMinut",
@@ -753,6 +753,51 @@
       "forecast": null,
       "actual": null,
       "affectsMetals": false
+    },
+    {
+      "id": "tv-1001696344902",
+      "timeUtc": "2027-01-27T13:30:00.000Z",
+      "timestamp": 1801056600,
+      "currency": "USD",
+      "country": "US",
+      "impact": "medium",
+      "category": "macro",
+      "titleEn": "Durable Goods Orders MoM",
+      "titleZh": "美國耐久財訂單月增率",
+      "previous": "-1.6%",
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": false
+    },
+    {
+      "id": "tv-1001685388201",
+      "timeUtc": "2027-01-27T14:45:00.000Z",
+      "timestamp": 1801061100,
+      "currency": "CAD",
+      "country": "CA",
+      "impact": "high",
+      "category": "rate",
+      "titleEn": "Interest Rate",
+      "titleZh": "加拿大央行 BoC 利率決議（升／降息）",
+      "previous": null,
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": true
+    },
+    {
+      "id": "tv-1001609054801",
+      "timeUtc": "2027-01-27T19:00:00.000Z",
+      "timestamp": 1801076400,
+      "currency": "USD",
+      "country": "US",
+      "impact": "high",
+      "category": "rate",
+      "titleEn": "Interest Rate",
+      "titleZh": "聯準會 FOMC 利率決議（升／降息）",
+      "previous": null,
+      "forecast": null,
+      "actual": null,
+      "affectsMetals": true
     }
   ]
 }
